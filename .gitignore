@@ -1,0 +1,9 @@
+# binário buildado na raiz
+/verto
+/bin/
+
+# logs e artefatos locais
+*.log
+
+# SO
+.DS_Store

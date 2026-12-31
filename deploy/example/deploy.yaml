@@ -1,0 +1,4 @@
+# Receita de exemplo (dev). Em produção isto leria do repo do app via Contents API.
+app: backend
+image: registry.example.com/acme/backend
+manifests: deploy/

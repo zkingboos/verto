@@ -1,0 +1,9 @@
+-- name: CreateEnvironment :one
+INSERT INTO environments (app_id, name, namespace, mode)
+VALUES ($1, $2, $3, $4)
+RETURNING id, app_id, name, namespace, mode, created_at;
+
+-- name: GetEnvironmentByName :one
+SELECT id, app_id, name, namespace, mode, created_at
+FROM environments
+WHERE app_id = $1 AND name = $2;
