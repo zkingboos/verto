@@ -1,0 +1,215 @@
+# Verto — documento de design
+
+**Data:** 2026-12-30 · **Status:** em revisão (builder check em andamento)
+**Repo:** zkingboos/verto · **Stack:** Go · **Mock da UI:** `docs/mock/verto-ui-mock.html`
+
+## Intenção e porquê
+
+Verto é uma ferramenta de deploy **leve, estilo ArgoCD, mas muito menor**, centrada no GitHub. O dono hoje sofre com:
+
+1. **Cerimônia de rede/credencial por projeto** — cada deploy precisa de runner alcançando o apiserver: ACL do Tailscale (`tag:ci`), kubeconfig em secret por repo, workflow próprio por app. Por isso tudo do acme foi parar no `acme/infra` monolítico.
+2. **Peso do ArgoCD** — ~1,5 GB+ de RAM (controller + repo-server + redis + dex + server) em k3s sem folga, e um modelo próprio (Applications, sync waves, hooks) que exigiria aprender uma tecnologia nova só para manter deploys.
+3. **Falta de separação por app** — receitas de deploy amontoadas no repo de infra em vez de pertencerem a cada aplicação.
+
+Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma vez, por org) + escrever um `deploy.yaml` puro de kubectl**; **agent por cluster que liga pra fora** (zero porta de entrada, zero ACL, zero kubeconfig em Actions); **central fora dos clusters gerenciados** (a ferramenta de recuperação não pode morrer com o cluster que ela recupera).
+
+## Metas / Não-metas / Anti-metas
+
+**Metas (v1)**
+- Onboard de app novo em minutos, sem Actions novo obrigatório, sem secret de kubeconfig, sem ACL.
+- Multi-cluster real (cluster01–04, e novos) com um agent por cluster.
+- Ambientes de primeira classe por app: `staging` (auto no merge) e `produção` (manual, approve no GitHub Environment).
+- Rollback git-native: reverter o PR → build → POST → redeploy. Sem mecanismo especial.
+- Painel web fetch-in-time (polling 5s) — apps, clusters, inventário de secrets. Não precisa ser 100% tempo real.
+- Footprint mínimo: um binário (`verto serve` central / `verto agent` cluster), dezenas de MB de RAM.
+- Deploy só com testes unitários verdes (porte obrigatório pra staging).
+
+**Não-metas (v1)**
+- Gerenciar **valores** de secrets (kubeseal continua sendo a casa; painel mostra só inventário + histórico de commits).
+- Helm/templating de manifests — **kubectl puro, sem Helm** (regra do dono).
+- Loop de sync contínuo estilo GitOps/ArgoCD (Verto é push-driven por eventos de deploy).
+- WebSocket, métricas em tempo real, dashboards de observabilidade.
+- RBAC multi-tenant fino — login GitHub OAuth; operador único = admin.
+- Automação da Cloudflare via API (DNS/proxy permanece manual como hoje; v2 opcional).
+- Deploy a partir do webhook do GitHub App como fluxo principal (fica como opção para repos intocáveis; o fluxo principal é o POST do Actions).
+
+**Anti-metas (o que tornaria isso um fracasso)**
+- Virar um "ArgoCD menor mas completo" (config explosion, CRDs, controllers novos).
+- Exigir qualquer porta de entrada nos clusters gerenciados.
+- SQL direto no código Go fora de migrations/queries sqlc (doutrina do dono, igual ao backend acme).
+
+## Restrições e decisões fechadas
+
+| Decisão | Valor | Fonte |
+|---|---|---|
+| Linguagem | Go, arquitetura modular estilo keffa (domain/app/infra/api/worker), chi como router | dono ("golang mesmo", molde keffa) + minha call (chi) |
+| Banco / queries | `db/migrations/*.sql` (goose, embedded no binário, `goose up` no boot com advisory lock) + `db/query/*.sql` → `sqlc generate`. **Zero SQL direto no Go** | dono ("utilize sqlc para as migrations") + doutrina acme |
+| UI | Render server-side com `templ` (ou `html/template`), CSS próprio, zero Node/WASM, polling 5s | dono (frontend dentro do backend, fetch-in-time) |
+| Secrets | Continuam **kubeseal/SealedSecrets no git**; Verto não toca valores; histórico = commits | dono |
+| Approve de produção | **GitHub Environment** (como hoje no deploy.yml) — o POST de produção só acontece dentro do job, após o clique | dono |
+| Autenticação do POST | Token Bearer **por app**, escopado àquele app+ambiente, revogável na UI, no header (nunca na URL). Sem HMAC manual para o POST (token já autentica); HMAC `X-Hub-Signature-256` nativo do GitHub só se o webhook for usado | dono (token por app) + refinamento meu |
+| Central | **Fora dos clusters gerenciados** — VM pequena (central + Postgres + systemd). Stateless por dentro (2 instâncias apontando pro mesmo Postgres escalam depois) | minha recomendação, aceita |
+| Backup | Postgres na VM com **WAL shipping → Garage (S3 do dono) + PITR**; restauração = subir Postgres apontando pro mesmo backup, em qualquer lugar | alinhado (Garage é o cdn do dono) |
+| Conectividade do agent | **Outbound only** (long-poll HTTPS na central). Nenhuma porta de entrada no cluster | requisito do dono |
+| Multi-réplica da central | Active-active sem eleição: Postgres é a verdade; jobs reclamados com `FOR UPDATE SKIP LOCKED`; webhook dedupeado por delivery ID (constraint única) | design |
+| Imagens | O Verto nunca baixa imagem — kubelet puxa de `registry.example.com`; agent garante `imagePullSecret` no bootstrap (ou `registries.yaml` no k3s, alternativa) | design |
+| Dev local | **k3d** (k3s em Docker) aprovado; testcontainers com **tmpfs na RAM**; **s3mock** (não MinIO) para S3 | dono |
+| Testes | Unitários **obrigatórios** para passar pra staging; integração com testcontainers (Postgres tmpfs, módulo k3s, s3mock tmpfs); Contents API testada com `httptest` | dono |
+| Nome | **Verto** — latim "eu transformo"; sem colisão com comandos Linux/k8s | dono |
+| Cluster view | Módulo opcional, read-only: nodes, workloads por namespace, rollouts, eventos. Polling 5–15s | dono |
+
+## Arquitetura
+
+```
+                 ┌────────────────────────────────┐
+                 │            GITHUB              │
+                 │  App org-wide · 1 webhook      │
+                 │  Actions: build+push imagem    │
+                 │  prod: Environment → approve   │
+                 └────┬─────────────────────┬─────┘
+        webhook       │                     │  POST + Bearer token
+        (opcional)    │                     │  (token por app)
+                      ▼                     ▼
+┌───────────────────────────────────────────────────────────┐
+│         VM FORA DOS CLUSTERS    ◄─── Cloudflare           │
+│                                                           │
+│   ┌───────────────────┐         ┌───────────────────┐     │
+│   │  CENTRAL (Go)     │◄───────►│  POSTGRES do tool │     │
+│   │  API + UI, 1 bin  │         │  jobs/apps/audit  │     │
+│   └────────┬──────────┘         └────────┬──────────┘     │
+│            │ systemd (HA v1)             │ WAL + backup   │
+└────────────┼─────────────────────────────┼────────────────┘
+             │                             ▼
+             │                      ┌────────────┐
+             │                      │   GARAGE   │  restauração
+             │                      │  (S3 seu)  │  PITR
+             │                      └────────────┘
+             │ long-poll outbound — zero porta de entrada no cluster
+             ▼
+┌─────────────── CLUSTERS K3S (1..N) ───────────────────────┐
+│  ┌─────────┐   ┌─────────┐           ┌─────────┐          │
+│  │  AGENT  │   │  AGENT  │    ...    │  AGENT  │          │
+│  └────┬────┘   └────┬────┘           └────┬────┘          │
+│       │ kubectl puro (apply / set image)  │               │
+│       ▼                                   │               │
+│  apps staging/prod, ingress por ambiente  │               │
+│  ingress ◄── Cloudflare   kubelet puxa ───┘               │
+│                            └─► registry.example.com         │
+└───────────────────────────────────────────────────────────┘
+```
+
+### Fluxo de um deploy (staging, automático)
+
+1. Push na `main` → Actions do repo builda e pusha a imagem (`registry.example.com/app:SHA`), com **testes unitários obrigatórios** antes (`needs: test`).
+2. Último passo do job: `curl` POST na central com `Authorization: Bearer <token-do-app>` (com `--retry 5 --retry-all-errors` para quedas curtas), payload: `{repo, env, image, sha, run_url, actor}`.
+3. Central valida token→app→escopo, grava o job no Postgres (`202 Accepted`). **O job só é confirmado após persistir** — se a central estiver offline, o passo falha e o run fica vermelho para re-run (nada se perde, fica no histórico do Actions).
+4. Agent do cluster-alvo, já conectado (long-poll), puxa o job, aplica: `kubectl apply -f` dos manifests da receita + `set image` + `rollout status`.
+5. Agent reporta estágios de volta (puxado → aplicando → rollout 1/2 → healthy); central persiste; UI mostra por polling.
+6. Rollback = revert do PR → build → POST → redeploy. Nada especial.
+
+### Fluxo de produção
+
+Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: production` — ou seja, **só depois do approve no GitHub** (decisão do dono). A central não tem lógica de approval na v1.
+
+### Recuperação com servidor offline (3 camadas)
+
+- **Central offline no POST:** curl falha → re-run do workflow (fica no histórico). Retry curto embutido no curl.
+- **Job aceito, agent offline:** job fica `pending` no Postgres; agent reconecta com backoff e drena a fila. Apply idempotente (set image) — reexecutar não quebra.
+- **Central fora por horas:** clusters seguem rodando o que já está no ar; ao voltar, fila é drenada. Webhook do GitHub (se usado) é redeliverado pelo GitHub; dedupe por delivery ID cobre reenvios.
+
+### GitHub App
+
+- Instalada **uma vez por org** com "All repositories" — cobre repos novos automaticamente; webhook é um só por instalação (org-wide).
+- Permissões: `contents:read` (ler `deploy.yaml` via **Contents API** — sem clone, sem disco; ETag/`If-None-Match` para 304 barato), webhooks opcionais.
+- Autenticação à API do GitHub via **installation tokens efêmeros** (nada de PAT armazenado).
+- Login humano: **GitHub OAuth** (mesma App); qualquer usuário da org = admin (operador único na v1).
+
+### Receita (`deploy.yaml`) — kubectl puro, sem Helm
+
+Arquivo pequeno no repo do app (caminho configurável: `repo + path`, default `<repo>/deploy.yaml` na raiz). O Verto lê via Contents API no momento do deploy e aplica. Conceitos: **app → N ambientes → cada ambiente = cluster + namespace + host + modo (auto/manual)**.
+
+Sketch (formato exato fica pro builder, mas o mínimo é):
+
+```yaml
+app: backend
+repo: acme/backend      # onde está o deploy.yaml (default: o próprio repo)
+image: registry.example.com/backend
+manifests: deploy/                        # diretório com YAMLs puros de kubectl
+environments:
+  staging:
+    cluster: cluster01
+    namespace: acme
+    host: api.staging.acme.example.com   # Ingress gerido/patchado pelo Verto
+    mode: auto                             # deploy no POST
+  producao:
+    cluster: cluster01
+    namespace: acme
+    host: api.acme.example.com
+    mode: manual                           # POST só após approve no GitHub
+```
+
+Durante a migração, a receita pode apontar para `acme/infra` (repo+path configuráveis) e cada app migra pro próprio repo no ritmo que o dono quiser. `acme/infra` volta a ser só infraestrutura de cluster (ingress base, monitoring, CNPG).
+
+## Modelo de dados (sketch — detalhes com o builder)
+
+- `apps` (nome, repo, path da receita, imagem base)
+- `environments` (app_id, nome, cluster, namespace, host, modo)
+- `deploy_tokens` (app_id, hash do token, escopo, criado/revogado)
+- `deploys` (app_id, env, sha, image, estado: pending→claimed→running→done/failed, run_url, actor, timestamps) — fila com `FOR UPDATE SKIP LOCKED`
+- `deploy_events` (deploy_id, estágio, detalhe, ts) — alimenta a timeline da UI
+- `agents` (cluster, versão, last_seen, fila retida)
+- `webhook_deliveries` (delivery_id único — dedupe)
+- `audit_log` (mudanças de configuração; leituras sensíveis quando existirem)
+- `users` (GitHub id, login)
+
+## Segurança
+
+- Token Bearer **por app**, mapeado server-side: só altera o deploy daquele app/ambiente; revogável na UI; guardado como Actions secret do repo no onboard.
+- Token **por cluster** para o agent (long-poll + status); agent só atua no próprio cluster (kubeconfig in-cluster, ServiceAccount com RBAC mínimo do namespace).
+- Central exposta via Cloudflare (proxy + TLS) atrás de login GitHub; API do agent em rota separada autenticada por token.
+- Secrets: nunca atravessam o Verto. Painel = inventário + link de commit; "reveal" de valor lido do cluster fica explicitamente fora da v1.
+- Sem kubeconfig em secret de Actions, sem ACL de rede por deploy — o desenho elimina a classe de problema.
+
+## UI (mock: `docs/mock/verto-ui-mock.html`)
+
+Dark, densa, server-rendered (templ), polling 5s, zero WebSocket. Três visões:
+
+1. **Apps** — cards por app com chip por ambiente (staging auto / prod approve-GitHub), SHA, status; timeline do pipeline do deploy em tempo real (build → webhook → fila → agent → rollout → healthy); botões Deploy/Rollback.
+2. **Clusters** — agents com status de conexão, fila retida, backoff/reconexão visíveis, nodes/pods/apps por cluster.
+3. **Secrets** — inventário de SealedSecrets por app/namespace: chaves (sem valores), última mudança com link pro commit.
+
+## Testes (porte obrigatório)
+
+- **Unitários: sempre**, gate para staging — o job de deploy só roda com `needs: test` verde; CI do próprio Verto idem.
+- **Integração (testcontainers, tudo com tmpfs na RAM):**
+  - `modules/postgres` (tmpfs) — migrations, queries sqlc, disputa de jobs `SKIP LOCKED`;
+  - `modules/k3s` — agent de verdade: apply, set image, rollout, status (fallback: k3d de longa vida se o módulo pesar);
+  - **s3mock** (tmpfs, Adobe — escolha do dono no lugar do MinIO) — caminho de WAL/backup S3;
+  - `httptest.Server` — cliente da Contents API (incluindo ETag/304).
+- **Dev local (fases):**
+  - Fase 0: `docker compose` (Postgres) + `go run` central/agent no host + cluster k3d `dev` + `simulate-deploy.sh` (curl com Bearer). `RecipeSource` plugável: `file://` no dev, Contents API em prod.
+  - Fase 1: imagens geradas, agent dentro de **dois** clusters k3d (`dev-a`, `dev-b`), central no host — prova outbound, long-poll, fila e multi-cluster.
+  - Fase 2: GitHub App real + tunnel cloudflared (webhook público sem expor porta).
+  - Produção: VM pequena (central + Postgres + systemd) fora dos clusters; agents em cluster01–04.
+
+## O que fica para o builder decidir
+
+- Nomes/estrutura exata de pacotes (`cmd/central`, `cmd/agent`, `internal/...`), versão de Go, timeouts do long-poll, formato final do `deploy.yaml` (superset do sketch acima) e como a receita renderiza/patcha Deployment+Service+Ingress.
+- Assinatura exata das rotas da API (deploy, agent poll/status, auth, admin), migração goose nº 1, layout do docker compose de dev.
+- Detalhes do RBAC/ServiceAccount do agent e do bootstrap do `imagePullSecret`.
+
+## Log de decisões do dono (ordem cronológica)
+
+1. Secrets continuam kubeseal/git — histórico grátis via commits.
+2. A dor real é a cerimônia GitHub↔cluster + falta de hardware para ArgoCD + apps amontoados no infra.
+3. Receita apontável (`repo + path`), não hardcodada.
+4. Sem Helm — manifests puros de kubectl.
+5. Deploy via **POST do Actions** (com token por app, no header) como fluxo principal; webhook como opção.
+6. Approve de produção permanece no GitHub (Environment).
+7. Ler repos via Contents API (sem clone/disco).
+8. Banco: Postgres na VM **fora dos clusters** + WAL→Garage com PITR (não CNPG, não SaaS externo).
+9. Imagens: kubelet puxa de `registry.example.com`; Verto só garante a autenticação (imagePullSecret/registries.yaml).
+10. Go + sqlc (migrations goose) — doutrina igual ao acme; chi + templ ficaram como minha call.
+11. Local primeiro: k3d (k3s em Docker) aprovado; testcontainers com tmpfs; **s3mock** em vez de MinIO; unitários obrigatórios pra staging.
+12. Nome: **Verto** (após 7 levas rejeitadas — regras aprendidas: nada de palavras de dicionário que colidam com comandos Linux/k8s, nada de mitologia, nada de PT funcional; nome único que vira marca).
+13. Mock da UI aprovado para referência visual (servido via Tailscale durante o design).
