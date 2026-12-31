@@ -184,7 +184,7 @@
           <div class="sub">4 apps · 3 serviços compartilhados</div>
         </div>
         <div class="card click">
-          <h3><span class="dot ok"></span> acme <span class="badge">cluster02</span></h3>
+          <h3><span class="dot ok"></span> Empresa B <span class="badge">cluster02</span></h3>
           <div class="sub">2 apps</div>
         </div>
         <div class="card click" style="border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px">
@@ -334,7 +334,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 
       <div class="card" style="margin-bottom:14px">
         <h3><span class="dot ok"></span> backend</h3>
-        <div class="sub">repo acme/backend · imagem registry.example.com/backend</div>
+        <div class="sub">repo acme/backend · imagem registry.example.com/acme/backend</div>
         <div class="actions" style="margin-top:12px">
           <div class="btn sm" id="newenv-btn">＋ ambiente</div>
         </div>
@@ -373,7 +373,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 
       <div class="card" style="margin-bottom:14px">
         <h3><span class="dot ok" id="bk-dot"></span> produção <span class="badge">manual · GitHub</span></h3>
-        <div class="sub">SHA 4f77b210 · registry.example.com/backend:4f77b210 · PR #42 · run 12345678901</div>
+        <div class="sub">SHA 4f77b210 · registry.example.com/acme/backend:4f77b210 · PR #42 · run 12345678901</div>
         <div class="envs">
           <div class="env"><div class="tag">domínio</div><div class="url">api.acme.example.com</div><div class="when">custom · TLS ✓</div></div>
           <div class="env"><div class="tag">promoção</div><div class="when" style="font-size:12.5px;color:var(--ink)">via GitHub</div></div>
@@ -399,7 +399,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="tscroll">
         <table>
           <tr><th>host</th><th>tipo</th><th>TLS</th></tr>
-          <tr><td>api.acme.example.com</td><td>custom (.com.br)</td><td>✓ ativo</td></tr>
+          <tr><td>api.acme.example.com</td><td>custom</td><td>✓ ativo</td></tr>
         </table>
         </div>
         <div class="secline" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -441,7 +441,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="tscroll">
         <table>
           <tr><th>chave</th><th>origem</th><th>última mudança</th></tr>
-          <tr><td>PAYMENTS_API_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit f6e5d4c</a></td></tr>
+          <tr><td>PAYMENTS_API_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit a1b2c3d</a></td></tr>
           <tr><td>S3_PRIVATE_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit d4e5f6a</a></td></tr>
           <tr><td>DATABASE_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>gerada no deploy</td></tr>
         </table>
@@ -506,7 +506,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="tscroll">
         <table>
           <tr><th>configuração</th><th>valor</th></tr>
-          <tr><td>imagem</td><td><code>registry.example.com/backend:4f77b210</code></td></tr>
+          <tr><td>imagem</td><td><code>registry.example.com/acme/backend:4f77b210</code></td></tr>
           <tr><td>réplicas</td><td>2 · RollingUpdate (max surge 1, max unavailable 0)</td></tr>
           <tr><td>recursos</td><td>cpu <code>100m–500m</code> mem <code>128Mi–512Mi</code></td></tr>
           <tr><td>portas</td><td><code>8080</code> (Service <code>api</code> → ClusterIP)</td></tr>
@@ -551,7 +551,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
           <tr><td>ip</td><td><code>10.42.0.31</code></td></tr>
           <tr><td>iniciado</td><td>há 2 dias</td></tr>
           <tr><td>restarts</td><td>0</td></tr>
-          <tr><td>imagem</td><td><code>registry.example.com/backend:4f77b210</code></td></tr>
+          <tr><td>imagem</td><td><code>registry.example.com/acme/backend:4f77b210</code></td></tr>
           <tr><td>recursos em uso</td><td>cpu <span class="bar" style="width:22px"></span> 12% · mem 148Mi</td></tr>
         </table>
         </div>

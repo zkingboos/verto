@@ -7,7 +7,7 @@
 
 Verto é uma ferramenta de deploy **leve, estilo ArgoCD, mas muito menor**, centrada no GitHub. O dono hoje sofre com:
 
-1. **Cerimônia de rede/credencial por projeto** — cada deploy precisa de runner alcançando o apiserver: ACL do Tailscale (`tag:ci`), kubeconfig em secret por repo, workflow próprio por app. Por isso tudo do acme foi parar no `acme/infra` monolítico.
+1. **Cerimônia de rede/credencial por projeto** — cada deploy precisa de runner alcançando o apiserver: ACL do Tailscale (`tag:ci`), kubeconfig em secret por repo, workflow próprio por app. Por isso os deploys foram parar num repo de infra monolítico.
 2. **Peso do ArgoCD** — ~1,5 GB+ de RAM (controller + repo-server + redis + dex + server) em k3s sem folga, e um modelo próprio (Applications, sync waves, hooks) que exigiria aprender uma tecnologia nova só para manter deploys.
 3. **Falta de separação por app** — receitas de deploy amontoadas no repo de infra em vez de pertencerem a cada aplicação.
 
@@ -38,14 +38,14 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 **Anti-metas (o que tornaria isso um fracasso)**
 - Virar um "ArgoCD menor mas completo" (config explosion, CRDs, controllers novos).
 - Exigir qualquer porta de entrada nos clusters gerenciados.
-- SQL direto no código Go fora de migrations/queries sqlc (doutrina do dono, igual ao backend acme).
+- SQL direto no código Go fora de migrations/queries sqlc (doutrina do dono).
 
 ## Restrições e decisões fechadas
 
 | Decisão | Valor | Fonte |
 |---|---|---|
 | Linguagem | Go, arquitetura modular estilo keffa (domain/app/infra/api/worker), chi como router | dono ("golang mesmo", molde keffa) + minha call (chi) |
-| Banco / queries | `db/migrations/*.sql` (goose, embedded no binário, `goose up` no boot com advisory lock) + `db/query/*.sql` → `sqlc generate`. **Zero SQL direto no Go** | dono ("utilize sqlc para as migrations") + doutrina acme |
+| Banco / queries | `db/migrations/*.sql` (goose, embedded no binário, `goose up` no boot com advisory lock) + `db/query/*.sql` → `sqlc generate`. **Zero SQL direto no Go** | dono ("utilize sqlc para as migrations") + doutrina do dono |
 | UI | Render server-side com `templ` (ou `html/template`), CSS próprio, zero Node/WASM, polling 5s | dono (frontend dentro do backend, fetch-in-time) |
 | Secrets | Continuam **kubeseal/SealedSecrets no git**; Verto não toca valores; histórico = commits | dono |
 | Approve de produção | **GitHub Environment** (como hoje no deploy.yml) — o POST de produção só acontece dentro do job, após o clique | dono |
@@ -71,7 +71,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 | Variáveis Next.js | **Runtime, não build-time**: padrão env.js (arquivo gerado no boot do container a partir das env do pod, lido pelo bundle antes do JS) — `NEXT_PUBLIC_*` sai do Actions (ambiente descentralizado) e rollback deixa de exigir rebuild | dono + padrão recomendado por mim |
 | Provisionamento gerenciado | Por ambiente: **Postgres** (banco + usuário), **Redis** (usuário ACL + senha, chaves prefixadas), **Garage/S3** (bucket + chaves escopadas); placeholders `%VERTO_*%` resolvidos no deploy; **deletar o ambiente apaga os dados** (backup prévio); credenciais admin dos serviços configuradas **uma vez** na central | dono ("tenho que configurar internamente") · fases: v1 Postgres + Redis, v2 Garage — **minha recomendação, pendente do dono** |
 | Ambientes na UI | **Cada ambiente é um painel próprio** (workspace → app → ambiente), não uma coluna/lote misturado; o painel do ambiente tem: visão geral, domínios, acesso, variáveis, secrets, dados provisionados, métricas, deployments e remoção | dono (2026-12-31, 4ª rodada do mock) |
-| Domínios por ambiente | Configurados **por ambiente**, com **confirmação antes de aplicar** (DNS + TLS); não exigem subdomínio — domínio custom por ambiente (ex.: staging `.website`, produção `.com.br`); regras por host **e/ou path** (ex.: `/api` → backend, ou `app.dominio`) | dono |
+| Domínios por ambiente | Configurados **por ambiente**, com **confirmação antes de aplicar** (DNS + TLS); não exigem subdomínio — domínio custom por ambiente (ex.: staging e produção em domínios distintos); regras por host **e/ou path** (ex.: `/api` → backend, ou `app.dominio`) | dono |
 | Acesso por ambiente | Ambientes críticos: **Cloudflare Access** (API: app + policy; login GitHub/Google/OTP/passkey via IdP); ambientes calmos: **OTP por email** ou pública; token da API Cloudflare configurado uma vez na central (Integrações) | dono |
 | Integrações automáticas | GlitchTip/Sentry, S3 (Garage) e VictoriaMetrics são **provisionados automaticamente** na criação do workspace/ambiente (com confirmação) — **sem aba de ativação manual**; a Verto configura o que o projeto precisa | dono (2026-12-31, 5ª rodada do mock) |
 | Domínios fora do GitHub | O `deploy.yml` fica **só com build + push + POST**; o domínio é do **ambiente no Verto** (Ingress criado/patchado no apply). Wildcard gera a URL **sem configuração**; domínio custom = 1 campo + confirmação (DNS manual na Cloudflare hoje; criação via API = opcional v2) | dono (pergunta) + minha resposta |
@@ -123,7 +123,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 
 ### Fluxo de um deploy (staging, automático)
 
-1. Push na `main` → Actions do repo builda e pusha a imagem (`registry.example.com/app:SHA`), com **testes unitários obrigatórios** antes (`needs: test`).
+1. Push na `main` → Actions do repo builda e pusha a imagem (`registry.example.com/acme/app:SHA`), com **testes unitários obrigatórios** antes (`needs: test`).
 2. Último passo do job: `curl` POST na central com `Authorization: Bearer <token-do-app>` (com `--retry 5 --retry-all-errors` para quedas curtas), payload: `{repo, env, image, sha, run_url, actor}`.
 3. Central valida token→app→escopo, grava o job no Postgres (`202 Accepted`). **O job só é confirmado após persistir** — se a central estiver offline, o passo falha e o run fica vermelho para re-run (nada se perde, fica no histórico do Actions).
 4. Agent do cluster-alvo (via realm do ambiente), já conectado (long-poll), puxa o job, aplica: `kubectl apply -f` dos manifests da receita + `set image` + `rollout status`.
@@ -141,7 +141,7 @@ Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: producti
 1. **`deploy.yaml`** (na raiz ou em `deploy/`) — a receita:
    ```yaml
    app: backend
-   image: registry.example.com/backend
+   image: registry.example.com/acme/backend
    manifests: deploy/          # diretório com YAMLs puros de kubectl
    environments:
      staging:
@@ -165,7 +165,7 @@ Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: producti
        spec:
          containers:
          - name: api
-           image: registry.example.com/backend:latest  # Verto substitui pela SHA
+           image: registry.example.com/acme/backend:latest  # Verto substitui pela SHA
            ports:
            - containerPort: 8080
    ---
@@ -199,12 +199,12 @@ Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: producti
        runs-on: ubuntu-latest
        steps:
        - uses: actions/checkout@v4
-       - run: docker build -t registry.example.com/backend:${{ github.sha }} .
-       - run: docker push registry.example.com/backend:${{ github.sha }}
+       - run: docker build -t registry.example.com/acme/backend:${{ github.sha }} .
+       - run: docker push registry.example.com/acme/backend:${{ github.sha }}
        - run: |
            curl -X POST https://verto.example.com/api/deploy \
              -H "Authorization: Bearer ${{ secrets.VERTO_TOKEN }}" \
-             -d '{"env":"staging","image":"registry.example.com/backend:${{ github.sha }}","sha":"${{ github.sha }}"}'
+             -d '{"env":"staging","image":"registry.example.com/acme/backend:${{ github.sha }}","sha":"${{ github.sha }}"}'
    ```
 
 **A Verto faz o resto automaticamente:**
@@ -245,7 +245,7 @@ Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: producti
 
 ### GitHub App
 
-- Instalada **uma vez por org** com "All repositories" — cobre repos novos automaticamente; webhook é um só por instalação (org-wide). Durante a migração, segunda instalação na conta `zkingboos` para ler receitas do `acme/infra`.
+- Instalada **uma vez por org** com "All repositories" — cobre repos novos automaticamente; webhook é um só por instalação (org-wide). Durante a migração, segunda instalação na conta pessoal para ler receitas do repo de infra.
 - Permissões: `contents:read` (ler `deploy.yaml` via **Contents API** — sem clone, sem disco; ETag/`If-None-Match` para 304 barato), webhooks opcionais.
 - Autenticação à API do GitHub via **installation tokens efêmeros** (nada de PAT armazenado).
 - Login humano: **GitHub OAuth** (mesma App); qualquer usuário da org = admin (operador único na v1).
@@ -259,11 +259,11 @@ Sketch (formato exato fica pro builder, mas o mínimo é):
 ```yaml
 app: backend
 repo: acme/backend      # onde está o deploy.yaml (default: o próprio repo)
-image: registry.example.com/backend
+image: registry.example.com/acme/backend
 manifests: deploy/                        # diretório com YAMLs puros de kubectl
 environments:
   staging:
-    workspace: empresa-a                  # workspace = cluster01 + wildcard *.empresa-a.acme.example.com
+    workspace: empresa-a                  # workspace = cluster01 + wildcard *.acme.example.com
     namespace: empresa-a-staging          # default: <workspace>-<ambiente>
     mode: auto                            # deploy no POST
   producao:
@@ -272,7 +272,7 @@ environments:
     mode: manual                          # POST só após approve no GitHub
 ```
 
-Durante a migração, a receita pode apontar para `acme/infra` (repo+path configuráveis) e cada app migra pro próprio repo no ritmo que o dono quiser. `acme/infra` volta a ser só infraestrutura de cluster (ingress base, monitoring, CNPG).
+Durante a migração, a receita pode apontar para o repo de infra (repo+path configuráveis) e cada app migra pro próprio repo no ritmo que o dono quiser. o repo de infra volta a ser só infraestrutura de cluster (ingress base, monitoring, CNPG).
 
 ## Modelo de dados (sketch — detalhes com o builder)
 
@@ -343,7 +343,7 @@ Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não c
 - **Inventário de secrets:** fonte = **cluster** (agent lê nomes + chaves, read-only — sempre fiel ao que está no ar). Link de commit quando a receita conhece repo/path (Commits API por path); senão, timestamp do recurso.
 - **View de Clusters:** entra na v1. Agent com RBAC **read-only cluster-wide** (get/list de nodes, pods, deployments, events) + escrita restrita aos namespaces das receitas.
 - **Bootstrap:** instalar o agent = 1 comando com token emitido na UI; credencial do `registry.example.com` informada no registro do cluster (imagePullSecret criado pelo agent, ou `registries.yaml` manual); namespace/SA faltantes da receita são criados pelo agent.
-- **GitHub App:** criada na Fase 2 pelo dono (precisa admin da org); private key `.pem` na VM (arquivo 600, fora do git); instalações: org acme + conta zkingboos (receitas do `acme/infra` durante a migração).
+- **GitHub App:** criada na Fase 2 pelo dono (precisa admin da org); private key `.pem` na VM (arquivo 600, fora do git); instalações: org do cliente + conta pessoal (receitas do repo de infra durante a migração).
 - **Caminhos de deploy pela UI (proposta — aguardando o dono):** rollback/retry = redeploy de um SHA que **já rodou** naquele ambiente (imagem já existe no registry; sem re-approve); SHA novo em produção = **somente** via POST pós-approve no GitHub Environment.
 - **VM/host/bucket da central em produção:** decisão do dono, não bloqueia Fases 0–2 (Fase 0/1 é k3d local).
 
@@ -364,7 +364,7 @@ Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não c
 7. Ler repos via Contents API (sem clone/disco).
 8. Banco: Postgres na VM **fora dos clusters** + WAL→Garage com PITR (não CNPG, não SaaS externo).
 9. Imagens: kubelet puxa de `registry.example.com`; Verto só garante a autenticação (imagePullSecret/registries.yaml).
-10. Go + sqlc (migrations goose) — doutrina igual ao acme; chi + templ ficaram como minha call.
+10. Go + sqlc (migrations goose) — doutrina do dono; chi + templ ficaram como minha call.
 11. Local primeiro: k3d (k3s em Docker) aprovado; testcontainers com tmpfs; **s3mock** em vez de MinIO; unitários obrigatórios pra staging.
 12. Nome: **Verto** (após 7 levas rejeitadas — regras aprendidas: nada de palavras de dicionário que colidam com comandos Linux/k8s, nada de mitologia, nada de PT funcional; nome único que vira marca).
 13. Mock da UI aprovado para referência visual (servido via Tailscale durante o design).
@@ -374,5 +374,5 @@ Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não c
 17. Direções registradas (2026-12-31): agent **dual-mode RPC + operator** (sobrevive a queda de conexão com o cluster) e **RLS por workspace** no Postgres da central — "pensar depois", mas já no desenho. Banco/Redis dos workspaces: recomendo v1 **solto-catalogado** e receitas 1-clique na v2 (**aguardando o dono**).
 18. Feedback do mock (2026-12-31, 2ª rodada): app **não mostra informação antes do clique** — painel próprio do aplicativo; **secrets, domínios e saúde só existem dentro do tenant** (sem visão geral global); **cada serviço/pod abre seu próprio painel de configuração** (deployment: receita aplicada; pod: info + logs atual/anterior; serviço compartilhado: config + pods).
 19. Feedback do mock (2026-12-31, 3ª rodada): secrets e domínios **dentro do app** (não no namespace); **ambiente = valores das variáveis** (receita única) com promoção **só pelo GitHub** (UI redireciona); variáveis Next.js em **runtime** (sai do Actions, rollback sem rebuild); **provisionamento gerenciado** por ambiente — Postgres (banco+usuário), Redis (ACL user), Garage (bucket+chaves) — com `%VERTO_DATABASE%` resolvido no deploy, teardown apagando os dados e credenciais admin dos serviços configuradas uma vez na central.
-20. Feedback do mock (2026-12-31, 4ª rodada): **acesso por ambiente** (Cloudflare Access p/ críticos — API + IdP GitHub/Google/OTP; OTP ou público p/ calmos); **ambientes como painéis próprios** (não misturados); **domínios por ambiente com confirmação** (custom, não só subdomínio — staging `.website`, produção `.com.br`; regras host/path, ex.: `/api` → backend); **remoção de ambiente apaga dados com confirmação** (idem Redis/S3); **mapa de dependências** (pwa → api → PG/Redis, via `depends_on` ou inferido); **métricas via VictoriaMetrics** (API Prometheus do VM — PromQL); **GlitchTip/Sentry** (DSN por ambiente); **integrações opt-in** (nada ativo por padrão — a Verto configura o que o projeto precisa); **confirmação em toda criação** (workspace/app/ambiente).
+20. Feedback do mock (2026-12-31, 4ª rodada): **acesso por ambiente** (Cloudflare Access p/ críticos — API + IdP GitHub/Google/OTP; OTP ou público p/ calmos); **ambientes como painéis próprios** (não misturados); **domínios por ambiente com confirmação** (custom, não só subdomínio — staging e produção em domínios distintos; regras host/path, ex.: `/api` → backend); **remoção de ambiente apaga dados com confirmação** (idem Redis/S3); **mapa de dependências** (pwa → api → PG/Redis, via `depends_on` ou inferido); **métricas via VictoriaMetrics** (API Prometheus do VM — PromQL); **GlitchTip/Sentry** (DSN por ambiente); **integrações opt-in** (nada ativo por padrão — a Verto configura o que o projeto precisa); **confirmação em toda criação** (workspace/app/ambiente).
 21. Feedback do mock (2026-12-31, 5ª rodada): integrações (GlitchTip, S3, VictoriaMetrics) são **automáticas** — sem aba de ativação; **domínio fica fora do GitHub** (no ambiente do Verto; workflow só build+push+POST), configurado com 1 campo + confirmação; **um único serviço compartilhado por workspace** (PG, Redis, S3 — não um por pod); **métricas com gráfico expansível por métrica** (ex.: tempo de resposta por query); **navegadores embutidos** para PostgreSQL (console SQL), Redis (chaves) e S3 (objetos).

@@ -102,7 +102,7 @@ func seed(ctx context.Context, cfg config.Config) error {
 	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
 		Name:       "empresa-a",
 		Cluster:    "cluster01",
-		BaseDomain: "*.empresa-a.acme.example.com",
+		BaseDomain: "*.acme.example.com",
 	})
 	if err != nil {
 		return fmt.Errorf("criar workspace (já existe?): %w", err)

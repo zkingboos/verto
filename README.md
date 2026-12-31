@@ -67,10 +67,10 @@ db/
   migrations/       goose (embutido no binário, roda no boot)
   query/            queries sqlc
 deploy/example/     receita + manifests de exemplo (dev)
-docs/               design + mock da UI + auditoria de migração do acme
+docs/               design + mock da UI
 ```
 
-## Doutrina (igual ao acme)
+## Doutrina
 
 - **Zero SQL direto no Go**: toda query passa por `sqlc` (`db/query/*.sql` → `sqlc generate`). Migrations via `goose`.
 - **kubectl puro, sem Helm**: a receita é manifests YAML crus.
