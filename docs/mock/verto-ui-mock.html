@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -161,8 +161,8 @@
 
   <main>
     <div class="topbar">
-      <h1 id="pagetitle">Workspaces <small>deploy leve · central + agent</small></h1>
-      <div class="sync"><b>●</b> <span>agentes: 3/4</span> · <span id="tick">sincronizado agora</span></div>
+      <h1 id="pagetitle">Workspaces <small>light deploy · central + agent</small></h1>
+      <div class="sync"><b>●</b> <span>agents: 3/4</span> · <span id="tick">synced just now</span></div>
       <div class="avatar">JG</div>
     </div>
 
@@ -171,8 +171,8 @@
       <div class="card" style="max-width:360px;margin:60px auto 0;text-align:center;padding:28px">
         <div style="margin:0 auto 14px;width:40px;height:40px;border-radius:10px;background:var(--orange);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px">V</div>
         <h3 style="justify-content:center">Verto</h3>
-        <p class="sub" style="margin:6px 0 18px">entre com a sua conta do GitHub</p>
-        <div class="btn github" style="display:block">Entrar com GitHub</div>
+        <p class="sub" style="margin:6px 0 18px">sign in with your GitHub account</p>
+        <div class="btn github" style="display:block">Sign in with GitHub</div>
       </div>
     </section>
 
@@ -180,15 +180,15 @@
     <section class="tabpane on" id="pane-ws">
       <div class="grid">
         <div class="card click" data-go="wshome">
-          <h3><span class="dot ok"></span> Empresa A <span class="badge">cluster01</span></h3>
-          <div class="sub">4 apps · 3 serviços compartilhados</div>
+          <h3><span class="dot ok"></span> Company A <span class="badge">cluster01</span></h3>
+          <div class="sub">4 apps · 3 shared services</div>
         </div>
         <div class="card click">
-          <h3><span class="dot ok"></span> Empresa B <span class="badge">cluster02</span></h3>
+          <h3><span class="dot ok"></span> Company B <span class="badge">cluster02</span></h3>
           <div class="sub">2 apps</div>
         </div>
         <div class="card click" style="border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px">
-          <div class="btn sm">＋ Adicionar workspace</div>
+          <div class="btn sm">＋ Add workspace</div>
         </div>
       </div>
     </section>
@@ -198,45 +198,45 @@
       <div class="grid">
         <div class="card cluster">
           <h3><span class="dot ok"></span> cluster01</h3>
-          <div class="sub">agent v0.1.0 · conectado (outbound)</div>
-          <div class="meta"><span>nodes <b>4</b></span><span>pods <b>23</b></span><span>workspaces <b>1</b></span><span>fila <b>0</b></span></div>
-          <div class="backoff" style="color:var(--faint)">último check-in: 2s atrás</div>
+          <div class="sub">agent v0.1.0 · connected (outbound)</div>
+          <div class="meta"><span>nodes <b>4</b></span><span>pods <b>23</b></span><span>workspaces <b>1</b></span><span>queue <b>0</b></span></div>
+          <div class="backoff" style="color:var(--faint)">last check-in: 2s ago</div>
         </div>
         <div class="card cluster">
           <h3><span class="dot warn"></span> cluster02</h3>
-          <div class="sub">agent v0.1.0 · desconectado — reconexão com backoff</div>
-          <div class="meta"><span>nodes <b>2</b></span><span>pods <b>9</b></span><span>workspaces <b>1</b></span><span>fila <b>1 job retido</b></span></div>
-          <div class="backoff">tentando de novo em <b id="bo">32</b>s (5ª tentativa)</div>
+          <div class="sub">agent v0.1.0 · disconnected — reconnecting with backoff</div>
+          <div class="meta"><span>nodes <b>2</b></span><span>pods <b>9</b></span><span>workspaces <b>1</b></span><span>queue <b>1 retained job</b></span></div>
+          <div class="backoff">retrying in <b id="bo">32</b>s (5th attempt)</div>
         </div>
         <div class="card cluster">
           <h3><span class="dot ok"></span> cluster03</h3>
-          <div class="sub">agent v0.1.0 · conectado (outbound)</div>
-          <div class="meta"><span>nodes <b>3</b></span><span>pods <b>14</b></span><span>workspaces <b>0</b></span><span>fila <b>0</b></span></div>
-          <div class="backoff" style="color:var(--faint)">último check-in: 3s atrás</div>
+          <div class="sub">agent v0.1.0 · connected (outbound)</div>
+          <div class="meta"><span>nodes <b>3</b></span><span>pods <b>14</b></span><span>workspaces <b>0</b></span><span>queue <b>0</b></span></div>
+          <div class="backoff" style="color:var(--faint)">last check-in: 3s ago</div>
         </div>
         <div class="card cluster">
           <h3><span class="dot ok"></span> cluster04</h3>
-          <div class="sub">agent v0.1.0 · conectado (outbound)</div>
-          <div class="meta"><span>nodes <b>2</b></span><span>pods <b>7</b></span><span>workspaces <b>0</b></span><span>fila <b>0</b></span></div>
-          <div class="backoff" style="color:var(--faint)">último check-in: 1s atrás</div>
+          <div class="sub">agent v0.1.0 · connected (outbound)</div>
+          <div class="meta"><span>nodes <b>2</b></span><span>pods <b>7</b></span><span>workspaces <b>0</b></span><span>queue <b>0</b></span></div>
+          <div class="backoff" style="color:var(--faint)">last check-in: 1s ago</div>
         </div>
       </div>
       <div class="card" style="margin-top:14px">
-        <h3>＋ Adicionar novo operator</h3>
-        <div class="code"><span class="c"># token gerado aqui na UI, colado no comando</span>
+        <h3>＋ Add new operator</h3>
+        <div class="code"><span class="c"># token generated here in the UI, pasted into the command</span>
 curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
   --cluster cluster05 --token vt_ag_7f3k9m2q…</div>
-        <div class="actions"><div class="btn primary sm">Gerar token</div><div class="btn sm">Ver workspaces sem operator</div></div>
+        <div class="actions"><div class="btn primary sm">Generate token</div><div class="btn sm">View workspaces without operator</div></div>
       </div>
     </section>
 
-    <!-- WORKSPACE: Empresa A -->
+    <!-- WORKSPACE: Company A -->
     <section class="tabpane" id="pane-wshome">
-      <div class="crumb"><button data-go="ws">‹ Workspaces</button> / <b>Empresa A</b> <span class="badge">cluster01</span></div>
+      <div class="crumb"><button data-go="ws">‹ Workspaces</button> / <b>Company A</b> <span class="badge">cluster01</span></div>
       <div class="subnav" id="wsnav">
         <button class="on" data-sub="apps">Apps</button>
-        <button data-sub="health">Saúde</button>
-        <button data-sub="shared">Compartilhados</button>
+        <button data-sub="health">Health</button>
+        <button data-sub="shared">Shared</button>
       </div>
 
       <!-- tenant: apps -->
@@ -244,30 +244,30 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="grid">
           <div class="card click" data-go="app">
             <h3><span class="dot ok"></span> backend <span class="stack">Go</span></h3>
-            <div class="sub">3 ambientes</div>
+            <div class="sub">3 environments</div>
           </div>
           <div class="card click">
             <h3><span class="dot ok"></span> web <span class="stack">Next</span></h3>
-            <div class="sub">2 ambientes</div>
+            <div class="sub">2 environments</div>
           </div>
           <div class="card click">
             <h3><span class="dot ok"></span> dashboard <span class="stack">Next</span></h3>
-            <div class="sub">1 ambiente</div>
+            <div class="sub">1 environment</div>
           </div>
           <div class="card click">
             <h3><span class="dot err"></span> admin <span class="stack">Next</span></h3>
-            <div class="sub">1 ambiente</div>
+            <div class="sub">1 environment</div>
           </div>
           <div class="card click" style="border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px">
-            <div class="btn sm">＋ Adicionar app</div>
+            <div class="btn sm">＋ Add app</div>
           </div>
         </div>
       </div>
 
-      <!-- tenant: saúde -->
+      <!-- tenant: health -->
       <div class="subpane" id="sub-health">
         <div class="card secline">
-          <svg viewBox="0 0 620 175" style="width:100%;max-width:620px" role="img" aria-label="pwa depende de api, api depende de PostgreSQL e Redis">
+          <svg viewBox="0 0 620 175" style="width:100%;max-width:620px" role="img" aria-label="pwa depends on api, api depends on PostgreSQL and Redis">
             <defs>
               <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M0,0 L10,5 L0,10 z" fill="#98a2b3"/>
@@ -288,41 +288,41 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         </div>
 
         <div class="card secline">
-          <h3 style="margin-bottom:10px">Saúde</h3>
+          <h3 style="margin-bottom:10px">Health</h3>
           <div class="tscroll">
           <table>
-            <tr><th>deployment</th><th>ambiente</th><th>pronto</th><th>restarts</th><th>cpu</th><th>mem</th><th></th></tr>
-            <tr class="row" data-go="deploy"><td>api</td><td>produção</td><td><span class="dot ok"></span> 2/2</td><td>0</td><td><span class="bar" style="width:22px"></span> 12%</td><td>148Mi</td><td>abrir ›</td></tr>
-            <tr class="row" data-go="deploy"><td>api</td><td>staging</td><td><span class="dot roll"></span> 1/2</td><td>0</td><td><span class="bar" style="width:30px"></span> 18%</td><td>161Mi</td><td>abrir ›</td></tr>
-            <tr class="row" data-go="app"><td>pwa</td><td>staging</td><td><span class="dot ok"></span> 1/1</td><td>0</td><td><span class="bar" style="width:10px"></span> 4%</td><td>96Mi</td><td>abrir ›</td></tr>
-            <tr class="row" data-go="app"><td>dashboard</td><td>staging</td><td><span class="dot ok"></span> 1/1</td><td>1</td><td><span class="bar" style="width:8px"></span> 3%</td><td>88Mi</td><td>abrir ›</td></tr>
-            <tr class="row" data-go="db"><td>db-principal</td><td>compartilhado</td><td><span class="dot ok"></span> 1/1</td><td>0</td><td><span class="bar" style="width:14px"></span> 8%</td><td>512Mi</td><td>abrir ›</td></tr>
-            <tr class="row" data-go="cache"><td>cache</td><td>compartilhado</td><td><span class="dot ok"></span> 1/1</td><td>0</td><td><span class="bar" style="width:4px"></span> 1%</td><td>212Mi</td><td>abrir ›</td></tr>
+            <tr><th>deployment</th><th>environment</th><th>ready</th><th>restarts</th><th>cpu</th><th>mem</th><th></th></tr>
+            <tr class="row" data-go="deploy"><td>api</td><td>production</td><td><span class="dot ok"></span> 2/2</td><td>0</td><td><span class="bar" style="width:22px"></span> 12%</td><td>148Mi</td><td>open ›</td></tr>
+            <tr class="row" data-go="deploy"><td>api</td><td>staging</td><td><span class="dot roll"></span> 1/2</td><td>0</td><td><span class="bar" style="width:30px"></span> 18%</td><td>161Mi</td><td>open ›</td></tr>
+            <tr class="row" data-go="app"><td>pwa</td><td>staging</td><td><span class="dot ok"></span> 1/1</td><td>0</td><td><span class="bar" style="width:10px"></span> 4%</td><td>96Mi</td><td>open ›</td></tr>
+            <tr class="row" data-go="app"><td>dashboard</td><td>staging</td><td><span class="dot ok"></span> 1/1</td><td>1</td><td><span class="bar" style="width:8px"></span> 3%</td><td>88Mi</td><td>open ›</td></tr>
+            <tr class="row" data-go="db"><td>db-principal</td><td>shared</td><td><span class="dot ok"></span> 1/1</td><td>0</td><td><span class="bar" style="width:14px"></span> 8%</td><td>512Mi</td><td>open ›</td></tr>
+            <tr class="row" data-go="cache"><td>cache</td><td>shared</td><td><span class="dot ok"></span> 1/1</td><td>0</td><td><span class="bar" style="width:4px"></span> 1%</td><td>212Mi</td><td>open ›</td></tr>
           </table>
           </div>
         </div>
         <div class="card">
-          <h3 style="margin-bottom:6px">Eventos</h3>
-          <div class="rev"><span style="font:12px var(--mono);color:var(--amber)">14:02</span><span>api-7d9f… · <b style="color:var(--amber)">ScalingReplicaSet</b> — novo rollout iniciado (PR #42)</span></div>
-          <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">13:58</span><span>cache-5b2c… · <b>Pulled</b> — imagem valkey:7 atualizada</span></div>
-          <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">11:47</span><span>pwa-9c4a… · <b style="color:var(--green)">Healthy</b> — rollout concluído em 28s</span></div>
+          <h3 style="margin-bottom:6px">Events</h3>
+          <div class="rev"><span style="font:12px var(--mono);color:var(--amber)">14:02</span><span>api-7d9f… · <b style="color:var(--amber)">ScalingReplicaSet</b> — new rollout started (PR #42)</span></div>
+          <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">13:58</span><span>cache-5b2c… · <b>Pulled</b> — valkey:7 image updated</span></div>
+          <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">11:47</span><span>pwa-9c4a… · <b style="color:var(--green)">Healthy</b> — rollout finished in 28s</span></div>
         </div>
       </div>
 
-      <!-- tenant: serviços compartilhados -->
+      <!-- tenant: shared services -->
       <div class="subpane" id="sub-shared">
         <div class="grid">
           <div class="card click" data-go="db">
-            <h3><span class="dot ok"></span> db-principal <span class="stack">CloudNativePG</span> <span class="badge shared">compartilhado</span></h3>
-            <div class="sub">Postgres 16 · 1 instância · 20Gi</div>
+            <h3><span class="dot ok"></span> db-principal <span class="stack">CloudNativePG</span> <span class="badge shared">shared</span></h3>
+            <div class="sub">Postgres 16 · 1 instance · 20Gi</div>
           </div>
           <div class="card click" data-go="cache">
-            <h3><span class="dot ok"></span> cache <span class="stack">Redis (valkey)</span> <span class="badge shared">compartilhado</span></h3>
+            <h3><span class="dot ok"></span> cache <span class="stack">Redis (valkey)</span> <span class="badge shared">shared</span></h3>
             <div class="sub">valkey 7 · 512Mi</div>
           </div>
           <div class="card click" data-go="s3">
-            <h3><span class="dot ok"></span> s3 <span class="stack">Garage</span> <span class="badge shared">compartilhado</span></h3>
-            <div class="sub">bucket + chaves por ambiente</div>
+            <h3><span class="dot ok"></span> s3 <span class="stack">Garage</span> <span class="badge shared">shared</span></h3>
+            <div class="sub">bucket + keys per environment</div>
           </div>
         </div>
       </div>
@@ -330,141 +330,141 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 
     <!-- APP -->
     <section class="tabpane" id="pane-app">
-      <div class="crumb"><button data-go="wshome">‹ Empresa A</button> / <b>backend</b> <span class="stack">Go</span></div>
+      <div class="crumb"><button data-go="wshome">‹ Company A</button> / <b>backend</b> <span class="stack">Go</span></div>
 
       <div class="card" style="margin-bottom:14px">
         <h3><span class="dot ok"></span> backend</h3>
         <div class="sub">repo acme/backend · imagem registry.example.com/acme/backend</div>
         <div class="actions" style="margin-top:12px">
-          <div class="btn sm" id="newenv-btn">＋ ambiente</div>
+          <div class="btn sm" id="newenv-btn">＋ environment</div>
         </div>
         <div class="confirm" id="newenv-confirm">
-          <b>Confirmar criação do ambiente</b>
-          <div class="sub" style="margin:6px 0">nome: <code style="font:11.5px var(--mono)">qa</code> · cluster: <b>cluster01</b> · namespaces: <code style="font:11.5px var(--mono)">empresa-a-qa</code> · banco, Redis e bucket criados junto</div>
-          <div class="actions" style="margin-top:8px"><div class="btn primary sm">Confirmar criação</div><div class="btn ghost sm">Cancelar</div></div>
+          <b>Confirm environment creation</b>
+          <div class="sub" style="margin:6px 0">name: <code style="font:11.5px var(--mono)">qa</code> · cluster: <b>cluster01</b> · namespaces: <code style="font:11.5px var(--mono)">company-a-qa</code> · database, Redis and bucket created along with it</div>
+          <div class="actions" style="margin-top:8px"><div class="btn primary sm">Confirm creation</div><div class="btn ghost sm">Cancel</div></div>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Ambientes</h3>
+        <h3 style="margin-bottom:10px">Environments</h3>
         <div class="grid">
           <div class="card click" data-go="env">
-            <h3><span class="dot ok"></span> produção <span class="badge">manual · GitHub</span></h3>
-            <div class="sub">4f77b210 · saudável · há 2 dias</div>
+            <h3><span class="dot ok"></span> production <span class="badge">manual · GitHub</span></h3>
+            <div class="sub">4f77b210 · healthy · 2 days ago</div>
             <div class="env" style="margin-top:8px"><div class="url">api.acme.example.com</div></div>
           </div>
           <div class="card click" data-go="env">
             <h3><span class="dot roll"></span> staging <span class="badge">auto</span></h3>
-            <div class="sub">6a2ea636 · rollout em andamento…</div>
+            <div class="sub">6a2ea636 · rollout in progress…</div>
             <div class="env" style="margin-top:8px"><div class="url">api.staging.acme.example.com</div></div>
           </div>
           <div class="card click">
             <h3><span class="dot ok"></span> testing <span class="badge">auto</span></h3>
-            <div class="sub">4f77b210 · saudável · há 2 dias</div>
+            <div class="sub">4f77b210 · healthy · 2 days ago</div>
             <div class="env" style="margin-top:8px"><div class="url">api.testing.acme.example.com</div></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- AMBIENTE (produção) -->
+    <!-- ENVIRONMENT (production) -->
     <section class="tabpane" id="pane-env">
-      <div class="crumb"><button data-go="app">‹ backend</button> / <b>produção</b> <span class="badge">ns empresa-a-producao</span></div>
+      <div class="crumb"><button data-go="app">‹ backend</button> / <b>production</b> <span class="badge">ns company-a-production</span></div>
 
       <div class="card" style="margin-bottom:14px">
-        <h3><span class="dot ok" id="bk-dot"></span> produção <span class="badge">manual · GitHub</span></h3>
+        <h3><span class="dot ok" id="bk-dot"></span> production <span class="badge">manual · GitHub</span></h3>
         <div class="sub">SHA 4f77b210 · registry.example.com/acme/backend:4f77b210 · PR #42 · run 12345678901</div>
         <div class="envs">
-          <div class="env"><div class="tag">domínio</div><div class="url">api.acme.example.com</div><div class="when">custom · TLS ✓</div></div>
-          <div class="env"><div class="tag">promoção</div><div class="when" style="font-size:12.5px;color:var(--ink)">via GitHub</div></div>
+          <div class="env"><div class="tag">domain</div><div class="url">api.acme.example.com</div><div class="when">custom · TLS ✓</div></div>
+          <div class="env"><div class="tag">promotion</div><div class="when" style="font-size:12.5px;color:var(--ink)">via GitHub</div></div>
         </div>
         <div class="actions">
-          <div class="btn primary sm">⇪ Promover via GitHub ↗</div>
+          <div class="btn primary sm">⇪ Promote via GitHub ↗</div>
           <div class="btn ghost sm">⟲ Rollback</div>
         </div>
         <div class="timeline">
-          <div class="tl-title">deploy em tempo real</div>
+          <div class="tl-title">live deploy</div>
           <div class="stage done" data-s><span class="sdot"></span><span class="sname">build</span><span class="sdet">Actions ✓ 2m14s</span></div>
           <div class="stage done" data-s><span class="sdot"></span><span class="sname">webhook</span><span class="sdet">POST + bearer ✓</span></div>
-          <div class="stage done" data-s><span class="sdot"></span><span class="sname">fila</span><span class="sdet">job no Postgres ✓</span></div>
+          <div class="stage done" data-s><span class="sdot"></span><span class="sname">queue</span><span class="sdet">job in Postgres ✓</span></div>
           <div class="stage done" data-s><span class="sdot"></span><span class="sname">agent cluster01</span><span class="sdet">long-poll ✓</span></div>
           <div class="stage run" data-s><span class="sdot"></span><span class="sname">rollout</span><span class="sdet" id="rollout">set image → 1/2 pods…</span></div>
-          <div class="stage" data-s><span class="sdot"></span><span class="sname">healthy</span><span class="sdet">aguardando…</span></div>
+          <div class="stage" data-s><span class="sdot"></span><span class="sname">healthy</span><span class="sdet">waiting…</span></div>
         </div>
-        <div class="banner" id="okbanner">✓ saudável — 2/2 pods, rollout concluído em 42s</div>
+        <div class="banner" id="okbanner">✓ healthy — 2/2 pods, rollout finished in 42s</div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Domínios</h3>
+        <h3 style="margin-bottom:10px">Domains</h3>
         <div class="tscroll">
         <table>
-          <tr><th>host</th><th>tipo</th><th>TLS</th></tr>
-          <tr><td>api.acme.example.com</td><td>custom</td><td>✓ ativo</td></tr>
+          <tr><th>host</th><th>type</th><th>TLS</th></tr>
+          <tr><td>api.acme.example.com</td><td>custom</td><td>✓ active</td></tr>
         </table>
         </div>
         <div class="secline" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <input value="api.acme.example.com" style="flex:1;min-width:220px">
-          <div class="btn primary sm" id="domain-btn">Adicionar</div>
+          <div class="btn primary sm" id="domain-btn">Add</div>
         </div>
         <div class="confirm" id="domain-confirm">
-          <b>Adicionar domínio?</b>
-          <div class="sub" style="margin:6px 0">host <code style="font:11.5px var(--mono)">api.acme.example.com</code> → deployment <code style="font:11.5px var(--mono)">api</code> (ns empresa-a-producao) · DNS na Cloudflare · TLS na aplicação</div>
-          <div class="actions" style="margin-top:8px"><div class="btn primary sm">Confirmar e adicionar</div><div class="btn ghost sm">Cancelar</div></div>
+          <b>Add domain?</b>
+          <div class="sub" style="margin:6px 0">host <code style="font:11.5px var(--mono)">api.acme.example.com</code> → deployment <code style="font:11.5px var(--mono)">api</code> (ns company-a-production) · DNS in Cloudflare · TLS at the application</div>
+          <div class="actions" style="margin-top:8px"><div class="btn primary sm">Confirm and add</div><div class="btn ghost sm">Cancel</div></div>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:4px">Acesso</h3>
+        <h3 style="margin-bottom:4px">Access</h3>
         <div class="opt on"><span class="radio"></span><span><b>Cloudflare Access — GitHub</b></span></div>
-        <div class="opt"><span class="radio"></span><span><b>OTP por email</b></span></div>
-        <div class="opt"><span class="radio"></span><span><b>Pública</b></span></div>
-        <div class="actions" style="max-width:280px"><div class="btn sm">Aplicar política</div></div>
+        <div class="opt"><span class="radio"></span><span><b>OTP by email</b></span></div>
+        <div class="opt"><span class="radio"></span><span><b>Public</b></span></div>
+        <div class="actions" style="max-width:280px"><div class="btn sm">Apply policy</div></div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Variáveis</h3>
+        <h3 style="margin-bottom:10px">Variables</h3>
         <div class="tscroll">
         <table>
-          <tr><th>variável</th><th>valor</th><th></th></tr>
+          <tr><th>variable</th><th>value</th><th></th></tr>
           <tr><td>LOG_LEVEL</td><td>info</td><td></td></tr>
           <tr><td>FEATURE_CHECKOUT_V2</td><td>false</td><td></td></tr>
-          <tr><td>DATABASE_URL</td><td><code>%VERTO_DATABASE%</code> → <code>postgres://api_prod@db-rw:5432/api_producao</code></td><td><span class="badge shared">provisionada</span></td></tr>
-          <tr><td>REDIS_URL</td><td><code>%VERTO_REDIS%</code> → <code>redis://api_prod@cache:6379/0</code></td><td><span class="badge shared">provisionada</span></td></tr>
-          <tr><td>NEXT_PUBLIC_*</td><td colspan="2"><span class="badge shared">runtime</span> env.js — sem build</td></tr>
+          <tr><td>DATABASE_URL</td><td><code>%VERTO_DATABASE%</code> → <code>postgres://api_prod@db-rw:5432/api_production</code></td><td><span class="badge shared">provisioned</span></td></tr>
+          <tr><td>REDIS_URL</td><td><code>%VERTO_REDIS%</code> → <code>redis://api_prod@cache:6379/0</code></td><td><span class="badge shared">provisioned</span></td></tr>
+          <tr><td>NEXT_PUBLIC_*</td><td colspan="2"><span class="badge shared">runtime</span> env.js — no build</td></tr>
         </table>
         </div>
-        <div class="actions" style="max-width:220px"><div class="btn">＋ variável</div></div>
+        <div class="actions" style="max-width:220px"><div class="btn">＋ variable</div></div>
       </div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px">Secrets</h3>
         <div class="tscroll">
         <table>
-          <tr><th>chave</th><th>origem</th><th>última mudança</th></tr>
+          <tr><th>key</th><th>source</th><th>last change</th></tr>
           <tr><td>PAYMENTS_API_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit a1b2c3d</a></td></tr>
           <tr><td>S3_PRIVATE_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit d4e5f6a</a></td></tr>
-          <tr><td>DATABASE_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>gerada no deploy</td></tr>
+          <tr><td>DATABASE_URL</td><td><span class="badge shared">provisioned</span> by Verto</td><td>generated at deploy</td></tr>
         </table>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Dados provisionados</h3>
+        <h3 style="margin-bottom:10px">Provisioned data</h3>
         <div class="tscroll">
         <table>
-          <tr><th>recurso</th><th>ref</th><th>estado</th><th></th></tr>
-          <tr><td>banco</td><td><code>api_producao</code> (usuário <code>api_prod</code>)</td><td>4,1Gi · WAL → Garage ✓</td><td><a href="#">remover</a></td></tr>
-          <tr><td>redis</td><td>usuário ACL <code>api_prod</code></td><td>chaves <code>producao:*</code></td><td><a href="#">remover</a></td></tr>
-          <tr><td>s3</td><td>bucket <code>empresa-a-prod</code></td><td>112Gi · chaves escopadas</td><td><a href="#">remover</a></td></tr>
+          <tr><th>resource</th><th>ref</th><th>state</th><th></th></tr>
+          <tr><td>database</td><td><code>api_production</code> (user <code>api_prod</code>)</td><td>4,1Gi · WAL → Garage ✓</td><td><a href="#">remove</a></td></tr>
+          <tr><td>redis</td><td>ACL user <code>api_prod</code></td><td>keys <code>production:*</code></td><td><a href="#">remove</a></td></tr>
+          <tr><td>s3</td><td>bucket <code>company-a-prod</code></td><td>112Gi · scoped keys</td><td><a href="#">remove</a></td></tr>
         </table>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:4px">Métricas</h3>
+        <h3 style="margin-bottom:4px">Metrics</h3>
         <div class="tiles" id="mtiles">
           <div class="tile on" data-m="cpu"><div class="lab">cpu</div><div class="val">12%</div><span class="bar" style="width:22%"></span></div>
-          <div class="tile" data-m="mem"><div class="lab">memória</div><div class="val">148Mi</div><span class="bar" style="width:29%"></span></div>
+          <div class="tile" data-m="mem"><div class="lab">memory</div><div class="val">148Mi</div><span class="bar" style="width:29%"></span></div>
           <div class="tile" data-m="req"><div class="lab">req/s</div><div class="val">1,2k</div><span class="bar" style="width:38%"></span></div>
           <div class="tile" data-m="p95"><div class="lab">p95</div><div class="val">41ms</div><span class="bar" style="width:16%"></span></div>
           <div class="tile" data-m="q"><div class="lab">query p95</div><div class="val">23ms</div><span class="bar" style="width:12%"></span></div>
@@ -481,88 +481,88 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <h3 style="margin-bottom:10px">Deployments</h3>
         <div class="tscroll">
         <table>
-          <tr><th>deployment</th><th>namespace</th><th>pronto</th><th>imagem</th><th></th></tr>
-          <tr class="row" data-go="deploy"><td>api</td><td>empresa-a-producao</td><td><span class="dot ok"></span> 2/2</td><td>4f77b210</td><td>config ›</td></tr>
+          <tr><th>deployment</th><th>namespace</th><th>ready</th><th>image</th><th></th></tr>
+          <tr class="row" data-go="deploy"><td>api</td><td>company-a-production</td><td><span class="dot ok"></span> 2/2</td><td>4f77b210</td><td>config ›</td></tr>
         </table>
         </div>
       </div>
 
       <div class="card" style="border-color:#fda4af">
-        <h3 style="color:var(--red);margin-bottom:4px">Remover ambiente</h3>
-        <div class="sub">remove deployment, pods e todos os dados (banco, Redis, bucket) — backup do banco antes</div>
+        <h3 style="color:var(--red);margin-bottom:4px">Remove environment</h3>
+        <div class="sub">removes the deployment, pods and all data (database, Redis, bucket) — database backup first</div>
         <div class="secline" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <input value="" placeholder="digite o nome do ambiente" style="flex:1;min-width:220px">
-          <div class="btn danger solid sm">Remover ambiente e todos os dados</div>
+          <input value="" placeholder="type the environment name" style="flex:1;min-width:220px">
+          <div class="btn danger solid sm">Remove environment and all data</div>
         </div>
       </div>
     </section>
 
     <!-- DEPLOYMENT -->
     <section class="tabpane" id="pane-deploy">
-      <div class="crumb"><button data-go="env">‹ produção</button> / <b>api</b> <span class="badge">ns empresa-a-producao</span></div>
+      <div class="crumb"><button data-go="env">‹ production</button> / <b>api</b> <span class="badge">ns company-a-production</span></div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px"><span class="dot ok"></span> api <span class="badge">produção</span></h3>
+        <h3 style="margin-bottom:10px"><span class="dot ok"></span> api <span class="badge">production</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>configuração</th><th>valor</th></tr>
-          <tr><td>imagem</td><td><code>registry.example.com/acme/backend:4f77b210</code></td></tr>
-          <tr><td>réplicas</td><td>2 · RollingUpdate (max surge 1, max unavailable 0)</td></tr>
-          <tr><td>recursos</td><td>cpu <code>100m–500m</code> mem <code>128Mi–512Mi</code></td></tr>
-          <tr><td>portas</td><td><code>8080</code> (Service <code>api</code> → ClusterIP)</td></tr>
-          <tr><td>liveness</td><td><code>GET /health</code> · 10s · falha após 3</td></tr>
-          <tr><td>readiness</td><td><code>GET /ready</code> · 5s · falha após 2</td></tr>
-          <tr><td>variáveis de secret</td><td><code>DATABASE_URL</code> ← <code>api-secrets</code><br><code>PAYMENTS_API_KEY</code> ← <code>api-secrets</code></td></tr>
+          <tr><th>setting</th><th>value</th></tr>
+          <tr><td>image</td><td><code>registry.example.com/acme/backend:4f77b210</code></td></tr>
+          <tr><td>replicas</td><td>2 · RollingUpdate (max surge 1, max unavailable 0)</td></tr>
+          <tr><td>resources</td><td>cpu <code>100m–500m</code> mem <code>128Mi–512Mi</code></td></tr>
+          <tr><td>ports</td><td><code>8080</code> (Service <code>api</code> → ClusterIP)</td></tr>
+          <tr><td>liveness</td><td><code>GET /health</code> · 10s · fail after 3</td></tr>
+          <tr><td>readiness</td><td><code>GET /ready</code> · 5s · fail after 2</td></tr>
+          <tr><td>secret variables</td><td><code>DATABASE_URL</code> ← <code>api-secrets</code><br><code>PAYMENTS_API_KEY</code> ← <code>api-secrets</code></td></tr>
           <tr><td>URL</td><td><code>api.acme.example.com</code> (Ingress · TLS)</td></tr>
         </table>
         </div>
-        <div class="actions"><div class="btn sm">Editar receita</div><div class="btn ghost sm">⟲ Rollback</div><div class="btn ghost sm">↻ restart</div></div>
+        <div class="actions"><div class="btn sm">Edit recipe</div><div class="btn ghost sm">⟲ Rollback</div><div class="btn ghost sm">↻ restart</div></div>
       </div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px">Pods</h3>
         <div class="tscroll">
         <table>
-          <tr><th>pod</th><th>status</th><th>restarts</th><th>iniciado</th><th>ip</th><th></th></tr>
-          <tr class="row" data-go="pod"><td>api-7d9f4b6c8-xk2pz</td><td><span class="dot ok"></span> Running</td><td>0</td><td>há 2 dias</td><td>10.42.0.31</td><td>abrir ›</td></tr>
-          <tr class="row" data-go="pod"><td>api-7d9f4b6c8-m4rqt</td><td><span class="dot ok"></span> Running</td><td>0</td><td>há 2 dias</td><td>10.42.1.14</td><td>abrir ›</td></tr>
+          <tr><th>pod</th><th>status</th><th>restarts</th><th>started</th><th>ip</th><th></th></tr>
+          <tr class="row" data-go="pod"><td>api-7d9f4b6c8-xk2pz</td><td><span class="dot ok"></span> Running</td><td>0</td><td>2 days ago</td><td>10.42.0.31</td><td>open ›</td></tr>
+          <tr class="row" data-go="pod"><td>api-7d9f4b6c8-m4rqt</td><td><span class="dot ok"></span> Running</td><td>0</td><td>2 days ago</td><td>10.42.1.14</td><td>open ›</td></tr>
         </table>
         </div>
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:6px">Revisões</h3>
-        <div class="rev"><b>rev 14</b> <span>atual · 4f77b210 · saudável há 2 dias</span><span style="margin-left:auto"><a href="#">logs</a></span></div>
-        <div class="rev"><b>rev 13</b> <span>20/12 · 9d41cc02 · saudável</span><span style="margin-left:auto"><a href="#">logs</a></span></div>
-        <div class="rev" style="border-bottom:0"><b>rev 12</b> <span>15/12 · 2be07c45 · rollout falhou (ImagePullBackOff)</span><span style="margin-left:auto"><a href="#">logs</a></span></div>
+        <h3 style="margin-bottom:6px">Revisions</h3>
+        <div class="rev"><b>rev 14</b> <span>current · 4f77b210 · healthy for 2 days</span><span style="margin-left:auto"><a href="#">logs</a></span></div>
+        <div class="rev"><b>rev 13</b> <span>20/12 · 9d41cc02 · healthy</span><span style="margin-left:auto"><a href="#">logs</a></span></div>
+        <div class="rev" style="border-bottom:0"><b>rev 12</b> <span>15/12 · 2be07c45 · rollout failed (ImagePullBackOff)</span><span style="margin-left:auto"><a href="#">logs</a></span></div>
       </div>
     </section>
 
     <!-- POD -->
     <section class="tabpane" id="pane-pod">
-      <div class="crumb"><button data-go="deploy">‹ api · produção</button> / <b>api-7d9f4b6c8-xk2pz</b></div>
+      <div class="crumb"><button data-go="deploy">‹ api · production</button> / <b>api-7d9f4b6c8-xk2pz</b></div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px"><span class="dot ok"></span> api-7d9f4b6c8-xk2pz <span class="badge">Running</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>configuração</th><th>valor</th></tr>
+          <tr><th>setting</th><th>value</th></tr>
           <tr><td>node</td><td><code>k3s-cluster01-02</code></td></tr>
           <tr><td>ip</td><td><code>10.42.0.31</code></td></tr>
-          <tr><td>iniciado</td><td>há 2 dias</td></tr>
+          <tr><td>started</td><td>2 days ago</td></tr>
           <tr><td>restarts</td><td>0</td></tr>
-          <tr><td>imagem</td><td><code>registry.example.com/acme/backend:4f77b210</code></td></tr>
-          <tr><td>recursos em uso</td><td>cpu <span class="bar" style="width:22px"></span> 12% · mem 148Mi</td></tr>
+          <tr><td>image</td><td><code>registry.example.com/acme/backend:4f77b210</code></td></tr>
+          <tr><td>resources in use</td><td>cpu <span class="bar" style="width:22px"></span> 12% · mem 148Mi</td></tr>
         </table>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Logs do container</h3>
+        <h3 style="margin-bottom:10px">Container logs</h3>
         <div class="logs">
           <div class="lbar">
-            <div class="seg"><button class="on" id="lg-cur">container atual</button><button id="lg-old">anterior (crash)</button></div>
-            <div class="btn sm" id="lg-follow" style="margin-left:auto">▶ seguir</div>
+            <div class="seg"><button class="on" id="lg-cur">current container</button><button id="lg-old">previous (crash)</button></div>
+            <div class="btn sm" id="lg-follow" style="margin-left:auto">▶ follow</div>
           </div>
           <div class="logbox" id="logbox"><span class="t">2026-12-31T13:58:02Z</span> <span class="g">INFO</span>  server listening on :8080
 <span class="t">2026-12-31T13:58:04Z</span> <span class="g">INFO</span>  pool.postgres ready (conns=14)
@@ -573,51 +573,51 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:6px">Eventos</h3>
-        <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">14:02</span><span><b>Started</b> — container api iniciado</span></div>
-        <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">14:02</span><span><b>Pulled</b> — imagem 4f77b210 (2,1s)</span></div>
+        <h3 style="margin-bottom:6px">Events</h3>
+        <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">14:02</span><span><b>Started</b> — api container started</span></div>
+        <div class="rev"><span style="font:12px var(--mono);color:var(--faint)">14:02</span><span><b>Pulled</b> — image 4f77b210 (2.1s)</span></div>
         <div class="rev" style="border-bottom:0"><span style="font:12px var(--mono);color:var(--green)">14:03</span><span><b style="color:var(--green)">Ready</b> — readiness ok</span></div>
       </div>
     </section>
 
     <!-- DB -->
     <section class="tabpane" id="pane-db">
-      <div class="crumb"><button data-go="wshome">‹ Empresa A</button> / <b>db-principal</b> <span class="badge shared">compartilhado</span></div>
+      <div class="crumb"><button data-go="wshome">‹ Company A</button> / <b>db-principal</b> <span class="badge shared">shared</span></div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px"><span class="dot ok"></span> db-principal <span class="stack">CloudNativePG</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>configuração</th><th>valor</th></tr>
-          <tr><td>imagem</td><td><code>ghcr.io/cloudnative-pg/postgresql:16</code></td></tr>
-          <tr><td>instâncias</td><td>1</td></tr>
-          <tr><td>armazenamento</td><td><code>20Gi</code> · em uso 6,2Gi</td></tr>
+          <tr><th>setting</th><th>value</th></tr>
+          <tr><td>image</td><td><code>ghcr.io/cloudnative-pg/postgresql:16</code></td></tr>
+          <tr><td>instances</td><td>1</td></tr>
+          <tr><td>storage</td><td><code>20Gi</code> · 6.2Gi in use</td></tr>
           <tr><td>backup</td><td>WAL → <code>s3.garage</code> · PITR</td></tr>
-          <tr><td>conexões</td><td>14/100</td></tr>
-          <tr><td>serviço</td><td><code>db-rw.empresa-a.svc:5432</code></td></tr>
+          <tr><td>connections</td><td>14/100</td></tr>
+          <tr><td>service</td><td><code>db-rw.company-a.svc:5432</code></td></tr>
         </table>
         </div>
-        <div class="actions"><div class="btn sm" data-go="pgb">Navegador</div><div class="btn sm">Editar receita</div><div class="btn ghost sm">↻ restart</div></div>
+        <div class="actions"><div class="btn sm" data-go="pgb">Browser</div><div class="btn sm">Edit recipe</div><div class="btn ghost sm">↻ restart</div></div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:4px">Métricas</h3>
+        <h3 style="margin-bottom:4px">Metrics</h3>
         <div class="tiles">
-          <div class="tile"><div class="lab">conexões</div><div class="val">14</div><span class="bar" style="width:14%"></span></div>
+          <div class="tile"><div class="lab">connections</div><div class="val">14</div><span class="bar" style="width:14%"></span></div>
           <div class="tile"><div class="lab">cache hit</div><div class="val">99,1%</div><span class="bar" style="width:99%"></span></div>
           <div class="tile"><div class="lab">tx/s</div><div class="val">212</div><span class="bar" style="width:34%"></span></div>
-          <div class="tile"><div class="lab">disco</div><div class="val">6,2Gi</div><span class="bar" style="width:31%"></span></div>
+          <div class="tile"><div class="lab">disk</div><div class="val">6,2Gi</div><span class="bar" style="width:31%"></span></div>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Provisionado por ambiente</h3>
+        <h3 style="margin-bottom:10px">Provisioned per environment</h3>
         <div class="tscroll">
         <table>
-          <tr><th>banco</th><th>usuário</th><th>ambiente</th><th>tamanho</th><th>backup</th></tr>
-          <tr><td>api_producao</td><td><code>api_prod</code></td><td>produção</td><td>4,1Gi</td><td>WAL → Garage ✓</td></tr>
+          <tr><th>database</th><th>user</th><th>environment</th><th>size</th><th>backup</th></tr>
+          <tr><td>api_production</td><td><code>api_prod</code></td><td>production</td><td>4,1Gi</td><td>WAL → Garage ✓</td></tr>
           <tr><td>api_staging</td><td><code>api_stg</code></td><td>staging</td><td>1,2Gi</td><td>WAL → Garage ✓</td></tr>
-          <tr><td>api_testing</td><td><code>api_tst</code></td><td>testing</td><td>0,8Gi</td><td>nenhum</td></tr>
+          <tr><td>api_testing</td><td><code>api_tst</code></td><td>testing</td><td>0,8Gi</td><td>none</td></tr>
         </table>
         </div>
       </div>
@@ -626,8 +626,8 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <h3 style="margin-bottom:10px">Pods</h3>
         <div class="tscroll">
         <table>
-          <tr><th>pod</th><th>status</th><th>papel</th><th>restarts</th><th></th></tr>
-          <tr class="row" data-go="pod"><td>db-principal-1</td><td><span class="dot ok"></span> Running</td><td>primário</td><td>0</td><td>abrir ›</td></tr>
+          <tr><th>pod</th><th>status</th><th>role</th><th>restarts</th><th></th></tr>
+          <tr class="row" data-go="pod"><td>db-principal-1</td><td><span class="dot ok"></span> Running</td><td>primary</td><td>0</td><td>open ›</td></tr>
         </table>
         </div>
       </div>
@@ -635,30 +635,30 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 
     <!-- CACHE -->
     <section class="tabpane" id="pane-cache">
-      <div class="crumb"><button data-go="wshome">‹ Empresa A</button> / <b>cache</b> <span class="badge shared">compartilhado</span></div>
+      <div class="crumb"><button data-go="wshome">‹ Company A</button> / <b>cache</b> <span class="badge shared">shared</span></div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px"><span class="dot ok"></span> cache <span class="stack">Redis (valkey)</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>configuração</th><th>valor</th></tr>
-          <tr><td>imagem</td><td><code>valkey/valkey:7</code></td></tr>
-          <tr><td>réplicas</td><td>1</td></tr>
-          <tr><td>memória</td><td>limite <code>512Mi</code> · em uso 212Mi</td></tr>
-          <tr><td>persistência</td><td>AOF · PVC <code>2Gi</code></td></tr>
-          <tr><td>serviço</td><td><code>cache.empresa-a.svc:6379</code></td></tr>
+          <tr><th>setting</th><th>value</th></tr>
+          <tr><td>image</td><td><code>valkey/valkey:7</code></td></tr>
+          <tr><td>replicas</td><td>1</td></tr>
+          <tr><td>memory</td><td>limit <code>512Mi</code> · 212Mi in use</td></tr>
+          <tr><td>persistence</td><td>AOF · PVC <code>2Gi</code></td></tr>
+          <tr><td>service</td><td><code>cache.company-a.svc:6379</code></td></tr>
         </table>
         </div>
-        <div class="actions"><div class="btn sm" data-go="rcb">Navegador</div><div class="btn sm">Editar receita</div><div class="btn ghost sm">↻ restart</div></div>
+        <div class="actions"><div class="btn sm" data-go="rcb">Browser</div><div class="btn sm">Edit recipe</div><div class="btn ghost sm">↻ restart</div></div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Provisionado por ambiente</h3>
+        <h3 style="margin-bottom:10px">Provisioned per environment</h3>
         <div class="tscroll">
         <table>
-          <tr><th>usuário</th><th>ambiente</th><th>acesso</th><th>injetada como</th></tr>
-          <tr><td>api_prod</td><td>produção</td><td>chaves <code>producao:*</code></td><td><code>REDIS_URL</code></td></tr>
-          <tr><td>api_stg</td><td>staging</td><td>chaves <code>staging:*</code></td><td><code>REDIS_URL</code></td></tr>
+          <tr><th>user</th><th>environment</th><th>access</th><th>injected as</th></tr>
+          <tr><td>api_prod</td><td>production</td><td>keys <code>production:*</code></td><td><code>REDIS_URL</code></td></tr>
+          <tr><td>api_stg</td><td>staging</td><td>keys <code>staging:*</code></td><td><code>REDIS_URL</code></td></tr>
         </table>
         </div>
       </div>
@@ -668,7 +668,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="tscroll">
         <table>
           <tr><th>pod</th><th>status</th><th>restarts</th><th></th></tr>
-          <tr class="row" data-go="pod"><td>cache-5b2c9d-x7vbn</td><td><span class="dot ok"></span> Running</td><td>0</td><td>abrir ›</td></tr>
+          <tr class="row" data-go="pod"><td>cache-5b2c9d-x7vbn</td><td><span class="dot ok"></span> Running</td><td>0</td><td>open ›</td></tr>
         </table>
         </div>
       </div>
@@ -676,45 +676,45 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 
     <!-- S3 -->
     <section class="tabpane" id="pane-s3">
-      <div class="crumb"><button data-go="wshome">‹ Empresa A</button> / <b>s3</b> <span class="badge shared">compartilhado</span></div>
+      <div class="crumb"><button data-go="wshome">‹ Company A</button> / <b>s3</b> <span class="badge shared">shared</span></div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px"><span class="dot ok"></span> s3 <span class="stack">Garage</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>configuração</th><th>valor</th></tr>
+          <tr><th>setting</th><th>value</th></tr>
           <tr><td>endpoint</td><td><code>s3.garage.internal</code></td></tr>
-          <tr><td>admin</td><td>token admin configurado na central</td></tr>
-          <tr><td>quota</td><td>por bucket, definida na criação</td></tr>
+          <tr><td>admin</td><td>admin token configured in the central</td></tr>
+          <tr><td>quota</td><td>per bucket, defined at creation</td></tr>
         </table>
         </div>
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:10px">Provisionado por ambiente</h3>
+        <h3 style="margin-bottom:10px">Provisioned per environment</h3>
         <div class="tscroll">
         <table>
-          <tr><th>bucket</th><th>ambiente</th><th>chaves</th><th>uso</th><th></th></tr>
-          <tr><td>empresa-a-prod</td><td>produção</td><td><code>GARAGE_KEY_ID</code><code>GARAGE_SECRET</code></td><td>112Gi / 200Gi</td><td><a href="#" data-go="s3b">navegar</a></td></tr>
-          <tr><td>empresa-a-staging</td><td>staging</td><td>idem, escopado</td><td>18Gi / 50Gi</td><td><a href="#" data-go="s3b">navegar</a></td></tr>
+          <tr><th>bucket</th><th>environment</th><th>keys</th><th>usage</th><th></th></tr>
+          <tr><td>company-a-prod</td><td>production</td><td><code>GARAGE_KEY_ID</code><code>GARAGE_SECRET</code></td><td>112Gi / 200Gi</td><td><a href="#" data-go="s3b">browse</a></td></tr>
+          <tr><td>company-a-staging</td><td>staging</td><td>same, scoped</td><td>18Gi / 50Gi</td><td><a href="#" data-go="s3b">browse</a></td></tr>
         </table>
         </div>
       </div>
     </section>
 
-    <!-- NAVEGADOR: PostgreSQL -->
+    <!-- BROWSER: PostgreSQL -->
     <section class="tabpane" id="pane-pgb">
-      <div class="crumb"><button data-go="db">‹ db-principal</button> / <b>navegador</b></div>
+      <div class="crumb"><button data-go="db">‹ db-principal</button> / <b>browser</b></div>
 
       <div class="card secline">
         <div class="logs">
           <div class="lbar">
             <input value="SELECT endpoint, method, duration_ms, status FROM request_logs ORDER BY duration_ms DESC LIMIT 5" style="flex:1;min-width:220px">
-            <div class="btn primary sm">Executar</div>
+            <div class="btn primary sm">Run</div>
           </div>
           <div class="tscroll">
           <table>
-            <tr><th>endpoint</th><th>método</th><th>duração</th><th>status</th></tr>
+            <tr><th>endpoint</th><th>method</th><th>duration</th><th>status</th></tr>
             <tr><td>/api/deploy</td><td>POST</td><td>412ms</td><td>202</td></tr>
             <tr><td>/api/appointments</td><td>GET</td><td>88ms</td><td>200</td></tr>
             <tr><td>/api/billing/webhook</td><td>POST</td><td>64ms</td><td>200</td></tr>
@@ -725,61 +725,61 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:10px">Bancos deste workspace</h3>
+        <h3 style="margin-bottom:10px">Databases in this workspace</h3>
         <div class="tscroll">
         <table>
-          <tr><th>banco</th><th>usuário</th><th>ambiente</th></tr>
-          <tr><td>api_producao</td><td><code>api_prod</code></td><td>produção</td></tr>
+          <tr><th>database</th><th>user</th><th>environment</th></tr>
+          <tr><td>api_production</td><td><code>api_prod</code></td><td>production</td></tr>
           <tr><td>api_staging</td><td><code>api_stg</code></td><td>staging</td></tr>
         </table>
         </div>
       </div>
     </section>
 
-    <!-- NAVEGADOR: Redis -->
+    <!-- BROWSER: Redis -->
     <section class="tabpane" id="pane-rcb">
-      <div class="crumb"><button data-go="cache">‹ cache</button> / <b>navegador</b></div>
+      <div class="crumb"><button data-go="cache">‹ cache</button> / <b>browser</b></div>
 
       <div class="card secline">
         <div class="logs">
           <div class="lbar">
-            <input value="producao:*" style="flex:1;min-width:220px">
-            <div class="btn primary sm">Buscar</div>
+            <input value="production:*" style="flex:1;min-width:220px">
+            <div class="btn primary sm">Search</div>
           </div>
           <div class="tscroll">
           <table>
-            <tr><th>chave</th><th>tipo</th><th>TTL</th><th>tamanho</th></tr>
-            <tr><td>producao:session:8f2a</td><td>hash</td><td>30m</td><td>412B</td></tr>
-            <tr><td>producao:ratelimit:api</td><td>string</td><td>1m</td><td>64B</td></tr>
-            <tr><td>producao:cache:menu</td><td>string</td><td>5m</td><td>2,1KiB</td></tr>
+            <tr><th>key</th><th>type</th><th>TTL</th><th>size</th></tr>
+            <tr><td>production:session:8f2a</td><td>hash</td><td>30m</td><td>412B</td></tr>
+            <tr><td>production:ratelimit:api</td><td>string</td><td>1m</td><td>64B</td></tr>
+            <tr><td>production:cache:menu</td><td>string</td><td>5m</td><td>2,1KiB</td></tr>
           </table>
           </div>
         </div>
       </div>
 
       <div class="card">
-        <h3 style="margin-bottom:10px">Valor</h3>
-        <div class="logbox" style="height:120px">{"id":8,"nome":"Barbearia do José","plano":"pro"}</div>
+        <h3 style="margin-bottom:10px">Value</h3>
+        <div class="logbox" style="height:120px">{"id":8,"name":"Jose's Barbershop","plan":"pro"}</div>
       </div>
     </section>
 
-    <!-- NAVEGADOR: S3 -->
+    <!-- BROWSER: S3 -->
     <section class="tabpane" id="pane-s3b">
-      <div class="crumb"><button data-go="s3">‹ s3</button> / <b>navegador</b></div>
+      <div class="crumb"><button data-go="s3">‹ s3</button> / <b>browser</b></div>
 
       <div class="card secline">
         <div class="logs">
           <div class="lbar">
-            <select><option>empresa-a-prod</option><option>empresa-a-staging</option></select>
-            <input value="" placeholder="prefixo (ex.: uploads/)" style="flex:1;min-width:180px">
-            <div class="btn primary sm">Listar</div>
+            <select><option>company-a-prod</option><option>company-a-staging</option></select>
+            <input value="" placeholder="prefix (e.g. uploads/)" style="flex:1;min-width:180px">
+            <div class="btn primary sm">List</div>
           </div>
           <div class="tscroll">
           <table>
-            <tr><th>objeto</th><th>tamanho</th><th>modificado</th><th></th></tr>
-            <tr><td>uploads/2026/12/avatar-8f2a.webp</td><td>84KiB</td><td>há 2 h</td><td><a href="#">baixar</a></td></tr>
-            <tr><td>backups/api_producao/wal-000000010000000000000003</td><td>16MiB</td><td>há 6 h</td><td><a href="#">baixar</a></td></tr>
-            <tr><td>assets/logo.png</td><td>12KiB</td><td>há 3 dias</td><td><a href="#">baixar</a></td></tr>
+            <tr><th>object</th><th>size</th><th>modified</th><th></th></tr>
+            <tr><td>uploads/2026/12/avatar-8f2a.webp</td><td>84KiB</td><td>2 h ago</td><td><a href="#">download</a></td></tr>
+            <tr><td>backups/api_production/wal-000000010000000000000003</td><td>16MiB</td><td>6 h ago</td><td><a href="#">download</a></td></tr>
+            <tr><td>assets/logo.png</td><td>12KiB</td><td>3 days ago</td><td><a href="#">download</a></td></tr>
           </table>
           </div>
         </div>
@@ -789,7 +789,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 </div>
 
 <script>
-  const titles={ws:'Workspaces',clusters:'Clusters',login:'Login',wshome:'Empresa A',app:'backend',env:'produção',deploy:'api',pod:'api-7d9f4b6c8-xk2pz',db:'db-principal',cache:'cache',s3:'s3 · Garage',pgb:'navegador · PostgreSQL',rcb:'navegador · Redis',s3b:'navegador · S3'};
+  const titles={ws:'Workspaces',clusters:'Clusters',login:'Login',wshome:'Company A',app:'backend',env:'production',deploy:'api',pod:'api-7d9f4b6c8-xk2pz',db:'db-principal',cache:'cache',s3:'s3 · Garage',pgb:'browser · PostgreSQL',rcb:'browser · Redis',s3b:'browser · S3'};
 
   function show(id){
     document.querySelectorAll('aside nav button').forEach(x=>x.classList.remove('on'));
@@ -815,12 +815,12 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
   });
 
   let s=0; const tick=document.getElementById('tick');
-  setInterval(()=>{s=(s+1)%5; tick.textContent = s===0 ? 'sincronizado agora' : `sincronizado há ${s}s`;},1000);
+  setInterval(()=>{s=(s+1)%5; tick.textContent = s===0 ? 'synced just now' : `synced ${s}s ago`;},1000);
 
   document.getElementById('newenv-btn').onclick=()=>document.getElementById('newenv-confirm').classList.toggle('show');
   document.getElementById('domain-btn').onclick=()=>document.getElementById('domain-confirm').classList.toggle('show');
 
-  // gráficos por métrica
+  // per-metric charts
   const CHARTS={
     cpu:'0,60 30,55 60,58 90,45 120,50 150,38 180,42 210,30 240,35 270,28 300,32',
     mem:'0,52 30,50 60,51 90,48 120,49 150,46 180,47 210,44 240,45 270,43 300,44',
@@ -854,9 +854,9 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
       clearInterval(it2);
       const card=boEl.closest('.card');
       card.querySelector('h3 .dot').className='dot ok';
-      card.querySelector('.sub').innerHTML='agent v0.1.0 · <b style="color:var(--green)">reconectado</b> (outbound)';
-      card.querySelector('.backoff').outerHTML='<div class="backoff" style="color:var(--faint)">último check-in: agora — fila drenada (1 job aplicado)</div>';
-      document.querySelector('.sync span').textContent='agentes: 4/4';
+      card.querySelector('.sub').innerHTML='agent v0.1.0 · <b style="color:var(--green)">reconnected</b> (outbound)';
+      card.querySelector('.backoff').outerHTML='<div class="backoff" style="color:var(--faint)">last check-in: now — queue drained (1 job applied)</div>';
+      document.querySelector('.sync span').textContent='agents: 4/4';
     } else boEl.textContent=bo;
   },700);
 
@@ -868,8 +868,8 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 
   const follow=document.getElementById('lg-follow'); let fl=null;
   follow.onclick=()=>{
-    if(fl){clearInterval(fl);fl=null;follow.textContent='▶ seguir';return;}
-    follow.textContent='⏸ parar';
+    if(fl){clearInterval(fl);fl=null;follow.textContent='▶ follow';return;}
+    follow.textContent='⏸ stop';
     let n=0;
     fl=setInterval(()=>{
       n++;
