@@ -1,5 +1,5 @@
 -- +goose Up
--- Verto — schema inicial (espelho de db/schema.sql; sqlc lê o schema.sql).
+-- Verto — initial schema (mirror of db/schema.sql; sqlc reads schema.sql).
 
 CREATE TABLE workspaces (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

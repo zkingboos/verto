@@ -1,4 +1,4 @@
-// Package config centraliza a configuração vinda do ambiente.
+// Package config centralizes configuration coming from the environment.
 package config
 
 import (
@@ -18,10 +18,10 @@ type Config struct {
 	AgentToken string
 	DryRun     bool
 
-	// fonte de receita em dev (file://). Em prod seria a Contents API do GitHub.
+	// recipe source in dev (file://). In prod this would be the GitHub Contents API.
 	RecipeRoot string
 
-	// quanto tempo o agent segura uma requisição de poll sem job (long-poll).
+	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
 }
 

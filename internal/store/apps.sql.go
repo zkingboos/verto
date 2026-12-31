@@ -46,19 +46,18 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 	return i, err
 }
 
-const getAppByWorkspaceName = `-- name: GetAppByWorkspaceName :one
-SELECT a.id, a.workspace_id, a.name, a.repo, a.recipe_path, a.image, a.created_at
-FROM apps a JOIN workspaces w ON w.id = a.workspace_id
-WHERE w.name = $1 AND a.name = $2
+const getAppByWorkspaceIDAndName = `-- name: GetAppByWorkspaceIDAndName :one
+SELECT id, workspace_id, name, repo, recipe_path, image, created_at
+FROM apps WHERE workspace_id = $1 AND name = $2
 `
 
-type GetAppByWorkspaceNameParams struct {
-	Name   string
-	Name_2 string
+type GetAppByWorkspaceIDAndNameParams struct {
+	WorkspaceID pgtype.UUID
+	Name        string
 }
 
-func (q *Queries) GetAppByWorkspaceName(ctx context.Context, arg GetAppByWorkspaceNameParams) (App, error) {
-	row := q.db.QueryRow(ctx, getAppByWorkspaceName, arg.Name, arg.Name_2)
+func (q *Queries) GetAppByWorkspaceIDAndName(ctx context.Context, arg GetAppByWorkspaceIDAndNameParams) (App, error) {
+	row := q.db.QueryRow(ctx, getAppByWorkspaceIDAndName, arg.WorkspaceID, arg.Name)
 	var i App
 	err := row.Scan(
 		&i.ID,
@@ -70,4 +69,39 @@ func (q *Queries) GetAppByWorkspaceName(ctx context.Context, arg GetAppByWorkspa
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAppsForWorkspace = `-- name: ListAppsForWorkspace :many
+SELECT a.id, a.workspace_id, a.name, a.repo, a.recipe_path, a.image, a.created_at
+FROM apps a JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.name = $1
+ORDER BY a.name
+`
+
+func (q *Queries) ListAppsForWorkspace(ctx context.Context, name string) ([]App, error) {
+	rows, err := q.db.Query(ctx, listAppsForWorkspace, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []App{}
+	for rows.Next() {
+		var i App
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.Repo,
+			&i.RecipePath,
+			&i.Image,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

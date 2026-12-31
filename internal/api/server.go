@@ -1,4 +1,4 @@
-// Package api expõe a HTTP da central: POST de deploy, poll do agent e eventos.
+// Package api exposes the central's HTTP surface: deploy POST, agent poll and events.
 package api
 
 import (
@@ -14,6 +14,7 @@ import (
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/store"
+	"github.com/zkingboos/verto/internal/web"
 )
 
 type Server struct {
@@ -34,6 +35,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
 	r.Post("/api/agent/events", s.agentEvents)
+	web.NewHandler(s.q).Mount(r)
 	return r
 }
 
@@ -49,23 +51,23 @@ type deployRequest struct {
 	Actor  string `json:"actor"`
 }
 
-// POST /api/deploy — o job de CI faz este POST após build+push da imagem.
+// POST /api/deploy — the CI job makes this POST after building+pushing the image.
 func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	token := bearer(r)
 	if token == "" {
-		writeErr(w, http.StatusUnauthorized, "Authorization: Bearer <token> ausente")
+		writeErr(w, http.StatusUnauthorized, "missing Authorization: Bearer <token>")
 		return
 	}
 	var req deployRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "json inválido: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	if req.Env == "" || req.Sha == "" {
-		writeErr(w, http.StatusBadRequest, "env e sha são obrigatórios")
+		writeErr(w, http.StatusBadRequest, "env and sha are required")
 		return
 	}
-	// se o POST não manda imagem, usa a do app (definida na receita/cadastro).
+	// if the POST does not send an image, use the app's (set in the recipe/registration).
 	image := req.Image
 
 	res, err := s.svc.Create(r.Context(), deploy.CreateInput{
@@ -88,8 +90,8 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	default:
-		log.Printf("erro ao criar deploy: %v", err)
-		writeErr(w, http.StatusInternalServerError, "erro interno")
+		log.Printf("error creating deploy: %v", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 
@@ -101,25 +103,25 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GET /api/deploy/{id} — estado + timeline de um deploy (alimenta a UI e o demo).
+// GET /api/deploy/{id} — state + timeline of a deploy (feeds the UI and the demo).
 func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 	id, err := deploy.ParseUUID(chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "id inválido")
+		writeErr(w, http.StatusBadRequest, "invalid id")
 		return
 	}
 	dep, err := s.q.GetDeploy(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeErr(w, http.StatusNotFound, "deploy não encontrado")
+			writeErr(w, http.StatusNotFound, "deploy not found")
 			return
 		}
-		writeErr(w, http.StatusInternalServerError, "erro interno")
+		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	events, err := s.q.ListDeployEvents(r.Context(), id)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "erro interno")
+		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 
@@ -154,7 +156,7 @@ type pollRequest struct {
 	Cluster string `json:"cluster"`
 }
 
-// POST /api/agent/poll — long-poll: segura a requisição até haver job ou estourar PollHold.
+// POST /api/agent/poll — long-poll: holds the request until a job exists or PollHold expires.
 func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 	agent, ok := s.authenticateAgent(w, r)
 	if !ok {
@@ -162,11 +164,11 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 	}
 	var req pollRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "json inválido: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	if req.Cluster != agent.Cluster {
-		writeErr(w, http.StatusForbidden, "cluster não bate com o token do agent")
+		writeErr(w, http.StatusForbidden, "cluster does not match the agent token")
 		return
 	}
 
@@ -178,10 +180,10 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 			s.respondJob(w, r, row)
 			return
 		case errors.Is(err, deploy.ErrNoJob):
-			// sem job: segura até o deadline e devolve 204.
+			// no job: hold until the deadline and return 204.
 		default:
-			log.Printf("erro no claim: %v", err)
-			writeErr(w, http.StatusInternalServerError, "erro interno")
+			log.Printf("claim error: %v", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
 		if time.Now().After(deadline) {
@@ -199,8 +201,8 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.ClaimNextDeployForClusterRow) {
 	recipe, err := s.recipes.Load(r.Context(), row.Repo, row.RecipePath)
 	if err != nil {
-		log.Printf("erro ao carregar receita do job %s: %v", deploy.UUIDString(row.ID), err)
-		writeErr(w, http.StatusInternalServerError, "falha ao carregar receita")
+		log.Printf("error loading recipe for job %s: %v", deploy.UUIDString(row.ID), err)
+		writeErr(w, http.StatusInternalServerError, "failed to load recipe")
 		return
 	}
 	job := deploy.Job{
@@ -223,24 +225,24 @@ type eventRequest struct {
 	Detail   string `json:"detail"`
 }
 
-// POST /api/agent/events — o agent reporta estágios; estados terminais atualizam o deploy.
+// POST /api/agent/events — the agent reports stages; terminal states update the deploy.
 func (s *Server) agentEvents(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.authenticateAgent(w, r); !ok {
 		return
 	}
 	var req eventRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "json inválido: "+err.Error())
+		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
 	deployID, err := deploy.ParseUUID(req.DeployID)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "deploy_id inválido")
+		writeErr(w, http.StatusBadRequest, "invalid deploy_id")
 		return
 	}
 	if err := s.svc.AddEvent(r.Context(), deployID, req.Stage, req.Detail); err != nil {
-		log.Printf("erro ao gravar evento: %v", err)
-		writeErr(w, http.StatusInternalServerError, "erro interno")
+		log.Printf("error recording event: %v", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	switch req.Stage {
@@ -257,12 +259,12 @@ func (s *Server) agentEvents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) authenticateAgent(w http.ResponseWriter, r *http.Request) (store.GetAgentByTokenHashRow, bool) {
 	token := bearer(r)
 	if token == "" {
-		writeErr(w, http.StatusUnauthorized, "Authorization: Bearer <agent-token> ausente")
+		writeErr(w, http.StatusUnauthorized, "missing Authorization: Bearer <agent-token>")
 		return store.GetAgentByTokenHashRow{}, false
 	}
 	agent, err := s.q.GetAgentByTokenHash(r.Context(), deploy.HashToken(token))
 	if err != nil {
-		writeErr(w, http.StatusUnauthorized, "token de agent inválido")
+		writeErr(w, http.StatusUnauthorized, "invalid agent token")
 		return store.GetAgentByTokenHashRow{}, false
 	}
 	return agent, true

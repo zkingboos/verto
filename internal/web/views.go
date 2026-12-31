@@ -1,0 +1,164 @@
+package web
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// View models handed to the templ templates. Handlers build these from the
+// store rows so templates stay presentational.
+
+type AgentCensus struct {
+	Online int
+	Total  int
+}
+
+type AgentView struct {
+	Cluster  string
+	Version  string
+	Status   string
+	Online   bool
+	LastSeen string
+}
+
+// wsDot picks the workspace card dot: green when it has apps, faint otherwise.
+func wsDot(ws WorkspaceView) string {
+	if ws.AppCount > 0 {
+		return "ok"
+	}
+	return ""
+}
+
+type WorkspaceView struct {
+	Name     string
+	Cluster  string
+	AppCount int
+}
+
+type AppView struct {
+	Name     string
+	Repo     string
+	EnvCount int
+}
+
+type EnvView struct {
+	Name        string
+	Namespace   string
+	Mode        string
+	LatestSHA   string
+	LatestState string
+	LatestWhen  string
+}
+
+type DeployRow struct {
+	ID    string
+	SHA   string
+	State string
+	Actor string
+	When  string
+}
+
+type EventView struct {
+	Stage   string
+	Detail  string
+	When    string
+	Running bool
+}
+
+type DeployDetailView struct {
+	ID            string
+	WorkspaceName string
+	AppName       string
+	EnvName       string
+	Namespace     string
+	SHA           string
+	Image         string
+	State         string
+	Actor         string
+	RunURL        string
+	Created       string
+	Refresh       bool
+	Events        []EventView
+}
+
+func timeAgo(ts pgtype.Timestamptz) string {
+	if !ts.Valid {
+		return "—"
+	}
+	d := time.Since(ts.Time.UTC())
+	switch {
+	case d < 0:
+		return "just now"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds ago", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	}
+}
+
+func shortSHA(s string) string {
+	if len(s) > 8 {
+		return s[:8]
+	}
+	return s
+}
+
+// agentOnline mirrors the connectivity threshold used by the clusters page:
+// an agent that checked in within the last 90s counts as connected.
+const agentOnlineWindow = 90 * time.Second
+
+func agentOnline(lastSeen pgtype.Timestamptz) bool {
+	return lastSeen.Valid && time.Since(lastSeen.Time.UTC()) < agentOnlineWindow
+}
+
+func orDash(s *string) string {
+	if s == nil || *s == "" {
+		return "—"
+	}
+	return *s
+}
+
+// navClass highlights the active sidebar entry.
+func navClass(active, section string) string {
+	if active == section {
+		return "on"
+	}
+	return ""
+}
+
+// stateDot maps a deploy state to the status dot class used across the UI.
+func stateDot(state string) string {
+	switch state {
+	case "done":
+		return "dot ok"
+	case "failed":
+		return "dot err"
+	case "running", "claimed":
+		return "dot roll"
+	default:
+		return "dot"
+	}
+}
+
+// stageClass maps a timeline stage to its row class.
+func stageClass(stage string, isLast bool) string {
+	switch stage {
+	case "done":
+		return "stage done"
+	case "failed":
+		return "stage err"
+	case "running":
+		if isLast {
+			return "stage run"
+		}
+		return "stage done"
+	default:
+		return "stage"
+	}
+}

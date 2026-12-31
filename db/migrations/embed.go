@@ -1,4 +1,4 @@
-// Package migrations embute as migrations goose no binário.
+// Package migrations embeds the goose migrations into the binary.
 package migrations
 
 import "embed"

@@ -1,6 +1,6 @@
 package deploy
 
-// Job é o payload que a central entrega ao agent ao reclamar um deploy.
+// Job is the payload the central hands to the agent when a deploy is claimed.
 type Job struct {
 	DeployID  string     `json:"deploy_id"`
 	App       string     `json:"app"`

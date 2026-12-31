@@ -1,80 +1,90 @@
 # Verto
 
-Deploy leve, estilo ArgoCD mas muito menor, centrado no GitHub. Um binário Go com dois papéis: **`verto serve`** (a central, fora dos clusters) e **`verto agent`** (um por cluster, só faz conexão de saída). O CI do app faz build + push da imagem e um `POST` na central; o agent do cluster alvo reclama o job e aplica os manifests via kubectl.
+Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Fase 0 (esqueleto do motor).** O fluxo central→fila→agent→apply está implementado e provado localmente (dry-run). UI, provisionamento gerenciado, Cloudflare Access, métricas e apply real em k3d vêm nas próximas fases. Design completo em [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 1 (engine + UI).** The central→queue→agent→apply flow is implemented and proven locally (dry-run), and the server-rendered UI (templ) renders workspaces, apps, environments, clusters and the live deploy timeline. Managed provisioning, Cloudflare Access, metrics and real k3d apply come in later phases. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
-## Como roda o deploy
+## How a deploy runs
 
 ```
-GitHub Actions (build + test + push imagem)
-        │  POST /api/deploy  (Bearer token por app)
+GitHub Actions (build + test + push image)
+        │  POST /api/deploy  (Bearer token per app)
         ▼
 ┌─────────────────────────────┐
-│  CENTRAL (verto serve)      │──► Postgres (fila, workspaces, apps, eventos)
-│  chi + sqlc + goose         │
+│  CENTRAL (verto serve)      │──► Postgres (queue, workspaces, apps, events)
+│  chi + sqlc + goose + templ │
 └──────────────┬──────────────┘
-               │  long-poll outbound (o agent liga pra fora)
+               │  outbound long-poll (the agent dials out)
                ▼
 ┌─────────────────────────────┐
 │  AGENT (verto agent)        │  cluster01..N
-│  reclama job (SKIP LOCKED)  │
+│  claims job (SKIP LOCKED)   │
 │  kubectl apply + set image  │
 │  + rollout status           │
-│  reporta estágios           │
+│  reports stages             │
 └─────────────────────────────┘
 ```
 
-## Rodar o demo local (Fase 0)
+## Run the local demo
 
-Pré-requisitos: Docker, Go 1.26+ (`sqlc`/`goose` em `~/go/bin` opcionais, só pra regenerar code).
+Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose`/`templ` in `~/go/bin` optional, only to regenerate code).
 
 ```bash
 ./scripts/demo.sh
 ```
 
-É um atalho pro teste de integração `TestDeployFlowEndToEnd`: sobe um Postgres
-descartável (testcontainers), faz o seed como **fixture dentro do teste** (o
-binário de produção não carrega dado de exemplo), sobe a central + um agent real
-(em `dry-run`, sem cluster) e atravessa o deploy até `done`, mostrando a timeline.
+It is a shortcut to the `TestDeployFlowEndToEnd` integration test: it boots a
+throwaway Postgres (testcontainers), seeds data as a **fixture inside the test**
+(the production binary carries no example data), starts the central + a real
+agent (in `dry-run`, no cluster) and drives the deploy to `done`, showing the
+timeline.
 
-O seed/dados de exemplo vivem em `internal/api/deploy_flow_test.go`. A criação de
-workspace/app/token na mão vem com a UI/onboarding (próxima fase); por enquanto o
-fluxo é exercitado pelo teste.
+The seed/example data lives in `internal/api/deploy_flow_test.go`. Creating
+workspace/app/token by hand comes with onboarding; for now the flow is
+exercised by the test.
 
-O `dry_run` do agent simula o rollout; apontar pra um cluster real (k3d) é a
-próxima fase — o caminho do kubectl (`apply` + `set image` + `rollout status`) já
-está implementado em `internal/agent/agent.go`.
+To see the UI, run the central against a local Postgres and browse to `/`:
 
-## Layout do código
+```bash
+docker compose up -d postgres
+go run ./cmd/verto migrate
+go run ./cmd/verto serve     # then open http://localhost:8080/
+```
+
+The agent's `dry_run` simulates the rollout; pointing it at a real cluster
+(k3d) is a later phase — the kubectl path (`apply` + `set image` +
+`rollout status`) is already implemented in `internal/agent/agent.go`.
+
+## Code layout
 
 ```
-cmd/verto/          binário: serve | agent | migrate
+cmd/verto/          binary: serve | agent | migrate
 internal/
-  config/           configuração via ambiente
-  deploy/           fila: token, receita (file://), serviço (claim SKIP LOCKED), job
-  store/            code gerado pelo sqlc (db/query/*.sql → internal/store)
+  config/           configuration via environment
+  deploy/           queue: token, recipe (file://), service (claim SKIP LOCKED), job
+  store/            code generated by sqlc (db/query/*.sql → internal/store)
   api/              chi: POST /api/deploy, GET /api/deploy/{id}, agent poll/events, migrate
+  web/              templ UI: layout, workspaces, apps, environments, clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
-  schema.sql        schema canônico (lido pelo sqlc)
-  migrations/       goose (embutido no binário, roda no boot)
-  query/            queries sqlc
-deploy/example/     receita + manifests de exemplo (dev)
-docs/               design + mock da UI
+  schema.sql        canonical schema (read by sqlc)
+  migrations/       goose (embedded in the binary, runs at boot)
+  query/            sqlc queries
+deploy/example/     example recipe + manifests (dev)
+docs/               design + UI mock
 ```
 
-## Doutrina
+## Doctrine
 
-- **Zero SQL direto no Go**: toda query passa por `sqlc` (`db/query/*.sql` → `sqlc generate`). Migrations via `goose`.
-- **kubectl puro, sem Helm**: a receita é manifests YAML crus.
-- **Agent outbound only**: nenhuma porta de entrada no cluster.
+- **Zero raw SQL in Go**: every query goes through `sqlc` (`db/query/*.sql` → `sqlc generate`). Migrations via `goose`.
+- **Plain kubectl, no Helm**: the recipe is raw YAML manifests.
+- **Agent outbound only**: no inbound port on the cluster.
+- **Server-rendered UI (templ)**, no Node/WASM, fetch-in-time polling.
 
-## Próximas fases (já no design)
+## Next phases (already in the design)
 
-1. UI server-rendered (templ) no estilo do mock — `docs/mock/verto-ui-mock.html`.
-2. Apply real em k3d (dois clusters) em vez de dry-run.
-3. Provisionamento gerenciado por ambiente (banco+usuário, Redis ACL, bucket S3).
-4. Cloudflare Access por ambiente, métricas (VictoriaMetrics), GlitchTip.
-5. CI + ampliar testes de integração (testcontainers) — o teste do fluxo end-to-end já existe.
-6. Receita via Contents API do GitHub (hoje é `file://` em dev).
+1. Real apply on k3d (two clusters) instead of dry-run.
+2. Managed per-environment provisioning (database+user, Redis ACL, S3 bucket).
+3. Cloudflare Access per environment, metrics (VictoriaMetrics), GlitchTip.
+4. CI + broader integration tests (testcontainers) — the end-to-end flow test already exists.
+5. Recipe via the GitHub Contents API (today it is `file://` in dev).

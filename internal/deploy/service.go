@@ -1,5 +1,5 @@
-// Package deploy concentra a lógica da fila de deploys: autenticação do
-// token, enfileiramento, claim com SKIP LOCKED e eventos.
+// Package deploy holds the deploy queue logic: token authentication,
+// enqueueing, claiming with SKIP LOCKED and events.
 package deploy
 
 import (
@@ -12,15 +12,15 @@ import (
 	"github.com/zkingboos/verto/internal/store"
 )
 
-// Erros de domínio (mapeados pra HTTP na camada api).
+// Domain errors (mapped to HTTP in the api layer).
 var (
-	ErrInvalidToken = errors.New("token de deploy inválido ou revogado")
-	ErrUnknownEnv   = errors.New("ambiente desconhecido para este app")
-	ErrTokenScope   = errors.New("token não cobre este ambiente")
-	ErrNoJob        = errors.New("nenhum job pendente")
+	ErrInvalidToken = errors.New("invalid or revoked deploy token")
+	ErrUnknownEnv   = errors.New("unknown environment for this app")
+	ErrTokenScope   = errors.New("token does not cover this environment")
+	ErrNoJob        = errors.New("no pending job")
 )
 
-// Estados do deploy (espelham o CHECK do banco).
+// Deploy states (mirror the database CHECK constraint).
 const (
 	StatePending    = "pending"
 	StateClaimed    = "claimed"
@@ -50,7 +50,7 @@ type CreateResult struct {
 	State    string
 }
 
-// Create valida o token, supersede os pendentes do mesmo ambiente e enfileira.
+// Create validates the token, supersedes pending jobs for the same environment and enqueues.
 func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, error) {
 	tok, err := s.q.GetDeployTokenByHash(ctx, HashToken(in.TokenPlain))
 	if err != nil {
@@ -65,16 +65,16 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		if errors.Is(err, pgx.ErrNoRows) {
 			return CreateResult{}, ErrUnknownEnv
 		}
-		return CreateResult{}, fmt.Errorf("lookup ambiente: %w", err)
+		return CreateResult{}, fmt.Errorf("lookup environment: %w", err)
 	}
 
-	// token escopado a um ambiente específico só vale pra ele.
+	// a token scoped to a specific environment is only valid for it.
 	if tok.EnvironmentID.Valid && tok.EnvironmentID != env.ID {
 		return CreateResult{}, ErrTokenScope
 	}
 
 	if err := s.q.SupersedePendingForEnvironment(ctx, env.ID); err != nil {
-		return CreateResult{}, fmt.Errorf("superseder pendentes: %w", err)
+		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
 	}
 
 	row, err := s.q.CreateDeploy(ctx, store.CreateDeployParams{
@@ -86,7 +86,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		Actor:         optString(in.Actor),
 	})
 	if err != nil {
-		return CreateResult{}, fmt.Errorf("criar deploy: %w", err)
+		return CreateResult{}, fmt.Errorf("create deploy: %w", err)
 	}
 
 	return CreateResult{
@@ -97,7 +97,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 	}, nil
 }
 
-// Claim reclama o próximo job pendente do cluster do agent (SKIP LOCKED).
+// Claim claims the next pending job for the agent's cluster (SKIP LOCKED).
 func (s *Service) Claim(ctx context.Context, cluster string) (store.ClaimNextDeployForClusterRow, error) {
 	row, err := s.q.ClaimNextDeployForCluster(ctx, cluster)
 	if err != nil {
@@ -109,25 +109,25 @@ func (s *Service) Claim(ctx context.Context, cluster string) (store.ClaimNextDep
 	return row, nil
 }
 
-// AddEvent grava um estágio da timeline do deploy.
+// AddEvent records a stage on the deploy timeline.
 func (s *Service) AddEvent(ctx context.Context, deployID pgtype.UUID, stage, detail string) error {
 	if err := s.q.AddDeployEvent(ctx, store.AddDeployEventParams{
 		DeployID: deployID,
 		Stage:    stage,
 		Detail:   optString(detail),
 	}); err != nil {
-		return fmt.Errorf("gravar evento: %w", err)
+		return fmt.Errorf("record event: %w", err)
 	}
 	return nil
 }
 
-// SetState atualiza o estado do deploy (running/done/failed).
+// SetState updates the deploy state (running/done/failed).
 func (s *Service) SetState(ctx context.Context, deployID pgtype.UUID, state string) error {
 	if err := s.q.UpdateDeployState(ctx, store.UpdateDeployStateParams{
 		ID:    deployID,
 		State: state,
 	}); err != nil {
-		return fmt.Errorf("atualizar estado: %w", err)
+		return fmt.Errorf("update state: %w", err)
 	}
 	return nil
 }

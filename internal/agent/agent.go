@@ -1,5 +1,5 @@
-// Package agent roda dentro do cluster: reclama jobs da central por long-poll
-// (outbound, nenhuma porta de entrada) e aplica os manifests via kubectl.
+// Package agent runs inside the cluster: it claims jobs from the central via
+// long-poll (outbound, no inbound port) and applies manifests through kubectl.
 package agent
 
 import (
@@ -28,10 +28,10 @@ func New(cfg config.Config) *Agent {
 	return &Agent{cfg: cfg, client: &http.Client{Timeout: 90 * time.Second}}
 }
 
-// Run mantém o loop de poll até o contexto cancelar.
+// Run keeps the poll loop going until the context is cancelled.
 func (a *Agent) Run(ctx context.Context) error {
 	if a.cfg.AgentToken == "" {
-		return fmt.Errorf("VERTO_AGENT_TOKEN é obrigatório")
+		return fmt.Errorf("VERTO_AGENT_TOKEN is required")
 	}
 	log.Printf("agent cluster=%s central=%s dry_run=%v", a.cfg.Cluster, a.cfg.CentralURL, a.cfg.DryRun)
 	for {
@@ -40,7 +40,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 		job, found, err := a.poll(ctx)
 		if err != nil {
-			log.Printf("poll falhou: %v — tentando de novo em 5s", err)
+			log.Printf("poll failed: %v — retrying in 5s", err)
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
@@ -52,7 +52,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			continue
 		}
 		if err := a.process(ctx, job); err != nil {
-			log.Printf("job %s falhou: %v", job.DeployID, err)
+			log.Printf("job %s failed: %v", job.DeployID, err)
 		}
 	}
 }
@@ -87,23 +87,23 @@ func (a *Agent) poll(ctx context.Context) (deploy.Job, bool, error) {
 }
 
 func (a *Agent) process(ctx context.Context, job deploy.Job) error {
-	a.report(ctx, job, deploy.StateRunning, "job recebido, aplicando manifests")
+	a.report(ctx, job, deploy.StateRunning, "job received, applying manifests")
 	fullImage := job.Image + ":" + job.Sha
 
 	for _, m := range job.Manifests {
 		if err := a.applyManifest(ctx, job.Namespace, m.Content); err != nil {
-			a.report(ctx, job, deploy.StateFailed, "apply falhou: "+err.Error())
+			a.report(ctx, job, deploy.StateFailed, "apply failed: "+err.Error())
 			return err
 		}
-		a.report(ctx, job, deploy.StateRunning, "aplicado "+m.Name)
+		a.report(ctx, job, deploy.StateRunning, "applied "+m.Name)
 	}
 
 	if err := a.pinImageAndRollout(ctx, job, fullImage); err != nil {
-		a.report(ctx, job, deploy.StateFailed, "rollout falhou: "+err.Error())
+		a.report(ctx, job, deploy.StateFailed, "rollout failed: "+err.Error())
 		return err
 	}
 
-	a.report(ctx, job, deploy.StateDone, "rollout concluído, environment saudável")
+	a.report(ctx, job, deploy.StateDone, "rollout complete, environment healthy")
 	return nil
 }
 
@@ -121,8 +121,8 @@ func (a *Agent) applyManifest(ctx context.Context, ns, content string) error {
 	return nil
 }
 
-// pinImageAndRollout fixa a imagem na SHA exata e espera o rollout.
-// Em dry-run simula o avanço do rollout.
+// pinImageAndRollout pins the image to the exact SHA and waits for the rollout.
+// In dry-run it simulates the rollout progressing.
 func (a *Agent) pinImageAndRollout(ctx context.Context, job deploy.Job, fullImage string) error {
 	if a.cfg.DryRun {
 		for i := 1; i <= 2; i++ {
@@ -154,7 +154,7 @@ type deploymentRef struct {
 	Containers []string
 }
 
-// deploymentsIn extrai name+containers dos Deployments presentes nos manifests.
+// deploymentsIn extracts name+containers from the Deployments in the manifests.
 func deploymentsIn(manifests []deploy.Manifest) []deploymentRef {
 	var refs []deploymentRef
 	for _, m := range manifests {
@@ -176,7 +176,7 @@ func deploymentsIn(manifests []deploy.Manifest) []deploymentRef {
 				} `yaml:"spec"`
 			}
 			if err := dec.Decode(&doc); err != nil {
-				break // EOF ou erro: encerra este manifest
+				break // EOF or error: stop on this manifest
 			}
 			if doc.Kind != "Deployment" || doc.Metadata.Name == "" {
 				continue
@@ -208,7 +208,7 @@ func (a *Agent) report(ctx context.Context, job deploy.Job, stage, detail string
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		log.Printf("report %s falhou: %v", stage, err)
+		log.Printf("report %s failed: %v", stage, err)
 		return
 	}
 	defer resp.Body.Close()

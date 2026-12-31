@@ -33,22 +33,22 @@ func TestFileSourceLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r.App != "x" || r.Image != "reg/x" {
-		t.Errorf("metadados errados: %+v", r)
+		t.Errorf("wrong metadata: %+v", r)
 	}
 	if len(r.Manifests) != 2 {
-		t.Fatalf("esperava 2 manifests (só .yaml), tenho %d", len(r.Manifests))
+		t.Fatalf("expected 2 manifests (.yaml only), got %d", len(r.Manifests))
 	}
 	if r.Manifests[0].Name != "a.yaml" || r.Manifests[1].Name != "b.yaml" {
-		t.Errorf("ordem/filtro errados: %s, %s", r.Manifests[0].Name, r.Manifests[1].Name)
+		t.Errorf("wrong order/filter: %s, %s", r.Manifests[0].Name, r.Manifests[1].Name)
 	}
 	if r.Manifests[0].Content != "kind: A\n" {
-		t.Errorf("conteúdo errado: %q", r.Manifests[0].Content)
+		t.Errorf("wrong content: %q", r.Manifests[0].Content)
 	}
 }
 
 func TestFileSourceMissingRecipe(t *testing.T) {
 	_, err := (FileSource{Root: t.TempDir()}).Load(context.Background(), "r", "deploy.yaml")
 	if err == nil {
-		t.Error("esperava erro pra receita inexistente")
+		t.Error("expected an error for a missing recipe")
 	}
 }

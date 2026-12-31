@@ -1,0 +1,41 @@
+package web
+
+templ Layout(title string, active string, agents AgentCensus, refresh bool, children ...templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			if refresh {
+				<meta http-equiv="refresh" content="5"/>
+			}
+			<title>{ title } · Verto</title>
+			<link rel="stylesheet" href="/assets/app.css"/>
+		</head>
+		<body>
+			<div class="shell">
+				<aside>
+					<div class="brand">
+						<div class="logo">V</div>
+						<b>Verto</b>
+					</div>
+					<nav>
+						<a href="/" class={ navClass(active, "workspaces") }>Workspaces</a>
+						<a href="/clusters" class={ navClass(active, "clusters") }>Clusters</a>
+					</nav>
+					<div class="bottom">Verto v0.1.0</div>
+				</aside>
+				<main>
+					<div class="topbar">
+						<h1>{ title } <small>lightweight deploy · central + agent</small></h1>
+						<div class="sync">
+							<b>●</b>
+							<span>agents: { agents.Online }/{ agents.Total }</span>
+						</div>
+					</div>
+					{ children... }
+				</main>
+			</div>
+		</body>
+	</html>
+}

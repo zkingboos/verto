@@ -67,3 +67,37 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, arg GetEnvironmentBy
 	)
 	return i, err
 }
+
+const listEnvironmentsForApp = `-- name: ListEnvironmentsForApp :many
+SELECT id, app_id, name, namespace, mode, created_at
+FROM environments
+WHERE app_id = $1
+ORDER BY name
+`
+
+func (q *Queries) ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error) {
+	rows, err := q.db.Query(ctx, listEnvironmentsForApp, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Environment{}
+	for rows.Next() {
+		var i Environment
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.Name,
+			&i.Namespace,
+			&i.Mode,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

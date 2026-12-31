@@ -37,6 +37,39 @@ func (q *Queries) GetAgentByTokenHash(ctx context.Context, agentTokenHash string
 	return i, err
 }
 
+const listAgents = `-- name: ListAgents :many
+SELECT id, cluster, agent_token_hash, version, last_seen, created_at
+FROM agents
+ORDER BY cluster
+`
+
+func (q *Queries) ListAgents(ctx context.Context) ([]Agent, error) {
+	rows, err := q.db.Query(ctx, listAgents)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Agent{}
+	for rows.Next() {
+		var i Agent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Cluster,
+			&i.AgentTokenHash,
+			&i.Version,
+			&i.LastSeen,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const touchAgent = `-- name: TouchAgent :exec
 UPDATE agents SET last_seen = now() WHERE cluster = $1
 `

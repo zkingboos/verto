@@ -12,7 +12,7 @@ import (
 
 type Querier interface {
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
-	// O agent reclama o próximo job pendente do SEU cluster, com SKIP LOCKED (active-active seguro).
+	// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
 	CreateDeploy(ctx context.Context, arg CreateDeployParams) (CreateDeployRow, error)
@@ -20,15 +20,20 @@ type Querier interface {
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
-	GetAppByWorkspaceName(ctx context.Context, arg GetAppByWorkspaceNameParams) (App, error)
+	GetAppByWorkspaceIDAndName(ctx context.Context, arg GetAppByWorkspaceIDAndNameParams) (App, error)
 	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
+	// Full deploy row with app/environment/workspace names, for the UI detail page.
+	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
+	ListAgents(ctx context.Context) ([]Agent, error)
+	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
 	ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([]DeployEvent, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
+	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
-	// Um POST novo supersede os pendentes anteriores do mesmo ambiente (FIFO, o mais novo vence).
+	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error

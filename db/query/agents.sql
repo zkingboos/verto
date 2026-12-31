@@ -13,3 +13,8 @@ FROM agents WHERE agent_token_hash = $1;
 
 -- name: TouchAgent :exec
 UPDATE agents SET last_seen = now() WHERE cluster = $1;
+
+-- name: ListAgents :many
+SELECT id, cluster, agent_token_hash, version, last_seen, created_at
+FROM agents
+ORDER BY cluster;

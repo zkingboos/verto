@@ -1,6 +1,6 @@
-// Command verto é o binário único: `serve` (central), `agent` (por cluster)
-// e `migrate` (schema). Dados de exemplo NÃO vivem no binário — o seed é
-// fixture de teste (ver internal/api/deploy_flow_test.go).
+// Command verto is the single binary: `serve` (central), `agent` (per cluster)
+// and `migrate` (schema). Example data does NOT live in the binary — seeding
+// is a test fixture (see internal/api/deploy_flow_test.go).
 package main
 
 import (
@@ -40,10 +40,10 @@ func main() {
 	case "migrate":
 		err = api.Migrate(ctx, cfg.DatabaseURL)
 		if err == nil {
-			log.Println("migrations aplicadas")
+			log.Println("migrations applied")
 		}
 	default:
-		fmt.Fprintf(os.Stderr, "uso: verto [serve|agent|migrate]\n")
+		fmt.Fprintf(os.Stderr, "usage: verto [serve|agent|migrate]\n")
 		os.Exit(2)
 	}
 
@@ -58,7 +58,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("conectar banco: %w", err)
+		return fmt.Errorf("connect database: %w", err)
 	}
 	defer pool.Close()
 
@@ -71,7 +71,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Addr:         cfg.Addr,
 		Handler:      srv.Routes(),
 		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 90 * time.Second, // > PollHold, pro long-poll respirar
+		WriteTimeout: 90 * time.Second, // > PollHold, so long-poll has room to breathe
 	}
 
 	go func() {
@@ -81,7 +81,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		_ = httpServer.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("verto central em %s (recipe_root=%s)", cfg.Addr, cfg.RecipeRoot)
+	log.Printf("verto central listening on %s (recipe_root=%s)", cfg.Addr, cfg.RecipeRoot)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}

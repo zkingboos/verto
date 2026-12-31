@@ -11,21 +11,21 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Manifest é um arquivo YAML de kubectl puro pronto pra apply.
+// Manifest is a plain-kubectl YAML file ready to apply.
 type Manifest struct {
 	Name    string `json:"name"`
 	Content string `json:"content"`
 }
 
-// Recipe é o deploy.yaml resolvido: metadados + manifests do diretório.
+// Recipe is the resolved deploy.yaml: metadata + manifests from the directory.
 type Recipe struct {
 	App       string     `json:"app"`
 	Image     string     `json:"image"`
 	Manifests []Manifest `json:"manifests"`
 }
 
-// RecipeSource carrega a receita de um app. Em dev é o disco (file://);
-// em produção seria a Contents API do GitHub (repo + path, sem clone).
+// RecipeSource loads an app's recipe. In dev it is the disk (file://);
+// in production it would be the GitHub Contents API (repo + path, no clone).
 type RecipeSource interface {
 	Load(ctx context.Context, repo, path string) (*Recipe, error)
 }
@@ -36,25 +36,25 @@ type recipeFile struct {
 	Manifests string `yaml:"manifests"`
 }
 
-// FileSource lê receitas do disco. Root é a base; o recipe_path é relativo a
-// ela e o diretório de manifests é relativo ao arquivo da receita.
+// FileSource reads recipes from disk. Root is the base; recipe_path is
+// relative to it and the manifests directory is relative to the recipe file.
 type FileSource struct{ Root string }
 
 func (f FileSource) Load(_ context.Context, _, path string) (*Recipe, error) {
 	recipePath := filepath.Join(f.Root, path)
 	data, err := os.ReadFile(recipePath)
 	if err != nil {
-		return nil, fmt.Errorf("ler receita %s: %w", recipePath, err)
+		return nil, fmt.Errorf("read recipe %s: %w", recipePath, err)
 	}
 	var rf recipeFile
 	if err := yaml.Unmarshal(data, &rf); err != nil {
-		return nil, fmt.Errorf("parse receita %s: %w", recipePath, err)
+		return nil, fmt.Errorf("parse recipe %s: %w", recipePath, err)
 	}
 
 	manifestDir := filepath.Join(filepath.Dir(recipePath), rf.Manifests)
 	entries, err := os.ReadDir(manifestDir)
 	if err != nil {
-		return nil, fmt.Errorf("ler diretório de manifests %s: %w", manifestDir, err)
+		return nil, fmt.Errorf("read manifests directory %s: %w", manifestDir, err)
 	}
 
 	var names []string
@@ -72,7 +72,7 @@ func (f FileSource) Load(_ context.Context, _, path string) (*Recipe, error) {
 	for _, n := range names {
 		content, err := os.ReadFile(filepath.Join(manifestDir, n))
 		if err != nil {
-			return nil, fmt.Errorf("ler manifest %s: %w", n, err)
+			return nil, fmt.Errorf("read manifest %s: %w", n, err)
 		}
 		recipe.Manifests = append(recipe.Manifests, Manifest{Name: n, Content: string(content)})
 	}

@@ -1,4 +1,4 @@
-# Receita de exemplo (dev). Em produção isto leria do repo do app via Contents API.
+# Example recipe (dev). In production this would be read from the app repo via the Contents API.
 app: backend
 image: registry.example.com/acme/backend
 manifests: deploy/

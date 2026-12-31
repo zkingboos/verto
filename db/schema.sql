@@ -1,5 +1,5 @@
--- Verto — schema canônico (lido pelo sqlc).
--- Fonte em tempo de execução: db/migrations/*.sql (goose). Manter em sincronia.
+-- Verto — canonical schema (read by sqlc).
+-- Runtime source of truth: db/migrations/*.sql (goose). Keep in sync.
 
 CREATE TABLE workspaces (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

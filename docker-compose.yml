@@ -1,4 +1,4 @@
-# Postgres local pra dev do Verto (Fase 0). Sobe com: docker compose up -d postgres
+# Local Postgres for Verto dev. Start with: docker compose up -d postgres
 services:
   postgres:
     image: postgres:16-alpine

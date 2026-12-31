@@ -61,7 +61,7 @@ type ClaimNextDeployForClusterRow struct {
 	BaseDomain    string
 }
 
-// O agent reclama o próximo job pendente do SEU cluster, com SKIP LOCKED (active-active seguro).
+// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 func (q *Queries) ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error) {
 	row := q.db.QueryRow(ctx, claimNextDeployForCluster, cluster)
 	var i ClaimNextDeployForClusterRow
@@ -157,6 +157,52 @@ func (q *Queries) GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 	return i, err
 }
 
+const getDeployDetail = `-- name: GetDeployDetail :one
+SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.created_at, d.updated_at,
+       a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name
+FROM deploys d
+JOIN environments e ON e.id = d.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE d.id = $1
+`
+
+type GetDeployDetailRow struct {
+	ID            pgtype.UUID
+	Sha           string
+	Image         string
+	State         string
+	RunUrl        *string
+	Actor         *string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+	AppName       string
+	EnvName       string
+	Namespace     string
+	WorkspaceName string
+}
+
+// Full deploy row with app/environment/workspace names, for the UI detail page.
+func (q *Queries) GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error) {
+	row := q.db.QueryRow(ctx, getDeployDetail, id)
+	var i GetDeployDetailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Sha,
+		&i.Image,
+		&i.State,
+		&i.RunUrl,
+		&i.Actor,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AppName,
+		&i.EnvName,
+		&i.Namespace,
+		&i.WorkspaceName,
+	)
+	return i, err
+}
+
 const listDeploysForEnvironment = `-- name: ListDeploysForEnvironment :many
 SELECT id, app_id, environment_id, sha, image, state, run_url, actor, created_at, updated_at
 FROM deploys WHERE environment_id = $1
@@ -204,7 +250,7 @@ UPDATE deploys SET state = 'superseded', updated_at = now()
 WHERE environment_id = $1 AND state = 'pending'
 `
 
-// Um POST novo supersede os pendentes anteriores do mesmo ambiente (FIFO, o mais novo vence).
+// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 func (q *Queries) SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, supersedePendingForEnvironment, environmentID)
 	return err

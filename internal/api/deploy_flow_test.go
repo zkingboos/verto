@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +22,7 @@ import (
 	"github.com/zkingboos/verto/internal/store"
 )
 
-// Tokens/cluster/recipe só de teste. O seed vive AQUI (fixture), não no binário.
+// Test-only tokens/cluster/recipe. The seed lives HERE (fixture), not in the binary.
 const (
 	testDeployToken = "vt_test_deploy_token"
 	testAgentToken  = "vt_test_agent_token"
@@ -33,10 +35,10 @@ type testEvent struct {
 	Detail string
 }
 
-// TestDeployFlowEndToEnd sobe um Postgres descartável (testcontainers), faz o
-// seed (fixture neste teste), sobe a central + um agent real (dry-run) e
-// atravessa o fluxo completo: POST /api/deploy → fila → agent (SKIP LOCKED) →
-// apply → rollout → done, com a timeline de eventos.
+// TestDeployFlowEndToEnd boots a throwaway Postgres (testcontainers), seeds
+// (fixture in this test), starts the central + a real agent (dry-run) and
+// walks the full flow: POST /api/deploy -> queue -> agent (SKIP LOCKED) ->
+// apply -> rollout -> done, with the event timeline.
 func TestDeployFlowEndToEnd(t *testing.T) {
 	ctx := context.Background()
 
@@ -44,8 +46,8 @@ func TestDeployFlowEndToEnd(t *testing.T) {
 		postgres.WithDatabase("verto"),
 		postgres.WithUsername("verto"),
 		postgres.WithPassword("verto"),
-		// o initdb loga "ready" uma vez e o servidor final outra; esperar as 2
-		// evita conectar durante a reinicialização do initdb.
+		// initdb logs "ready" once and the final server again; waiting for both
+		// avoids connecting during the initdb restart.
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
@@ -53,7 +55,7 @@ func TestDeployFlowEndToEnd(t *testing.T) {
 		),
 	)
 	if err != nil {
-		t.Fatalf("subir postgres (testcontainers): %v", err)
+		t.Fatalf("start postgres (testcontainers): %v", err)
 	}
 	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 
@@ -100,23 +102,52 @@ func TestDeployFlowEndToEnd(t *testing.T) {
 
 	state, events := waitForState(t, ts.URL, deployID, 30*time.Second)
 	if state != deploy.StateDone {
-		t.Fatalf("deploy não chegou em done: state=%q events=%v", state, events)
+		t.Fatalf("deploy did not reach done: state=%q events=%v", state, events)
 	}
 	for _, e := range events {
-		t.Logf("evento: %s — %s", e.Stage, e.Detail)
+		t.Logf("event: %s — %s", e.Stage, e.Detail)
 	}
 	if !hasStage(events, deploy.StateDone) {
-		t.Errorf("timeline sem estágio %q", deploy.StateDone)
+		t.Errorf("timeline missing stage %q", deploy.StateDone)
+	}
+
+	// UI smoke: the server-rendered pages show the seeded data and the deploy.
+	checkUIPage(t, ts.URL, "/", "acme-test")
+	checkUIPage(t, ts.URL, "/clusters", "cluster-test")
+	checkUIPage(t, ts.URL, "/workspaces/acme-test", "backend")
+	checkUIPage(t, ts.URL, "/workspaces/acme-test/apps/backend", "staging")
+	checkUIPage(t, ts.URL, "/workspaces/acme-test/apps/backend/environments/staging", "testsha001"[:8])
+	checkUIPage(t, ts.URL, "/deploys/"+deployID, "done")
+}
+
+// checkUIPage fetches a UI page and asserts it renders with HTTP 200 and
+// contains the expected fragment.
+func checkUIPage(t *testing.T, baseURL, path, want string) {
+	t.Helper()
+	resp, err := http.Get(baseURL + path)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: status %d, expected 200", path, resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if !strings.Contains(string(body), want) {
+		t.Errorf("GET %s: page does not contain %q", path, want)
 	}
 }
 
-// seedFixture cria workspace/app/ambiente/tokens de teste. Dados de fixture
-// vivem só aqui — o binário de produção não carrega nenhum dado de exemplo.
+// seedFixture creates the test workspace/app/environment/tokens. Fixture data
+// lives only here — the production binary carries no example data.
 func seedFixture(t *testing.T, ctx context.Context, q *store.Queries) {
 	t.Helper()
 
 	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "empresa-test", Cluster: testCluster, BaseDomain: "*.test.example.com",
+		Name: "acme-test", Cluster: testCluster, BaseDomain: "*.test.example.com",
 	})
 	if err != nil {
 		t.Fatalf("seed workspace: %v", err)
@@ -129,11 +160,11 @@ func seedFixture(t *testing.T, ctx context.Context, q *store.Queries) {
 		t.Fatalf("seed app: %v", err)
 	}
 	if _, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{
-		AppID: app.ID, Name: "staging", Namespace: "empresa-test-staging", Mode: "auto",
+		AppID: app.ID, Name: "staging", Namespace: "acme-test-staging", Mode: "auto",
 	}); err != nil {
 		t.Fatalf("seed staging: %v", err)
 	}
-	// environment_id zero => token vale pra todos os ambientes do app.
+	// zero environment_id => token is valid for all of the app's environments.
 	if _, err := q.CreateDeployToken(ctx, store.CreateDeployTokenParams{
 		AppID: app.ID, TokenHash: deploy.HashToken(testDeployToken), EnvironmentID: pgtype.UUID{},
 	}); err != nil {
@@ -164,7 +195,7 @@ func postDeploy(t *testing.T, baseURL, token, env, sha string) string {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("POST deploy: status %d, esperado 202", resp.StatusCode)
+		t.Fatalf("POST deploy: status %d, expected 202", resp.StatusCode)
 	}
 	var out struct {
 		DeployID string `json:"deploy_id"`
@@ -173,7 +204,7 @@ func postDeploy(t *testing.T, baseURL, token, env, sha string) string {
 		t.Fatalf("decode POST deploy: %v", err)
 	}
 	if out.DeployID == "" {
-		t.Fatal("POST deploy sem deploy_id")
+		t.Fatal("POST deploy without deploy_id")
 	}
 	return out.DeployID
 }

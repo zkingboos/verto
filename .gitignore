@@ -1,9 +1,9 @@
-# binário buildado na raiz
+# binary built at the repo root
 /verto
 /bin/
 
-# logs e artefatos locais
+# logs and local artifacts
 *.log
 
-# SO
+# OS
 .DS_Store

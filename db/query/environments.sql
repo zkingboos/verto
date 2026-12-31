@@ -7,3 +7,9 @@ RETURNING id, app_id, name, namespace, mode, created_at;
 SELECT id, app_id, name, namespace, mode, created_at
 FROM environments
 WHERE app_id = $1 AND name = $2;
+
+-- name: ListEnvironmentsForApp :many
+SELECT id, app_id, name, namespace, mode, created_at
+FROM environments
+WHERE app_id = $1
+ORDER BY name;

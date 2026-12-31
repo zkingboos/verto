@@ -10,13 +10,13 @@ import (
 	migrations "github.com/zkingboos/verto/db/migrations"
 )
 
-// Migrate roda as migrations goose (embutidas no binário) contra o banco.
-// Nota HA: o advisory lock entre réplicas da central fica pra fase de produção;
-// aqui um único processo sobe o schema no boot.
+// Migrate runs the goose migrations (embedded in the binary) against the database.
+// HA note: the advisory lock across central replicas is deferred to the production
+// phase; here a single process brings the schema up at boot.
 func Migrate(_ context.Context, databaseURL string) error {
 	db, err := sql.Open("pgx", databaseURL)
 	if err != nil {
-		return fmt.Errorf("abrir banco: %w", err)
+		return fmt.Errorf("open database: %w", err)
 	}
 	defer db.Close()
 

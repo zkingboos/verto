@@ -3,12 +3,12 @@ INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor)
 VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, app_id, environment_id, sha, image, state, created_at;
 
--- Um POST novo supersede os pendentes anteriores do mesmo ambiente (FIFO, o mais novo vence).
+-- A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 -- name: SupersedePendingForEnvironment :exec
 UPDATE deploys SET state = 'superseded', updated_at = now()
 WHERE environment_id = $1 AND state = 'pending';
 
--- O agent reclama o próximo job pendente do SEU cluster, com SKIP LOCKED (active-active seguro).
+-- The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 -- name: ClaimNextDeployForCluster :one
 WITH candidate AS (
     SELECT d.id
@@ -49,3 +49,13 @@ FROM deploys WHERE id = $1;
 SELECT id, app_id, environment_id, sha, image, state, run_url, actor, created_at, updated_at
 FROM deploys WHERE environment_id = $1
 ORDER BY created_at DESC LIMIT $2;
+
+-- Full deploy row with app/environment/workspace names, for the UI detail page.
+-- name: GetDeployDetail :one
+SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.created_at, d.updated_at,
+       a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name
+FROM deploys d
+JOIN environments e ON e.id = d.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE d.id = $1;

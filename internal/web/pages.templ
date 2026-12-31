@@ -1,0 +1,175 @@
+package web
+
+templ WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) {
+	@Layout("Workspaces", "workspaces", agents, false) {
+		if len(workspaces) == 0 {
+			<div class="empty">No workspaces yet. Workspaces group the apps of one company on one cluster.</div>
+		}
+		<div class="grid">
+			for _, ws := range workspaces {
+				<div class="card">
+					<h3>
+						<a href={ "/workspaces/" + ws.Name }><span class={ "dot " + wsDot(ws) }></span> { ws.Name }</a>
+						<span class="badge">{ ws.Cluster }</span>
+					</h3>
+					<div class="sub">{ ws.AppCount } apps</div>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ ClustersPage(agents []AgentView, census AgentCensus) {
+	@Layout("Clusters", "clusters", census, false) {
+		if len(agents) == 0 {
+			<div class="empty">No agents registered yet. Install an agent on a cluster with the token generated in the central.</div>
+		}
+		<div class="grid">
+			for _, ag := range agents {
+				<div class="card cluster">
+					<h3>
+						if ag.Online {
+							<span class="dot ok"></span>
+						} else {
+							<span class="dot warn"></span>
+						}
+						{ ag.Cluster }
+					</h3>
+					<div class="sub">agent { ag.Version } · { ag.Status }</div>
+					<div class="backoff">
+						if ag.Online {
+							<span class="backoff fresh">last check-in: { ag.LastSeen }</span>
+						} else {
+							<span>last check-in: { ag.LastSeen } — reconnecting with backoff</span>
+						}
+					</div>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ WorkspacePage(ws WorkspaceView, apps []AppView) {
+	@Layout(ws.Name, "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href="/">‹ Workspaces</a> / <b>{ ws.Name }</b> <span class="badge">{ ws.Cluster }</span>
+		</div>
+		if len(apps) == 0 {
+			<div class="empty">No apps in this workspace yet.</div>
+		}
+		<div class="grid">
+			for _, app := range apps {
+				<div class="card">
+					<h3>
+						<a href={ "/workspaces/" + ws.Name + "/apps/" + app.Name }><span class="dot ok"></span> { app.Name }</a>
+					</h3>
+					<div class="sub">{ app.Repo } · { app.EnvCount } environments</div>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
+	@Layout(appName, "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName }>‹ { wsName }</a> / <b>{ appName }</b>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3><span class="dot ok"></span> { appName }</h3>
+			<div class="sub">repo { repo }</div>
+		</div>
+		<div class="card">
+			<h3 style="margin-bottom:10px">Environments</h3>
+			if len(envs) == 0 {
+				<div class="empty">No environments yet.</div>
+			}
+			<div class="grid">
+				for _, env := range envs {
+					<div class="card">
+						<h3>
+							<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name }>
+								<span class={ stateDot(env.LatestState) }></span> { env.Name }
+							</a>
+							<span class={ "badge " + env.Mode }>{ env.Mode }</span>
+						</h3>
+						<div class="sub">ns { env.Namespace }</div>
+						if env.LatestSHA != "" {
+							<div class="env" style="margin-top:8px">
+								<div class="sha">{ env.LatestSHA } · { env.LatestState }</div>
+								<div class="when">{ env.LatestWhen }</div>
+							</div>
+						}
+					</div>
+				}
+			</div>
+		</div>
+	}
+}
+
+templ EnvironmentPage(wsName, appName string, env EnvView, deploys []DeployRow) {
+	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
+			<span class="badge">ns { env.Namespace }</span>
+		</div>
+		<div class="card">
+			<h3 style="margin-bottom:10px">Deploys</h3>
+			if len(deploys) == 0 {
+				<div class="empty">No deploys for this environment yet.</div>
+			}
+			<div class="tscroll">
+				<table>
+					<tr><th>sha</th><th>state</th><th>actor</th><th>when</th><th></th></tr>
+					for _, d := range deploys {
+						<tr>
+							<td>{ d.SHA }</td>
+							<td><span class={ stateDot(d.State) }></span> { d.State }</td>
+							<td>{ d.Actor }</td>
+							<td>{ d.When }</td>
+							<td><a href={ "/deploys/" + d.ID }>open ›</a></td>
+						</tr>
+					}
+				</table>
+			</div>
+		</div>
+	}
+}
+
+templ DeployPage(d DeployDetailView) {
+	@Layout("Deploy "+d.SHA, "workspaces", AgentCensus{}, d.Refresh) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + d.WorkspaceName + "/apps/" + d.AppName + "/environments/" + d.EnvName }>‹ { d.AppName } · { d.EnvName }</a> / <b>{ d.SHA }</b>
+		</div>
+		<div class="card">
+			<h3>
+				<span class={ stateDot(d.State) }></span> { d.AppName } <span class="badge">{ d.EnvName }</span>
+				<span class="badge">ns { d.Namespace }</span>
+			</h3>
+			<div class="sub">SHA { d.SHA } · { d.Image }</div>
+			if d.Actor != "—" {
+				<div class="sub">actor { d.Actor }</div>
+			}
+			if d.RunURL != "" {
+				<div class="sub">run <a href={ d.RunURL }>{ d.RunURL }</a></div>
+			}
+			<div class="sub">created { d.Created }</div>
+			<div class="timeline">
+				<div class="tl-title">live deploy timeline</div>
+				for i, e := range d.Events {
+					<div class={ stageClass(e.Stage, i == len(d.Events)-1) }>
+						<span class="sdot"></span>
+						<span class="sname">{ e.Stage }</span>
+						<span class="sdet">{ e.Detail } · { e.When }</span>
+					</div>
+				}
+			</div>
+			if d.State == "done" {
+				<div class="banner">✓ healthy — rollout complete</div>
+			}
+			if d.State == "failed" {
+				<div class="banner err">✗ deploy failed — see the timeline above</div>
+			}
+		</div>
+	}
+}
