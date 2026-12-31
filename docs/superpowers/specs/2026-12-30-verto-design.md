@@ -134,6 +134,109 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 
 Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: production` — ou seja, **só depois do approve no GitHub** (decisão do dono). A central não tem lógica de approval na v1.
 
+### Como funciona o deploy na prática (o que você configura)
+
+**Você escreve 3 coisas no repo do app:**
+
+1. **`deploy.yaml`** (na raiz ou em `deploy/`) — a receita:
+   ```yaml
+   app: backend
+   image: registry.example.com/backend
+   manifests: deploy/          # diretório com YAMLs puros de kubectl
+   environments:
+     staging:
+       workspace: empresa-a
+       mode: auto
+     producao:
+       workspace: empresa-a
+       mode: manual
+   ```
+
+2. **`deploy/`** — manifests kubectl puros (Deployment, Service, etc.). Sem Helm, sem templates. Exemplo mínimo:
+   ```yaml
+   # deploy/deployment.yaml
+   apiVersion: apps/v1
+   kind: Deployment
+   metadata:
+     name: api
+   spec:
+     replicas: 2
+     template:
+       spec:
+         containers:
+         - name: api
+           image: registry.example.com/backend:latest  # Verto substitui pela SHA
+           ports:
+           - containerPort: 8080
+   ---
+   # deploy/service.yaml
+   apiVersion: v1
+   kind: Service
+   metadata:
+     name: api
+   spec:
+     selector:
+       app: api
+     ports:
+     - port: 80
+       targetPort: 8080
+   ```
+
+3. **`.github/workflows/deploy.yml`** — o workflow que builda, testa, pusha a imagem e faz POST pra Verto:
+   ```yaml
+   name: deploy
+   on:
+     push:
+       branches: [main]
+   jobs:
+     test:
+       runs-on: ubuntu-latest
+       steps:
+       - uses: actions/checkout@v4
+       - run: go test ./...
+     build-and-deploy:
+       needs: test
+       runs-on: ubuntu-latest
+       steps:
+       - uses: actions/checkout@v4
+       - run: docker build -t registry.example.com/backend:${{ github.sha }} .
+       - run: docker push registry.example.com/backend:${{ github.sha }}
+       - run: |
+           curl -X POST https://verto.example.com/api/deploy \
+             -H "Authorization: Bearer ${{ secrets.VERTO_TOKEN }}" \
+             -d '{"env":"staging","image":"registry.example.com/backend:${{ github.sha }}","sha":"${{ github.sha }}"}'
+   ```
+
+**A Verto faz o resto automaticamente:**
+
+- Lê o `deploy.yaml` via Contents API (sem clone, sem disco)
+- Aplica os manifests do diretório `deploy/` no cluster certo
+- Substitui a imagem `:latest` pela SHA do commit
+- Cria/patcha o Ingress com a URL gerada do wildcard (ou o domínio custom que você configurou)
+- Injeta as variáveis do ambiente (`%VERTO_DATABASE%` → connection string real, etc.)
+- Provisiona banco, Redis e bucket automaticamente (se o app declarar dependência)
+- Reporta progresso de volta (build → webhook → fila → agent → rollout → healthy)
+
+**O que você NÃO precisa configurar:**
+
+- Ingress (Verto cria automaticamente com a URL do wildcard)
+- Secrets do banco/Redis/S3 (Verto provisiona e injeta)
+- DNS (você cria o registro na Cloudflare uma vez; a URL do wildcard funciona sem config)
+- kubeconfig em Actions (o agent liga pra fora, zero porta de entrada)
+- ACL de rede por deploy (o agent já está conectado)
+
+**Onboard de um app novo (passo a passo):**
+
+1. Crie o workspace na UI (nome, cluster, wildcard)
+2. Crie o app na UI (nome, repo, path da receita)
+3. Escreva o `deploy.yaml` e os manifests no repo
+4. Escreva o `deploy.yml` do GitHub Actions
+5. Gere o token na UI e configure como secret do repo (`VERTO_TOKEN`)
+6. Faça push → o workflow builda, testa, pusha a imagem e faz POST
+7. A Verto aplica no cluster e mostra o progresso na UI
+
+**Promoção entre ambientes:** só via GitHub — você faz o merge/release e o workflow faz POST pro ambiente certo. A Verto não implementa "promover"; ela só aplica o que o POST mandar.
+
 ### Recuperação com servidor offline (3 camadas)
 
 - **Central offline no POST:** curl falha → re-run do workflow (fica no histórico). Retry curto embutido no curl.
