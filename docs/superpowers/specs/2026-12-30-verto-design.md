@@ -1,6 +1,6 @@
 # Verto — documento de design
 
-**Data:** 2026-12-30 · **Status:** em revisão (builder check em andamento)
+**Data:** 2026-12-30 · **Status:** em revisão (builder check feito; 3 decisões com o dono)
 **Repo:** zkingboos/verto · **Stack:** Go · **Mock da UI:** `docs/mock/verto-ui-mock.html`
 
 ## Intenção e porquê
@@ -16,9 +16,10 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 ## Metas / Não-metas / Anti-metas
 
 **Metas (v1)**
-- Onboard de app novo em minutos, sem Actions novo obrigatório, sem secret de kubeconfig, sem ACL.
+- Onboard de app novo em minutos, sem Actions novo obrigatório, sem secret de kubeconfig, sem ACL. Máximo de automação com o mínimo de configuração.
 - Multi-cluster real (cluster01–04, e novos) com um agent por cluster.
-- Ambientes de primeira classe por app: `staging` (auto no merge) e `produção` (manual, approve no GitHub Environment).
+- **Realms (workspaces): um por cluster.** Ambientes por app criáveis pelo dono (production, testing, …); domínio **wildcard por realm**; **URL gerada automaticamente por deployment** — o frontend aponta pro POST da URL do backend sem disparar deploy do backend.
+- Ambientes de primeira classe: `staging` (auto no merge) e `produção` (manual, approve no GitHub Environment) — e quaisquer outros que o dono criar.
 - Rollback git-native: reverter o PR → build → POST → redeploy. Sem mecanismo especial.
 - Painel web fetch-in-time (polling 5s) — apps, clusters, inventário de secrets. Não precisa ser 100% tempo real.
 - Footprint mínimo: um binário (`verto serve` central / `verto agent` cluster), dezenas de MB de RAM.
@@ -32,6 +33,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 - RBAC multi-tenant fino — login GitHub OAuth; operador único = admin.
 - Automação da Cloudflare via API (DNS/proxy permanece manual como hoje; v2 opcional).
 - Deploy a partir do webhook do GitHub App como fluxo principal (fica como opção para repos intocáveis; o fluxo principal é o POST do Actions).
+- "Mover deployment entre clusters" como feature dedicada — trocar o realm/cluster do ambiente **é** o movimento; o job novo aplica no destino e o dono remove o antigo quando quiser.
 
 **Anti-metas (o que tornaria isso um fracasso)**
 - Virar um "ArgoCD menor mas completo" (config explosion, CRDs, controllers novos).
@@ -57,6 +59,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 | Testes | Unitários **obrigatórios** para passar pra staging; integração com testcontainers (Postgres tmpfs, módulo k3s, s3mock tmpfs); Contents API testada com `httptest` | dono |
 | Nome | **Verto** — latim "eu transformo"; sem colisão com comandos Linux/k8s | dono |
 | Cluster view | Módulo opcional, read-only: nodes, workloads por namespace, rollouts, eventos. Polling 5–15s | dono |
+| Realms e ambientes | Um **realm por cluster**; ambiente = app × realm (criável: production, testing, …); domínio wildcard por realm; URL de cada deployment gerada automaticamente (`<deploy>.<wildcard>`) | dono (feedback do mock, 2026-12-30) |
 
 ## Arquitetura
 
@@ -103,7 +106,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 1. Push na `main` → Actions do repo builda e pusha a imagem (`registry.example.com/app:SHA`), com **testes unitários obrigatórios** antes (`needs: test`).
 2. Último passo do job: `curl` POST na central com `Authorization: Bearer <token-do-app>` (com `--retry 5 --retry-all-errors` para quedas curtas), payload: `{repo, env, image, sha, run_url, actor}`.
 3. Central valida token→app→escopo, grava o job no Postgres (`202 Accepted`). **O job só é confirmado após persistir** — se a central estiver offline, o passo falha e o run fica vermelho para re-run (nada se perde, fica no histórico do Actions).
-4. Agent do cluster-alvo, já conectado (long-poll), puxa o job, aplica: `kubectl apply -f` dos manifests da receita + `set image` + `rollout status`.
+4. Agent do cluster-alvo (via realm do ambiente), já conectado (long-poll), puxa o job, aplica: `kubectl apply -f` dos manifests da receita + `set image` + `rollout status`.
 5. Agent reporta estágios de volta (puxado → aplicando → rollout 1/2 → healthy); central persiste; UI mostra por polling.
 6. Rollback = revert do PR → build → POST → redeploy. Nada especial.
 
@@ -119,14 +122,14 @@ Mesmo fluxo, mas o POST acontece dentro de um job marcado `environment: producti
 
 ### GitHub App
 
-- Instalada **uma vez por org** com "All repositories" — cobre repos novos automaticamente; webhook é um só por instalação (org-wide).
+- Instalada **uma vez por org** com "All repositories" — cobre repos novos automaticamente; webhook é um só por instalação (org-wide). Durante a migração, segunda instalação na conta `zkingboos` para ler receitas do `acme/infra`.
 - Permissões: `contents:read` (ler `deploy.yaml` via **Contents API** — sem clone, sem disco; ETag/`If-None-Match` para 304 barato), webhooks opcionais.
 - Autenticação à API do GitHub via **installation tokens efêmeros** (nada de PAT armazenado).
 - Login humano: **GitHub OAuth** (mesma App); qualquer usuário da org = admin (operador único na v1).
 
 ### Receita (`deploy.yaml`) — kubectl puro, sem Helm
 
-Arquivo pequeno no repo do app (caminho configurável: `repo + path`, default `<repo>/deploy.yaml` na raiz). O Verto lê via Contents API no momento do deploy e aplica. Conceitos: **app → N ambientes → cada ambiente = cluster + namespace + host + modo (auto/manual)**.
+Arquivo pequeno no repo do app (caminho configurável: `repo + path`, default `<repo>/deploy.yaml` na raiz). O Verto lê via Contents API no momento do deploy e aplica. Conceitos: **app → N ambientes → cada ambiente = realm + namespace + modo (auto/manual)**; cada deployment listado nos manifests ganha automaticamente a URL `<deploy>.<wildcard-do-realm>` (Ingress criado/patchado pelo Verto).
 
 Sketch (formato exato fica pro builder, mas o mínimo é):
 
@@ -137,27 +140,26 @@ image: registry.example.com/backend
 manifests: deploy/                        # diretório com YAMLs puros de kubectl
 environments:
   staging:
-    cluster: cluster01
+    realm: staging                        # realm = cluster01 + wildcard *.staging.acme.example.com
     namespace: acme
-    host: api.staging.acme.example.com   # Ingress gerido/patchado pelo Verto
-    mode: auto                             # deploy no POST
+    mode: auto                            # deploy no POST
   producao:
-    cluster: cluster01
+    realm: producao                       # realm = cluster01 + wildcard *.acme.example.com
     namespace: acme
-    host: api.acme.example.com
-    mode: manual                           # POST só após approve no GitHub
+    mode: manual                          # POST só após approve no GitHub
 ```
 
 Durante a migração, a receita pode apontar para `acme/infra` (repo+path configuráveis) e cada app migra pro próprio repo no ritmo que o dono quiser. `acme/infra` volta a ser só infraestrutura de cluster (ingress base, monitoring, CNPG).
 
 ## Modelo de dados (sketch — detalhes com o builder)
 
+- `realms` (nome, cluster, wildcard de domínio)
 - `apps` (nome, repo, path da receita, imagem base)
-- `environments` (app_id, nome, cluster, namespace, host, modo)
+- `environments` (app_id, nome, realm_id, namespace, modo) — criáveis pelo dono
 - `deploy_tokens` (app_id, hash do token, escopo, criado/revogado)
 - `deploys` (app_id, env, sha, image, estado: pending→claimed→running→done/failed, run_url, actor, timestamps) — fila com `FOR UPDATE SKIP LOCKED`
 - `deploy_events` (deploy_id, estágio, detalhe, ts) — alimenta a timeline da UI
-- `agents` (cluster, versão, last_seen, fila retida)
+- `agents` (cluster/realm, versão, last_seen, fila retida)
 - `webhook_deliveries` (delivery_id único — dedupe)
 - `audit_log` (mudanças de configuração; leituras sensíveis quando existirem)
 - `users` (GitHub id, login)
@@ -165,18 +167,20 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 ## Segurança
 
 - Token Bearer **por app**, mapeado server-side: só altera o deploy daquele app/ambiente; revogável na UI; guardado como Actions secret do repo no onboard.
-- Token **por cluster** para o agent (long-poll + status); agent só atua no próprio cluster (kubeconfig in-cluster, ServiceAccount com RBAC mínimo do namespace).
+- Token **por cluster/realm** para o agent (long-poll + status); agent só atua no próprio cluster (kubeconfig in-cluster, ServiceAccount com RBAC: read-only cluster-wide para a view de clusters + escrita restrita aos namespaces das receitas).
 - Central exposta via Cloudflare (proxy + TLS) atrás de login GitHub; API do agent em rota separada autenticada por token.
 - Secrets: nunca atravessam o Verto. Painel = inventário + link de commit; "reveal" de valor lido do cluster fica explicitamente fora da v1.
 - Sem kubeconfig em secret de Actions, sem ACL de rede por deploy — o desenho elimina a classe de problema.
 
 ## UI (mock: `docs/mock/verto-ui-mock.html`)
 
-Dark, densa, server-rendered (templ), polling 5s, zero WebSocket. Três visões:
+Dark, densa, server-rendered (templ), polling 5s, zero WebSocket. Telas:
 
-1. **Apps** — cards por app com chip por ambiente (staging auto / prod approve-GitHub), SHA, status; timeline do pipeline do deploy em tempo real (build → webhook → fila → agent → rollout → healthy); botões Deploy/Rollback.
-2. **Clusters** — agents com status de conexão, fila retida, backoff/reconexão visíveis, nodes/pods/apps por cluster.
-3. **Secrets** — inventário de SealedSecrets por app/namespace: chaves (sem valores), última mudança com link pro commit.
+1. **Login** — entrada única via GitHub OAuth.
+2. **Apps** — cards por app com chip por ambiente (staging auto / prod approve-GitHub), SHA, status; timeline do pipeline do deploy em tempo real (build → webhook → fila → agent → rollout → healthy); botões Deploy/Rollback.
+3. **Clusters** — agents com status de conexão, fila retida, backoff/reconexão visíveis, nodes/pods/apps por cluster.
+4. **Secrets** — inventário de SealedSecrets por app/namespace: chaves (sem valores), última mudança com link pro commit.
+5. **Config** — realms (um por cluster) com wildcard de domínio; ambientes por app (criáveis) com a URL gerada de cada deployment e o apontamento entre eles (pwa → POST api).
 
 ## Testes (porte obrigatório)
 
@@ -191,6 +195,18 @@ Dark, densa, server-rendered (templ), polling 5s, zero WebSocket. Três visões:
   - Fase 1: imagens geradas, agent dentro de **dois** clusters k3d (`dev-a`, `dev-b`), central no host — prova outbound, long-poll, fila e multi-cluster.
   - Fase 2: GitHub App real + tunnel cloudflared (webhook público sem expor porta).
   - Produção: VM pequena (central + Postgres + systemd) fora dos clusters; agents em cluster01–04.
+
+## Resoluções do builder check (2026-12-30)
+
+Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não comporta) — não há nada a remover; o fluxo atual é Actions puro. Sem dual-running: o `deploy.yml` de cada app é reescrito no onboard (build + test + POST), uma vez.
+
+- **Concorrência por ambiente:** fila FIFO por (app, ambiente). POST novo marca jobs pendentes anteriores do mesmo par como `superseded`; rollout em execução termina antes do próximo aplicar.
+- **Inventário de secrets:** fonte = **cluster** (agent lê nomes + chaves, read-only — sempre fiel ao que está no ar). Link de commit quando a receita conhece repo/path (Commits API por path); senão, timestamp do recurso.
+- **View de Clusters:** entra na v1. Agent com RBAC **read-only cluster-wide** (get/list de nodes, pods, deployments, events) + escrita restrita aos namespaces das receitas.
+- **Bootstrap:** instalar o agent = 1 comando com token emitido na UI; credencial do `registry.example.com` informada no registro do cluster (imagePullSecret criado pelo agent, ou `registries.yaml` manual); namespace/SA faltantes da receita são criados pelo agent.
+- **GitHub App:** criada na Fase 2 pelo dono (precisa admin da org); private key `.pem` na VM (arquivo 600, fora do git); instalações: org acme + conta zkingboos (receitas do `acme/infra` durante a migração).
+- **Caminhos de deploy pela UI (proposta — aguardando o dono):** rollback/retry = redeploy de um SHA que **já rodou** naquele ambiente (imagem já existe no registry; sem re-approve); SHA novo em produção = **somente** via POST pós-approve no GitHub Environment.
+- **VM/host/bucket da central em produção:** decisão do dono, não bloqueia Fases 0–2 (Fase 0/1 é k3d local).
 
 ## O que fica para o builder decidir
 
@@ -213,3 +229,5 @@ Dark, densa, server-rendered (templ), polling 5s, zero WebSocket. Três visões:
 11. Local primeiro: k3d (k3s em Docker) aprovado; testcontainers com tmpfs; **s3mock** em vez de MinIO; unitários obrigatórios pra staging.
 12. Nome: **Verto** (após 7 levas rejeitadas — regras aprendidas: nada de palavras de dicionário que colidam com comandos Linux/k8s, nada de mitologia, nada de PT funcional; nome único que vira marca).
 13. Mock da UI aprovado para referência visual (servido via Tailscale durante o design).
+14. Feedback do mock (2026-12-30): realms por cluster, ambientes customizáveis (testing, …), wildcard de domínio por realm com URL automática por deployment, tela de login GitHub; banner "mock estático" e notas explicativas removidos (ponytail).
+15. Builder check: 8 perguntas — 5 resolvidas no documento (minha call), 2 com o dono (caminhos de deploy pela UI; piloto da v1) e 1 que pode esperar a fase de produção (VM/host/bucket da central).

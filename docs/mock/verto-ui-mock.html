@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Verto — mock da interface</title>
+<title>Verto</title>
 <style>
   :root{
     --bg:#0b0f14; --panel:#11161d; --panel2:#151d27; --line:#1f2733;
@@ -25,7 +25,6 @@
   nav{display:flex;gap:4px;padding:14px 0 4px;flex-wrap:wrap}
   nav button{background:none;border:1px solid transparent;color:var(--dim);padding:7px 15px;border-radius:8px;font:inherit;font-size:14px;cursor:pointer}
   nav button.on{color:var(--txt);background:var(--panel2);border-color:var(--line)}
-  .mockbar{margin:10px 0 18px;padding:8px 12px;border:1px dashed #2b3646;border-radius:8px;color:var(--faint);font:12px var(--mono)}
 
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
@@ -67,16 +66,15 @@
 
   table{width:100%;border-collapse:collapse;font-size:13.5px}
   th{font:11px var(--mono);letter-spacing:.8px;text-transform:uppercase;color:var(--faint);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
-  td{padding:9px 10px;border-bottom:1px solid var(--line);color:var(--dim)}
+  td{padding:9px 10px;border-bottom:1px solid var(--line);color:var(--dim);vertical-align:top}
   td:first-child{color:var(--txt);font-family:var(--mono);font-size:12.5px}
-  td code{font:11.5px var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:4px;color:var(--dim)}
-  .note{margin-top:10px;color:var(--faint);font-size:12.5px}
-  .note b{color:var(--dim)}
-  a{color:var(--blue);text-decoration:none}
+  td code{font:11.5px var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-right:4px;color:var(--dim);display:inline-block;margin-bottom:3px}
+  .secline{margin-bottom:22px}
+  .secline input{background:var(--panel2);border:1px solid var(--line);border-radius:6px;color:var(--txt);font:12px var(--mono);padding:5px 8px;width:220px}
+  td small{font-size:11px;color:var(--faint)}
 
   .tabpane{display:none} .tabpane.on{display:block}
-  .secline{margin-bottom:22px}
-  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);color:var(--faint);font-size:12px;display:flex;gap:10px;flex-wrap:wrap}
+  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
 </style>
 </head>
 <body>
@@ -88,16 +86,26 @@
     <div class="sync"><b>●</b> <span>agentes: 3/4</span> · fetch-in-time · <span id="tick">sincronizado agora</span></div>
   </header>
 
-  <div class="mockbar">mock estático — dados de exemplo, nada aqui é real</div>
-
   <nav>
-    <button class="on" data-pane="apps">Apps</button>
+    <button class="on" data-pane="login">Login</button>
+    <button data-pane="apps">Apps</button>
     <button data-pane="clusters">Clusters</button>
     <button data-pane="secrets">Secrets</button>
+    <button data-pane="config">Config</button>
   </nav>
 
+  <!-- LOGIN -->
+  <section class="tabpane on" id="pane-login">
+    <div class="card" style="max-width:360px;margin:60px auto 0;text-align:center;padding:28px">
+      <div class="logo" style="margin:0 auto 14px">V</div>
+      <h3 style="justify-content:center">Verto</h3>
+      <p class="sub" style="margin:6px 0 18px">entre com a sua conta do GitHub</p>
+      <div class="btn primary">Entrar com GitHub</div>
+    </div>
+  </section>
+
   <!-- APPS -->
-  <section class="tabpane on" id="pane-apps">
+  <section class="tabpane" id="pane-apps">
     <div class="card" style="margin-bottom:14px">
       <h3><span class="dot roll" id="bk-dot"></span> backend <span class="stack">Go</span></h3>
       <div class="sub">último deploy: PR #42 · run 12345678901 · por Actions</div>
@@ -185,40 +193,80 @@
         <div class="backoff" style="color:var(--faint)">último check-in: 1s atrás</div>
       </div>
     </div>
-    <p class="note">O agent liga <b>pra fora</b> — nenhuma porta de entrada no cluster, zero ACL do Tailscale, zero kubeconfig em secret. Central fora dos clusters gerenciados.</p>
   </section>
 
   <!-- SECRETS -->
   <section class="tabpane" id="pane-secrets">
     <div class="card secline">
-      <h3 style="margin-bottom:10px">SealedSecrets — inventário (kubeseal, como hoje)</h3>
+      <h3 style="margin-bottom:10px">SealedSecrets — inventário</h3>
       <table>
         <tr><th>app / namespace</th><th>chaves</th><th>última mudança</th></tr>
         <tr>
-          <td>backend<br><span style="font-size:11px">ns acme</span></td>
+          <td>backend<br><small>ns acme</small></td>
           <td><code>DATABASE_URL</code><code>S3_PRIVATE_KEY</code><code>S3_PRIVATE_BUCKET</code><code>PAYMENTS_API_KEY</code><code>+2</code></td>
           <td><a href="#">commit f6e5d4c</a> · há 3 dias</td>
         </tr>
         <tr>
-          <td>accounts<br><span style="font-size:11px">ns acme</span></td>
+          <td>accounts<br><small>ns acme</small></td>
           <td><code>POSTGRES_DSN</code><code>JWT_SECRET</code></td>
           <td><a href="#">commit d4e5f6a</a> · há 9 dias</td>
         </tr>
         <tr>
-          <td>web<br><span style="font-size:11px">ns acme</span></td>
+          <td>web<br><small>ns acme</small></td>
           <td><code>NEXT_PUBLIC_API_URL</code></td>
           <td><a href="#">commit c3b2a19</a> · há 12 dias</td>
         </tr>
       </table>
-      <p class="note"><b>Sem valores em claro aqui, de propósito.</b> SealedSecret só decripta dentro do cluster (chave do controller); o histórico completo vive nos commits do GitHub — quem mudou, quando e o quê, sem o quê. 👀</p>
     </div>
   </section>
 
-  <footer>
-    <span>Verto v0.0.0 — mock da interface</span>
-    <span>·</span>
-    <span>render server-side (Go + templ) · polling 5s · zero WebSocket</span>
-  </footer>
+  <!-- CONFIG -->
+  <section class="tabpane" id="pane-config">
+    <div class="card secline">
+      <h3 style="margin-bottom:10px">Realms — um por cluster, wildcard por realm</h3>
+      <table>
+        <tr><th>realm</th><th>cluster</th><th>wildcard</th><th>URLs geradas</th></tr>
+        <tr>
+          <td>staging</td><td>cluster01</td>
+          <td><input value="*.staging.acme.example.com"></td>
+          <td><code>api.staging.acme.example.com</code><code>pwa.staging.acme.example.com</code></td>
+        </tr>
+        <tr>
+          <td>producao</td><td>cluster01</td>
+          <td><input value="*.acme.example.com"></td>
+          <td><code>api.acme.example.com</code><code>pwa.acme.example.com</code></td>
+        </tr>
+        <tr>
+          <td>testing</td><td>cluster02</td>
+          <td><input value="*.testing.acme.example.com"></td>
+          <td><code>api.testing.acme.example.com</code></td>
+        </tr>
+      </table>
+      <div class="actions" style="max-width:220px"><div class="btn">+ realm</div></div>
+    </div>
+
+    <div class="card secline">
+      <h3 style="margin-bottom:10px">backend — ambientes</h3>
+      <table>
+        <tr><th>ambiente</th><th>realm</th><th>deployments → URL gerada</th></tr>
+        <tr><td>production</td><td>producao</td><td><code>api.acme.example.com</code></td></tr>
+        <tr><td>testing</td><td>testing</td><td><code>api.testing.acme.example.com</code></td></tr>
+      </table>
+      <div class="actions" style="max-width:220px"><div class="btn">+ ambiente</div></div>
+    </div>
+
+    <div class="card secline">
+      <h3 style="margin-bottom:10px">web — ambientes</h3>
+      <table>
+        <tr><th>ambiente</th><th>realm</th><th>deployments → URL gerada</th></tr>
+        <tr><td>production</td><td>producao</td><td><code>pwa.acme.example.com</code><br><small>POST → <code>api.acme.example.com</code></small></td></tr>
+        <tr><td>testing</td><td>testing</td><td><code>pwa.testing.acme.example.com</code><br><small>POST → <code>api.testing.acme.example.com</code></small></td></tr>
+      </table>
+      <div class="actions" style="max-width:220px"><div class="btn">+ ambiente</div></div>
+    </div>
+  </section>
+
+  <footer>Verto v0.0.0</footer>
 </div>
 
 <script>
