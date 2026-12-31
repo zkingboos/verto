@@ -27,38 +27,32 @@ GitHub Actions (build + test + push imagem)
 
 ## Rodar o demo local (Fase 0)
 
-Pré-requisitos: Docker, Go 1.26+, `sqlc`/`goose` em `~/go/bin` (opcional — só pra regenerar code).
+Pré-requisitos: Docker, Go 1.26+ (`sqlc`/`goose` em `~/go/bin` opcionais, só pra regenerar code).
 
 ```bash
 ./scripts/demo.sh
 ```
 
-Isso sobe o Postgres, roda as migrations, cria um workspace/app/ambientes de exemplo (`verto seed`), sobe central + agent (em `dry-run`, sem cluster) e dispara um deploy simulado, mostrando a timeline até `done`.
+É um atalho pro teste de integração `TestDeployFlowEndToEnd`: sobe um Postgres
+descartável (testcontainers), faz o seed como **fixture dentro do teste** (o
+binário de produção não carrega dado de exemplo), sobe a central + um agent real
+(em `dry-run`, sem cluster) e atravessa o deploy até `done`, mostrando a timeline.
 
-Na mão, passo a passo:
+O seed/dados de exemplo vivem em `internal/api/deploy_flow_test.go`. A criação de
+workspace/app/token na mão vem com a UI/onboarding (próxima fase); por enquanto o
+fluxo é exercitado pelo teste.
 
-```bash
-docker compose up -d postgres
-go build -o verto ./cmd/verto
-./verto migrate
-./verto seed                      # imprime VERTO_DEPLOY_TOKEN e VERTO_AGENT_TOKEN
-
-VERTO_RECIPE_ROOT=deploy/example ./verto serve &          # central em :8080
-VERTO_AGENT_TOKEN=<agent_token> VERTO_AGENT_DRY_RUN=true ./verto agent &   # agent
-
-VERTO_DEPLOY_TOKEN=<deploy_token> ./scripts/simulate-deploy.sh staging meu-sha
-curl localhost:8080/api/deploy/<deploy_id>                # estado + timeline
-```
-
-O `dry_run` do agent simula o rollout; apontar pra um cluster real (k3d) é a próxima fase — o caminho do kubectl (`apply` + `set image` + `rollout status`) já está implementado em `internal/agent/agent.go`.
+O `dry_run` do agent simula o rollout; apontar pra um cluster real (k3d) é a
+próxima fase — o caminho do kubectl (`apply` + `set image` + `rollout status`) já
+está implementado em `internal/agent/agent.go`.
 
 ## Layout do código
 
 ```
-cmd/verto/          binário: serve | agent | migrate | seed
+cmd/verto/          binário: serve | agent | migrate
 internal/
   config/           configuração via ambiente
-  domain→deploy/    fila: token, receita (file://), serviço (claim SKIP LOCKED), job
+  deploy/           fila: token, receita (file://), serviço (claim SKIP LOCKED), job
   store/            code gerado pelo sqlc (db/query/*.sql → internal/store)
   api/              chi: POST /api/deploy, GET /api/deploy/{id}, agent poll/events, migrate
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
@@ -82,5 +76,5 @@ docs/               design + mock da UI
 2. Apply real em k3d (dois clusters) em vez de dry-run.
 3. Provisionamento gerenciado por ambiente (banco+usuário, Redis ACL, bucket S3).
 4. Cloudflare Access por ambiente, métricas (VictoriaMetrics), GlitchTip.
-5. Testes de integração com testcontainers (tmpfs) + CI.
+5. CI + ampliar testes de integração (testcontainers) — o teste do fluxo end-to-end já existe.
 6. Receita via Contents API do GitHub (hoje é `file://` em dev).
