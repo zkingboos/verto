@@ -30,9 +30,12 @@ type Querier interface {
 	ListAgents(ctx context.Context) ([]Agent, error)
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
 	ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([]DeployEvent, error)
+	// Tokens listed for the app page (never the plain value — only the hash).
+	ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
+	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
 	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error

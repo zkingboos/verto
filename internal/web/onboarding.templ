@@ -1,0 +1,266 @@
+package web
+
+templ NewWorkspaceForm() {
+	@Layout("New workspace", "workspaces", AgentCensus{}, false) {
+		<div class="crumb"><a href="/">‹ Workspaces</a> / <b>New workspace</b></div>
+		<form method="post" action="/workspaces/preview" class="card" style="max-width:480px">
+			<h3 style="margin-bottom:10px">Create workspace</h3>
+			<div class="field">
+				<label for="name">Name</label>
+				<input id="name" name="name" required placeholder="company-a" autocomplete="off">
+			</div>
+			<div class="field">
+				<label for="cluster">Cluster</label>
+				<input id="cluster" name="cluster" required placeholder="dev-a" autocomplete="off">
+				<small>The cluster this workspace is bound to (one cluster per workspace).</small>
+			</div>
+			<div class="field">
+				<label for="base_domain">Base domain (wildcard)</label>
+				<input id="base_domain" name="base_domain" required placeholder="*.a.example.com" autocomplete="off">
+			</div>
+			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
+		</form>
+	}
+}
+
+templ ConfirmWorkspace(name, cluster, baseDomain string) {
+	@Layout("Confirm workspace", "workspaces", AgentCensus{}, false) {
+		<div class="crumb"><a href="/workspaces/new">‹ New workspace</a> / <b>Confirm</b></div>
+		<div class="card" style="max-width:480px">
+			<h3 style="margin-bottom:6px">Confirm creation</h3>
+			<div class="sub" style="margin-bottom:12px">This will create:</div>
+			<table>
+				<tr><td>name</td><td><code>{ name }</code></td></tr>
+				<tr><td>cluster</td><td><code>{ cluster }</code></td></tr>
+				<tr><td>base domain</td><td><code>{ baseDomain }</code></td></tr>
+			</table>
+			<form method="post" action="/workspaces">
+				<input type="hidden" name="name" value={ name }>
+				<input type="hidden" name="cluster" value={ cluster }>
+				<input type="hidden" name="base_domain" value={ baseDomain }>
+				<div class="actions">
+					<button type="submit" class="btn primary">Confirm creation</button>
+					<a class="btn" href="/workspaces/new">Cancel</a>
+				</div>
+			</form>
+		</div>
+	}
+}
+
+templ NewAppForm(wsName string) {
+	@Layout("New app", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName }>‹ { wsName }</a> / <b>New app</b>
+		</div>
+		<form method="post" action={ "/workspaces/" + wsName + "/apps/preview" } class="card" style="max-width:480px">
+			<h3 style="margin-bottom:10px">Create app</h3>
+			<div class="field">
+				<label for="name">Name</label>
+				<input id="name" name="name" required placeholder="backend" autocomplete="off">
+			</div>
+			<div class="field">
+				<label for="repo">Repo</label>
+				<input id="repo" name="repo" required placeholder="acme/backend" autocomplete="off">
+			</div>
+			<div class="field">
+				<label for="recipe_path">Recipe path</label>
+				<input id="recipe_path" name="recipe_path" value="deploy.yaml" required autocomplete="off">
+			</div>
+			<div class="field">
+				<label for="image">Image</label>
+				<input id="image" name="image" required placeholder="registry.example.com/acme/backend" autocomplete="off">
+			</div>
+			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
+		</form>
+	}
+}
+
+templ ConfirmApp(wsName, name, repo, recipePath, image string) {
+	@Layout("Confirm app", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/new" }>‹ New app</a> / <b>Confirm</b>
+		</div>
+		<div class="card" style="max-width:480px">
+			<h3 style="margin-bottom:6px">Confirm creation</h3>
+			<div class="sub" style="margin-bottom:12px">This will create the app <b>{ name }</b> in workspace <b>{ wsName }</b>:</div>
+			<table>
+				<tr><td>repo</td><td><code>{ repo }</code></td></tr>
+				<tr><td>recipe path</td><td><code>{ recipePath }</code></td></tr>
+				<tr><td>image</td><td><code>{ image }</code></td></tr>
+			</table>
+			<form method="post" action={ "/workspaces/" + wsName + "/apps" }>
+				<input type="hidden" name="name" value={ name }>
+				<input type="hidden" name="repo" value={ repo }>
+				<input type="hidden" name="recipe_path" value={ recipePath }>
+				<input type="hidden" name="image" value={ image }>
+				<div class="actions">
+					<button type="submit" class="btn primary">Confirm creation</button>
+					<a class="btn" href={ "/workspaces/" + wsName + "/apps/new" }>Cancel</a>
+				</div>
+			</form>
+		</div>
+	}
+}
+
+templ NewEnvironmentForm(wsName, appName string) {
+	@Layout("New environment", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>New environment</b>
+		</div>
+		<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/preview" } class="card" style="max-width:480px">
+			<h3 style="margin-bottom:10px">Create environment</h3>
+			<div class="field">
+				<label for="name">Name</label>
+				<input id="name" name="name" required placeholder="staging" autocomplete="off">
+			</div>
+			<div class="field">
+				<label for="mode">Mode</label>
+				<select id="mode" name="mode">
+					<option value="auto">auto (deploy on POST)</option>
+					<option value="manual">manual (approve on GitHub)</option>
+				</select>
+			</div>
+			<div class="field">
+				<label for="namespace">Namespace</label>
+				<input id="namespace" name="namespace" placeholder={ wsName + "-<name>" } autocomplete="off">
+				<small>Defaults to <code>{ wsName }-&lt;name&gt;</code> when empty.</small>
+			</div>
+			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
+		</form>
+	}
+}
+
+templ ConfirmEnvironment(wsName, appName, name, mode, namespace string) {
+	@Layout("Confirm environment", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/new" }>‹ New environment</a> / <b>Confirm</b>
+		</div>
+		<div class="card" style="max-width:480px">
+			<h3 style="margin-bottom:6px">Confirm creation</h3>
+			<div class="sub" style="margin-bottom:12px">This will create environment <b>{ name }</b> · app <b>{ appName }</b>:</div>
+			<table>
+				<tr><td>mode</td><td><code>{ mode }</code></td></tr>
+				<tr><td>namespace</td><td><code>{ namespace }</code></td></tr>
+				<tr><td>cluster</td><td><code>{ wsName }</code> workspace cluster</td></tr>
+			</table>
+			<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments" }>
+				<input type="hidden" name="name" value={ name }>
+				<input type="hidden" name="mode" value={ mode }>
+				<input type="hidden" name="namespace" value={ namespace }>
+				<div class="actions">
+					<button type="submit" class="btn primary">Confirm creation</button>
+					<a class="btn" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/new" }>Cancel</a>
+				</div>
+			</form>
+		</div>
+	}
+}
+
+// SecretPage shows a generated token exactly once — the plain value is never
+// stored (only its hash), so it cannot be shown again.
+templ SecretPage(title, secret string, backURL string, backLabel string) {
+	@Layout(title, "workspaces", AgentCensus{}, false) {
+		<div class="card" style="max-width:560px">
+			<h3 style="margin-bottom:6px">⚠ Copy this now — it will not be shown again</h3>
+			<div class="sub" style="margin-bottom:12px">Only the hash is stored. If you lose it, revoke and generate a new one.</div>
+			<div class="code-block"><code>{ secret }</code></div>
+			<div class="actions"><a class="btn primary" href={ backURL }>{ backLabel }</a></div>
+		</div>
+	}
+}
+
+templ NewTokenForm(wsName, appName string, envs []EnvView) {
+	@Layout("New deploy token", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>New deploy token</b>
+		</div>
+		<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/tokens" } class="card" style="max-width:480px">
+			<h3 style="margin-bottom:10px">Create deploy token</h3>
+			<div class="field">
+				<label for="environment_id">Scope</label>
+				<select id="environment_id" name="environment_id">
+					<option value="">all environments of this app</option>
+					for _, env := range envs {
+						<option value={ env.ID }>{ env.Name }</option>
+					}
+				</select>
+			</div>
+			<div class="actions"><button type="submit" class="btn primary">Generate token</button></div>
+		</form>
+	}
+}
+
+templ TokensPage(wsName, appName string, tokens []TokenView) {
+	@Layout(appName+" · tokens", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>Deploy tokens</b>
+		</div>
+		<div class="card">
+			<h3 style="margin-bottom:10px">Deploy tokens</h3>
+			if len(tokens) == 0 {
+				<div class="empty">No tokens yet.</div>
+			}
+			<div class="tscroll">
+				<table>
+					<tr><th>hash (first 12)</th><th>scope</th><th>created</th><th>status</th><th></th></tr>
+					for _, t := range tokens {
+						<tr>
+							<td><code>{ t.HashPrefix }…</code></td>
+							<td>{ t.Scope }</td>
+							<td>{ t.Created }</td>
+							<td>
+								if t.Revoked {
+									<span class="badge">revoked</span>
+								} else {
+									<span class="badge auto">active</span>
+								}
+							</td>
+							<td>
+								if !t.Revoked {
+									<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/tokens/" + t.ID + "/revoke" }>
+										<button type="submit" class="btn sm">Revoke</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+				</table>
+			</div>
+			<div class="actions">
+				<a class="btn primary sm" href={ "/workspaces/" + wsName + "/apps/" + appName + "/tokens/new" }>＋ New token</a>
+			</div>
+		</div>
+	}
+}
+
+templ NewAgentForm() {
+	@Layout("Register agent", "clusters", AgentCensus{}, false) {
+		<div class="crumb"><a href="/clusters">‹ Clusters</a> / <b>Register agent</b></div>
+		<form method="post" action="/clusters/preview" class="card" style="max-width:480px">
+			<h3 style="margin-bottom:10px">Register cluster agent</h3>
+			<div class="field">
+				<label for="cluster">Cluster name</label>
+				<input id="cluster" name="cluster" required placeholder="dev-c" autocomplete="off">
+				<small>Must match the cluster name used by workspaces bound to it.</small>
+			</div>
+			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
+		</form>
+	}
+}
+
+templ ConfirmAgent(cluster string) {
+	@Layout("Confirm agent", "clusters", AgentCensus{}, false) {
+		<div class="crumb"><a href="/clusters/new">‹ Register agent</a> / <b>Confirm</b></div>
+		<div class="card" style="max-width:480px">
+			<h3 style="margin-bottom:6px">Confirm registration</h3>
+			<div class="sub" style="margin-bottom:12px">This will register the agent for cluster <b>{ cluster }</b> and generate its token (shown once).</div>
+			<form method="post" action="/clusters">
+				<input type="hidden" name="cluster" value={ cluster }>
+				<div class="actions">
+					<button type="submit" class="btn primary">Confirm and generate token</button>
+					<a class="btn" href="/clusters/new">Cancel</a>
+				</div>
+			</form>
+		</div>
+	}
+}

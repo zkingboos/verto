@@ -93,7 +93,7 @@ func TestDeployFlowEndToEnd(t *testing.T) {
 	t.Cleanup(ts.Close)
 	cfg.CentralURL = ts.URL
 
-	// agent real (dry-run) falando com a central de teste
+	// real agent (dry-run) talking to the test central
 	agentCtx, cancelAgent := context.WithCancel(ctx)
 	defer cancelAgent()
 	go func() { _ = agent.New(cfg).Run(agentCtx) }()

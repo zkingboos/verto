@@ -1,0 +1,414 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/store"
+)
+
+// MountOnboarding registers the create/register routes (forms + confirmation
+// steps). Every creation goes through a preview/confirm pair, per the design.
+func (h *Handler) MountOnboarding(r chi.Router) {
+	// workspace
+	r.Get("/workspaces/new", h.newWorkspaceForm)
+	r.Post("/workspaces/preview", h.previewWorkspace)
+	r.Post("/workspaces", h.createWorkspace)
+	// app
+	r.Get("/workspaces/{workspace}/apps/new", h.newAppForm)
+	r.Post("/workspaces/{workspace}/apps/preview", h.previewApp)
+	r.Post("/workspaces/{workspace}/apps", h.createApp)
+	// environment
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/new", h.newEnvironmentForm)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/preview", h.previewEnvironment)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments", h.createEnvironment)
+	// deploy tokens
+	r.Get("/workspaces/{workspace}/apps/{app}/tokens", h.tokensPage)
+	r.Get("/workspaces/{workspace}/apps/{app}/tokens/new", h.newTokenForm)
+	r.Post("/workspaces/{workspace}/apps/{app}/tokens", h.createToken)
+	r.Post("/workspaces/{workspace}/apps/{app}/tokens/{id}/revoke", h.revokeToken)
+	// agent registration
+	r.Get("/clusters/new", h.newAgentForm)
+	r.Post("/clusters/preview", h.previewAgent)
+	r.Post("/clusters", h.createAgent)
+}
+
+func redirect(w http.ResponseWriter, r *http.Request, url string) {
+	http.Redirect(w, r, url, http.StatusSeeOther)
+}
+
+// ---- workspace ----
+
+func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
+	render(r, w, NewWorkspaceForm())
+}
+
+func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	cluster := strings.TrimSpace(r.FormValue("cluster"))
+	domain := strings.TrimSpace(r.FormValue("base_domain"))
+	if name == "" || cluster == "" || domain == "" {
+		badRequest(w, "name, cluster and base domain are required")
+		return
+	}
+	render(r, w, ConfirmWorkspace(name, cluster, domain))
+}
+
+func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	cluster := strings.TrimSpace(r.FormValue("cluster"))
+	domain := strings.TrimSpace(r.FormValue("base_domain"))
+	if name == "" || cluster == "" || domain == "" {
+		badRequest(w, "name, cluster and base domain are required")
+		return
+	}
+	_, err := h.q.CreateWorkspace(r.Context(), store.CreateWorkspaceParams{
+		Name: name, Cluster: cluster, BaseDomain: domain,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			badRequest(w, "workspace "+name+" already exists")
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+name)
+}
+
+// ---- app ----
+
+func (h *Handler) newAppForm(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	if _, err := h.q.GetWorkspaceByName(r.Context(), wsName); err != nil {
+		notFound(w, r, err)
+		return
+	}
+	render(r, w, NewAppForm(wsName))
+}
+
+func (h *Handler) previewApp(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	repo := strings.TrimSpace(r.FormValue("repo"))
+	recipe := strings.TrimSpace(r.FormValue("recipe_path"))
+	image := strings.TrimSpace(r.FormValue("image"))
+	if name == "" || repo == "" || image == "" {
+		badRequest(w, "name, repo and image are required")
+		return
+	}
+	if recipe == "" {
+		recipe = "deploy.yaml"
+	}
+	render(r, w, ConfirmApp(wsName, name, repo, recipe, image))
+}
+
+func (h *Handler) createApp(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	ws, err := h.q.GetWorkspaceByName(r.Context(), wsName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	repo := strings.TrimSpace(r.FormValue("repo"))
+	recipe := strings.TrimSpace(r.FormValue("recipe_path"))
+	image := strings.TrimSpace(r.FormValue("image"))
+	if name == "" || repo == "" || image == "" {
+		badRequest(w, "name, repo and image are required")
+		return
+	}
+	if recipe == "" {
+		recipe = "deploy.yaml"
+	}
+	_, err = h.q.CreateApp(r.Context(), store.CreateAppParams{
+		WorkspaceID: ws.ID, Name: name, Repo: repo, RecipePath: recipe, Image: image,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			badRequest(w, "app "+name+" already exists in workspace "+wsName)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+name)
+}
+
+// ---- environment ----
+
+func (h *Handler) newEnvironmentForm(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	if _, err := h.requireApp(r, wsName, appName); err != nil {
+		notFound(w, r, err)
+		return
+	}
+	render(r, w, NewEnvironmentForm(wsName, appName))
+}
+
+func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	if _, err := h.requireApp(r, wsName, appName); err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	mode := strings.TrimSpace(r.FormValue("mode"))
+	namespace := strings.TrimSpace(r.FormValue("namespace"))
+	if name == "" {
+		badRequest(w, "name is required")
+		return
+	}
+	if mode != "auto" && mode != "manual" {
+		mode = "auto"
+	}
+	if namespace == "" {
+		namespace = wsName + "-" + name
+	}
+	render(r, w, ConfirmEnvironment(wsName, appName, name, mode, namespace))
+}
+
+func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	mode := strings.TrimSpace(r.FormValue("mode"))
+	namespace := strings.TrimSpace(r.FormValue("namespace"))
+	if name == "" {
+		badRequest(w, "name is required")
+		return
+	}
+	if mode != "auto" && mode != "manual" {
+		mode = "auto"
+	}
+	if namespace == "" {
+		namespace = wsName + "-" + name
+	}
+	_, err = h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
+		AppID: app.ID, Name: name, Namespace: namespace, Mode: mode,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			badRequest(w, "environment "+name+" already exists for app "+appName)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
+}
+
+// ---- deploy tokens ----
+
+func (h *Handler) tokensPage(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	rows, err := h.q.ListDeployTokensForApp(r.Context(), app.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	views := make([]TokenView, 0, len(rows))
+	for _, t := range rows {
+		scope := "all environments"
+		if t.EnvironmentName != nil && *t.EnvironmentName != "" {
+			scope = *t.EnvironmentName
+		}
+		prefix := t.TokenHash
+		if len(prefix) > 12 {
+			prefix = prefix[:12]
+		}
+		views = append(views, TokenView{
+			ID:         deploy.UUIDString(t.ID),
+			HashPrefix: prefix,
+			Scope:      scope,
+			Created:    timeAgo(t.CreatedAt),
+			Revoked:    t.RevokedAt.Valid,
+		})
+	}
+	render(r, w, TokensPage(wsName, appName, views))
+}
+
+func (h *Handler) newTokenForm(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	envs, err := h.q.ListEnvironmentsForApp(r.Context(), app.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	views := make([]EnvView, 0, len(envs))
+	for _, env := range envs {
+		views = append(views, h.envView(r.Context(), env))
+	}
+	render(r, w, NewTokenForm(wsName, appName, views))
+}
+
+func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	var envID pgtype.UUID
+	if v := strings.TrimSpace(r.FormValue("environment_id")); v != "" {
+		id, err := deploy.ParseUUID(v)
+		if err != nil {
+			badRequest(w, "invalid environment id")
+			return
+		}
+		envID = id
+	}
+	plain, hash, err := deploy.NewToken()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if _, err := h.q.CreateDeployToken(r.Context(), store.CreateDeployTokenParams{
+		AppID: app.ID, TokenHash: hash, EnvironmentID: envID,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	// Show the plain token exactly once; only the hash is stored.
+	render(r, w, SecretPage("Deploy token", plain,
+		"/workspaces/"+wsName+"/apps/"+appName+"/tokens", "Back to tokens"))
+}
+
+func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	if _, err := h.requireApp(r, wsName, appName); err != nil {
+		notFound(w, r, err)
+		return
+	}
+	id, err := deploy.ParseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		badRequest(w, "invalid token id")
+		return
+	}
+	if err := h.q.RevokeDeployToken(r.Context(), id); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/tokens")
+}
+
+// ---- agent registration ----
+
+func (h *Handler) newAgentForm(w http.ResponseWriter, r *http.Request) {
+	render(r, w, NewAgentForm())
+}
+
+func (h *Handler) previewAgent(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	cluster := strings.TrimSpace(r.FormValue("cluster"))
+	if cluster == "" {
+		badRequest(w, "cluster is required")
+		return
+	}
+	render(r, w, ConfirmAgent(cluster))
+}
+
+func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	cluster := strings.TrimSpace(r.FormValue("cluster"))
+	if cluster == "" {
+		badRequest(w, "cluster is required")
+		return
+	}
+	plain, hash, err := deploy.NewToken()
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	version := "v0.1.0"
+	if _, err := h.q.UpsertAgent(r.Context(), store.UpsertAgentParams{
+		Cluster: cluster, AgentTokenHash: hash, Version: &version,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	render(r, w, SecretPage("Agent token", plain, "/clusters", "Back to clusters"))
+}
+
+// ---- helpers ----
+
+// requireApp resolves workspace+app by name, returning the app row.
+func (h *Handler) requireApp(r *http.Request, wsName, appName string) (store.App, error) {
+	ws, err := h.q.GetWorkspaceByName(r.Context(), wsName)
+	if err != nil {
+		return store.App{}, err
+	}
+	return h.q.GetAppByWorkspaceIDAndName(r.Context(), store.GetAppByWorkspaceIDAndNameParams{
+		WorkspaceID: ws.ID, Name: appName,
+	})
+}
+
+// isUniqueViolation reports a Postgres unique-constraint violation (23505).
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func badRequest(w http.ResponseWriter, msg string) {
+	http.Error(w, msg, http.StatusBadRequest)
+}

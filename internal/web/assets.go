@@ -92,6 +92,18 @@ td code{font:11.5px var(--mono);background:#f4f5f6;border:1px solid var(--line);
 
 .empty{border:1px dashed var(--line);border-radius:10px;padding:26px;text-align:center;color:var(--faint);font-size:13.5px}
 
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.field input,.field select{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13.5px system-ui,sans-serif;padding:8px 10px}
+.field input:focus,.field select:focus{outline:2px solid var(--orange);outline-offset:-1px;border-color:var(--orange)}
+.field small{display:block;color:var(--faint);font-size:11.5px;margin-top:3px}
+.code-block{background:#16181d;border-radius:8px;padding:12px 14px;overflow-x:auto}
+.code-block code{font:13px var(--mono);color:#d7dce3;word-break:break-all}
+
+.add-card{border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px;color:var(--dim);text-decoration:none;font-size:13.5px;font-weight:600;gap:6px}
+.add-card:hover{border-color:var(--orange);color:var(--orange-d)}
+.add-card .plus{font-size:16px}
+
 @media (max-width:920px){
   .shell{flex-direction:column}
   aside{width:auto;flex-direction:row;align-items:center;padding:10px 12px;gap:8px;position:sticky;top:0;z-index:5}

@@ -15,6 +15,9 @@ templ WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) {
 					<div class="sub">{ ws.AppCount } apps</div>
 				</div>
 			}
+			<a class="card add-card" href="/workspaces/new">
+				<span class="plus">＋</span> Add workspace
+			</a>
 		</div>
 	}
 }
@@ -22,8 +25,11 @@ templ WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) {
 templ ClustersPage(agents []AgentView, census AgentCensus) {
 	@Layout("Clusters", "clusters", census, false) {
 		if len(agents) == 0 {
-			<div class="empty">No agents registered yet. Install an agent on a cluster with the token generated in the central.</div>
+			<div class="empty">No agents registered yet. Register the cluster below to generate its agent token.</div>
 		}
+		<div class="actions" style="margin-bottom:12px">
+			<a class="btn primary sm" href="/clusters/new">＋ Register agent</a>
+		</div>
 		<div class="grid">
 			for _, ag := range agents {
 				<div class="card cluster">
@@ -66,6 +72,9 @@ templ WorkspacePage(ws WorkspaceView, apps []AppView) {
 					<div class="sub">{ app.Repo } · { app.EnvCount } environments</div>
 				</div>
 			}
+			<a class="card add-card" href={ "/workspaces/" + ws.Name + "/apps/new" }>
+				<span class="plus">＋</span> Add app
+			</a>
 		</div>
 	}
 }
@@ -78,6 +87,9 @@ templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
 		<div class="card" style="margin-bottom:14px">
 			<h3><span class="dot ok"></span> { appName }</h3>
 			<div class="sub">repo { repo }</div>
+			<div class="actions">
+				<a class="btn sm" href={ "/workspaces/" + wsName + "/apps/" + appName + "/tokens" }>Deploy tokens</a>
+			</div>
 		</div>
 		<div class="card">
 			<h3 style="margin-bottom:10px">Environments</h3>
@@ -102,6 +114,9 @@ templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
 						}
 					</div>
 				}
+				<a class="card add-card" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/new" }>
+					<span class="plus">＋</span> Add environment
+				</a>
 			</div>
 		</div>
 	}

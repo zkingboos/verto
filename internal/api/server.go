@@ -35,7 +35,9 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
 	r.Post("/api/agent/events", s.agentEvents)
-	web.NewHandler(s.q).Mount(r)
+	wh := web.NewHandler(s.q)
+	wh.Mount(r)
+	wh.MountOnboarding(r)
 	return r
 }
 

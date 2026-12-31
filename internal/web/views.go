@@ -44,12 +44,21 @@ type AppView struct {
 }
 
 type EnvView struct {
+	ID          string
 	Name        string
 	Namespace   string
 	Mode        string
 	LatestSHA   string
 	LatestState string
 	LatestWhen  string
+}
+
+type TokenView struct {
+	ID         string
+	HashPrefix string
+	Scope      string
+	Created    string
+	Revoked    bool
 }
 
 type DeployRow struct {

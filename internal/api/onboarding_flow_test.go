@@ -1,0 +1,246 @@
+package api
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/zkingboos/verto/internal/agent"
+	"github.com/zkingboos/verto/internal/config"
+	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/store"
+)
+
+func readAll(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return string(b)
+}
+
+// TestOnboardingFlowEndToEnd proves the whole onboarding path through the UI
+// forms only — no psql/fixture seeding: create workspace -> app -> environment
+// -> agent registration (token shown once) -> deploy token -> POST /api/deploy
+// with the UI-generated token -> agent claims and finishes the deploy.
+func TestOnboardingFlowEndToEnd(t *testing.T) {
+	ctx := context.Background()
+
+	pg, err := postgres.Run(ctx, "postgres:16-alpine",
+		postgres.WithDatabase("verto"),
+		postgres.WithUsername("verto"),
+		postgres.WithPassword("verto"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(90*time.Second),
+		),
+	)
+	if err != nil {
+		t.Fatalf("start postgres (testcontainers): %v", err)
+	}
+	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
+
+	connStr, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("connection string: %v", err)
+	}
+	if err := Migrate(ctx, connStr); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	q := store.New(pool)
+
+	cfg := config.Config{
+		Addr:        ":0",
+		DatabaseURL: connStr,
+		Cluster:     "onboard-cluster",
+		DryRun:      true,
+		RecipeRoot:  testRecipeRoot,
+		PollHold:    2 * time.Second,
+	}
+	svc := deploy.NewService(q)
+	recipes := deploy.FileSource{Root: cfg.RecipeRoot}
+	srv := NewServer(cfg, svc, q, recipes)
+	ts := httptest.NewServer(srv.Routes())
+	t.Cleanup(ts.Close)
+	cfg.CentralURL = ts.URL
+
+	// 1. workspace: form -> preview/confirm -> create
+	postForm(t, ts.URL, "/workspaces/preview", url.Values{
+		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.ui.example.com"},
+	}, "Confirm creation")
+	postForm(t, ts.URL, "/workspaces", url.Values{
+		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.ui.example.com"},
+	}, "")
+	checkUIPage(t, ts.URL, "/workspaces/acme-ui", "onboard-cluster")
+
+	// 2. app
+	postForm(t, ts.URL, "/workspaces/acme-ui/apps/preview", url.Values{
+		"name": {"backend"}, "repo": {"acme/backend"}, "recipe_path": {"deploy.yaml"},
+		"image": {"registry.example.com/acme/backend"},
+	}, "Confirm creation")
+	postForm(t, ts.URL, "/workspaces/acme-ui/apps", url.Values{
+		"name": {"backend"}, "repo": {"acme/backend"}, "recipe_path": {"deploy.yaml"},
+		"image": {"registry.example.com/acme/backend"},
+	}, "")
+	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend", "acme/backend")
+
+	// 3. environment (namespace defaults to <workspace>-<name>)
+	postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/environments/preview", url.Values{
+		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
+	}, "Confirm creation")
+	postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/environments", url.Values{
+		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
+	}, "")
+	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend", "acme-ui-staging")
+
+	// 4. agent registration — token shown exactly once
+	postForm(t, ts.URL, "/clusters/preview", url.Values{"cluster": {"onboard-cluster"}}, "Confirm")
+	agentSecret := postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"onboard-cluster"}}, "vt_")
+	agentToken := extractSecret(t, agentSecret)
+	cfg.AgentToken = agentToken
+	checkUIPage(t, ts.URL, "/clusters", "onboard-cluster")
+
+	// 5. deploy token scoped to all environments — shown once
+	deploySecret := postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens", url.Values{
+		"environment_id": {""},
+	}, "vt_")
+	deployToken := extractSecret(t, deploySecret)
+
+	// 6. the UI-generated deploy token must work on POST /api/deploy
+	deployID := postDeploy(t, ts.URL, deployToken, "staging", "uishao001")
+
+	// start the real agent (dry-run) with the UI-registered token
+	agentCtx, cancelAgent := context.WithCancel(ctx)
+	defer cancelAgent()
+	go func() { _ = agent.New(cfg).Run(agentCtx) }()
+
+	state, events := waitForState(t, ts.URL, deployID, 30*time.Second)
+	if state != deploy.StateDone {
+		t.Fatalf("deploy did not reach done: state=%q events=%v", state, events)
+	}
+	if !hasStage(events, deploy.StateDone) {
+		t.Errorf("timeline missing stage %q", deploy.StateDone)
+	}
+
+	// 7. the token page lists it as active; revoking makes POST fail with 401
+	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens", "active")
+	tokenID := extractTokenID(t, ts.URL, q, ctx)
+	postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens/"+tokenID+"/revoke", url.Values{}, "")
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/deploy",
+		strings.NewReader(`{"env":"staging","sha":"uishao002"}`))
+	req.Header.Set("Authorization", "Bearer "+deployToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST with revoked token: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("POST with revoked token: status %d, expected 401", resp.StatusCode)
+	}
+	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens", "revoked")
+}
+
+// postForm posts an form-urlencoded body and returns the response body,
+// asserting the status is 2xx/3xx and (when want != "") that the body
+// contains want. Redirects are followed by the http client.
+func postForm(t *testing.T, baseURL, path string, form url.Values, want string) string {
+	t.Helper()
+	client := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse // do not follow; we assert on status
+		},
+	}
+	resp, err := client.Post(baseURL+path, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		t.Fatalf("POST %s: status %d", path, resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 && want == "" {
+		return "" // create endpoints redirect; nothing to assert on the body
+	}
+	body := readAll(t, resp)
+	if want != "" && !strings.Contains(body, want) {
+		t.Fatalf("POST %s: body does not contain %q (status %d)", path, want, resp.StatusCode)
+	}
+	return body
+}
+
+func extractSecret(t *testing.T, page string) string {
+	t.Helper()
+	// the secret lives inside <div class="code-block"><code>...</code></div>
+	start := strings.Index(page, `<div class="code-block"><code>`)
+	if start < 0 {
+		t.Fatalf("secret page without code-block:\n%s", truncate(page))
+	}
+	rest := page[start+len(`<div class="code-block"><code>`):]
+	end := strings.Index(rest, "</code>")
+	if end < 0 {
+		t.Fatalf("secret page without closing code tag:\n%s", truncate(page))
+	}
+	secret := rest[:end]
+	if !strings.HasPrefix(secret, "vt_") {
+		t.Fatalf("secret does not look like a token: %q", truncate(secret))
+	}
+	return secret
+}
+
+func extractTokenID(t *testing.T, baseURL string, q *store.Queries, ctx context.Context) string {
+	t.Helper()
+	// find the active token id straight from the store (the page only shows a hash prefix)
+	rows, err := q.ListDeployTokensForApp(ctx, mustAppID(t, ctx, q))
+	if err != nil || len(rows) == 0 {
+		t.Fatalf("no tokens found for app: %v", err)
+	}
+	for _, r := range rows {
+		if !r.RevokedAt.Valid {
+			return deploy.UUIDString(r.ID)
+		}
+	}
+	t.Fatal("no active token found")
+	return ""
+}
+
+func mustAppID(t *testing.T, ctx context.Context, q *store.Queries) pgtype.UUID {
+	t.Helper()
+	ws, err := q.GetWorkspaceByName(ctx, "acme-ui")
+	if err != nil {
+		t.Fatalf("workspace lookup: %v", err)
+	}
+	app, err := q.GetAppByWorkspaceIDAndName(ctx, store.GetAppByWorkspaceIDAndNameParams{
+		WorkspaceID: ws.ID, Name: "backend",
+	})
+	if err != nil {
+		t.Fatalf("app lookup: %v", err)
+	}
+	return app.ID
+}
+
+func truncate(s string) string {
+	if len(s) > 400 {
+		return s[:400] + "…"
+	}
+	return s
+}

@@ -2,7 +2,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 2 (real k3d apply).** The central→queue→agent→apply flow is implemented and proven against **two real k3d clusters** (real `kubectl apply` + `set image` + `rollout status`, no dry-run), and the server-rendered UI (templ) renders workspaces, apps, environments, clusters and the live deploy timeline. Managed provisioning, Cloudflare Access and metrics come in later phases. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 3 (onboarding).** The central→queue→agent→apply flow is proven against **two real k3d clusters** (real `kubectl apply` + `set image` + `rollout status`), the server-rendered UI (templ) renders workspaces, apps, environments, clusters and the live deploy timeline, and **onboarding happens entirely through the UI**: create workspace/app/environment with confirmation steps, register cluster agents and generate deploy tokens (shown exactly once). Managed provisioning, Cloudflare Access and metrics come in later phases. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -66,6 +66,25 @@ verifies the deployments/pods in both clusters and prints the timeline.
 The agent's `dry_run` mode (used by the integration test) simulates the
 rollout; the real kubectl path lives in `internal/agent/agent.go`.
 
+### Onboarding through the UI
+
+With the central running (`verto serve`), everything is created in the browser:
+
+1. **Workspaces** → ＋ Add workspace (name, cluster, wildcard domain) — with a
+   confirmation step.
+2. Inside the workspace → ＋ Add app (name, repo, recipe path, image).
+3. Inside the app → ＋ Add environment (name, auto/manual mode; namespace
+   defaults to `<workspace>-<name>`).
+4. App → **Deploy tokens** → generate a token (scoped to one environment or
+   all) — the plain value is **shown exactly once**; only its hash is stored.
+5. **Clusters** → ＋ Register agent — generates the agent token (shown once);
+   run the agent with `VERTO_AGENT_TOKEN=<token>` and
+   `VERTO_CLUSTER=<cluster name>`.
+
+`TestOnboardingFlowEndToEnd` proves this whole path through the HTTP forms
+only (no fixture seeding): create everything, deploy with the UI-generated
+token, then revoke it and confirm the POST starts returning 401.
+
 ## Code layout
 
 ```
@@ -96,8 +115,8 @@ docs/               design + UI mock
 
 ## Next phases (already in the design)
 
-1. Onboarding: create workspace/app/token through the UI (today the seed is a test fixture / demo script).
-2. Managed per-environment provisioning (database+user, Redis ACL, S3 bucket).
-3. Cloudflare Access per environment, metrics (VictoriaMetrics), GlitchTip.
-4. CI + broader integration tests (testcontainers) — the end-to-end flow test already exists.
-5. Recipe via the GitHub Contents API (today it is `file://` in dev).
+1. Managed per-environment provisioning (database+user, Redis ACL, S3 bucket).
+2. Cloudflare Access per environment, metrics (VictoriaMetrics), GlitchTip.
+3. CI + broader integration tests (testcontainers) — end-to-end flow and onboarding tests already exist.
+4. Recipe via the GitHub Contents API (today it is `file://` in dev).
+5. GitHub OAuth login for the UI (today it has no auth — put it behind Cloudflare Access first).

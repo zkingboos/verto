@@ -88,3 +88,61 @@ func (q *Queries) GetDeployTokenByHash(ctx context.Context, tokenHash string) (G
 	)
 	return i, err
 }
+
+const listDeployTokensForApp = `-- name: ListDeployTokensForApp :many
+SELECT t.id, t.app_id, t.token_hash, t.environment_id, t.revoked_at, t.created_at,
+       e.name AS environment_name
+FROM deploy_tokens t
+LEFT JOIN environments e ON e.id = t.environment_id
+WHERE t.app_id = $1
+ORDER BY t.created_at DESC
+`
+
+type ListDeployTokensForAppRow struct {
+	ID              pgtype.UUID
+	AppID           pgtype.UUID
+	TokenHash       string
+	EnvironmentID   pgtype.UUID
+	RevokedAt       pgtype.Timestamptz
+	CreatedAt       pgtype.Timestamptz
+	EnvironmentName *string
+}
+
+// Tokens listed for the app page (never the plain value — only the hash).
+func (q *Queries) ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error) {
+	rows, err := q.db.Query(ctx, listDeployTokensForApp, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeployTokensForAppRow{}
+	for rows.Next() {
+		var i ListDeployTokensForAppRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.TokenHash,
+			&i.EnvironmentID,
+			&i.RevokedAt,
+			&i.CreatedAt,
+			&i.EnvironmentName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeDeployToken = `-- name: RevokeDeployToken :exec
+UPDATE deploy_tokens SET revoked_at = now()
+WHERE id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeDeployToken(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, revokeDeployToken, id)
+	return err
+}

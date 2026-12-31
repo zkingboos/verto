@@ -239,6 +239,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 // envView builds an environment card enriched with its latest deploy.
 func (h *Handler) envView(ctx context.Context, env store.Environment) EnvView {
 	view := EnvView{
+		ID:        deploy.UUIDString(env.ID),
 		Name:      env.Name,
 		Namespace: env.Namespace,
 		Mode:      env.Mode,
