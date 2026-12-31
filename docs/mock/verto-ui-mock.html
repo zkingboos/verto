@@ -161,7 +161,7 @@
       <div class="grid">
         <div class="card click" data-go="wshome">
           <h3><span class="dot ok"></span> Empresa A <span class="badge">cluster01</span></h3>
-          <div class="sub">4 apps · 1 serviço compartilhado</div>
+          <div class="sub">4 apps · 3 serviços compartilhados</div>
         </div>
         <div class="card click">
           <h3><span class="dot ok"></span> acme <span class="badge">cluster02</span></h3>
@@ -216,8 +216,6 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
       <div class="crumb"><button data-go="ws">‹ Workspaces</button> / <b>Empresa A</b> <span class="badge">cluster01</span></div>
       <div class="subnav" id="wsnav">
         <button class="on" data-sub="apps">Apps</button>
-        <button data-sub="domains">Domínios</button>
-        <button data-sub="secrets">Secrets</button>
         <button data-sub="health">Saúde</button>
         <button data-sub="shared">Compartilhados</button>
       </div>
@@ -243,46 +241,6 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
           </div>
           <div class="card click" style="border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px">
             <div class="btn sm">＋ Adicionar app</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- tenant: domínios -->
-      <div class="subpane" id="sub-domains">
-        <div class="card secline">
-          <h3 style="margin-bottom:10px">Domínios <span class="badge">só deste tenant</span></h3>
-          <div class="tscroll">
-          <table>
-            <tr><th>ambiente</th><th>wildcard</th><th>URLs geradas</th></tr>
-            <tr><td>produção</td><td><input value="*.empresa-a.acme.example.com"></td>
-              <td><code>api.empresa-a.acme.example.com</code><code>pwa.empresa-a.acme.example.com</code></td></tr>
-            <tr><td>staging</td><td><input value="*.staging.empresa-a.acme.example.com"></td>
-              <td><code>api.staging.empresa-a.acme.example.com</code><code>pwa.staging.empresa-a.acme.example.com</code></td></tr>
-            <tr><td>testing</td><td><input value="*.testing.empresa-a.acme.example.com"></td>
-              <td><code>api.testing.empresa-a.acme.example.com</code></td></tr>
-          </table>
-          </div>
-          <div class="actions" style="max-width:220px"><div class="btn">＋ domínio</div></div>
-        </div>
-      </div>
-
-      <!-- tenant: secrets -->
-      <div class="subpane" id="sub-secrets">
-        <div class="card secline">
-          <h3 style="margin-bottom:10px">SealedSecrets <span class="badge">só deste tenant</span></h3>
-          <div class="tscroll">
-          <table>
-            <tr><th>app / namespace</th><th>chaves</th><th>última mudança</th></tr>
-            <tr><td>backend<br><small>ns empresa-a-producao</small></td>
-              <td><code>DATABASE_URL</code><code>S3_PRIVATE_KEY</code><code>PAYMENTS_API_KEY</code><code>+2</code></td>
-              <td><a href="#">commit f6e5d4c</a> · há 3 dias</td></tr>
-            <tr><td>web<br><small>ns empresa-a-producao</small></td>
-              <td><code>NEXT_PUBLIC_API_URL</code></td>
-              <td><a href="#">commit c3b2a19</a> · há 12 dias</td></tr>
-            <tr><td>db-principal<br><small>ns empresa-a · compartilhado</small></td>
-              <td><code>SUPERUSER_PASS</code></td>
-              <td><a href="#">commit a1b2c3d</a> · há 20 dias</td></tr>
-          </table>
           </div>
         </div>
       </div>
@@ -322,6 +280,10 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
             <h3><span class="dot ok"></span> cache <span class="stack">Redis (valkey)</span> <span class="badge shared">compartilhado</span></h3>
             <div class="sub">valkey 7 · 512Mi</div>
           </div>
+          <div class="card click" data-go="s3">
+            <h3><span class="dot ok"></span> s3 <span class="stack">Garage</span> <span class="badge shared">compartilhado</span></h3>
+            <div class="sub">bucket + chaves por ambiente</div>
+          </div>
           <div class="card" style="border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px">
             <div style="text-align:center">
               <div class="actions" style="margin-top:0;justify-content:center"><div class="btn sm">＋ banco</div><div class="btn sm">＋ cache</div></div>
@@ -345,7 +307,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         </div>
         <div class="actions">
           <div class="btn ghost sm">⟲ Rollback</div>
-          <div class="btn primary sm">▶ Deploy (produção)</div>
+          <div class="btn primary sm">⇪ Promover ambiente — abre no GitHub ↗</div>
           <div class="btn sm">＋ ambiente</div>
         </div>
         <div class="timeline">
@@ -358,6 +320,46 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
           <div class="stage" data-s><span class="sdot"></span><span class="sname">healthy</span><span class="sdet">aguardando…</span></div>
         </div>
         <div class="banner" id="okbanner">✓ saudável — 2/2 pods, rollout concluído em 42s</div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Variáveis por ambiente <span class="badge">a receita é uma — só os valores mudam</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>variável</th><th>testing</th><th>staging</th><th>produção</th></tr>
+          <tr><td>LOG_LEVEL</td><td>debug</td><td>info</td><td>info</td></tr>
+          <tr><td>FEATURE_CHECKOUT_V2</td><td>true</td><td>true</td><td>false</td></tr>
+          <tr><td>DATABASE_URL</td><td><code>%VERTO_DATABASE%</code><br><small>resolvida por ambiente no deploy</small></td><td><code>%VERTO_DATABASE%</code><br><small>→ db-rw:5432/api_staging</small></td><td><code>%VERTO_DATABASE%</code><br><small>→ db-rw:5432/api_producao</small></td></tr>
+          <tr><td>NEXT_PUBLIC_*</td><td colspan="3"><span class="badge shared">runtime</span> injetadas no boot do container (padrão env.js) — nunca no build</td></tr>
+        </table>
+        </div>
+        <div class="actions" style="max-width:220px"><div class="btn">＋ variável</div></div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Secrets do app <span class="badge">deste app, por ambiente</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>chave</th><th>origem</th><th>ambientes</th><th>última mudança</th></tr>
+          <tr><td>PAYMENTS_API_KEY</td><td>SealedSecret <code>api-secrets</code></td><td>todos</td><td><a href="#">commit f6e5d4c</a></td></tr>
+          <tr><td>S3_PRIVATE_KEY</td><td>SealedSecret <code>api-secrets</code></td><td>produção</td><td><a href="#">commit d4e5f6a</a></td></tr>
+          <tr><td>JWT_SECRET</td><td>SealedSecret <code>api-secrets</code></td><td>todos</td><td><a href="#">commit c3b2a19</a></td></tr>
+          <tr><td>DATABASE_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>uma por ambiente</td><td>gerada no deploy</td></tr>
+          <tr><td>REDIS_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>uma por ambiente</td><td>gerada no deploy</td></tr>
+        </table>
+        </div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Domínios do app <span class="badge">URLs deste app, por ambiente</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>ambiente</th><th>URL gerada</th><th>domínio custom</th></tr>
+          <tr><td>produção</td><td><code>api.empresa-a.acme.example.com</code></td><td><input value="api.acme.example.com"></td></tr>
+          <tr><td>staging</td><td><code>api.staging.empresa-a.acme.example.com</code></td><td><input value="" placeholder="nenhum"></td></tr>
+          <tr><td>testing</td><td><code>api.testing.empresa-a.acme.example.com</code></td><td><input value="" placeholder="nenhum"></td></tr>
+        </table>
+        </div>
       </div>
 
       <div class="card secline">
@@ -477,6 +479,19 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="actions"><div class="btn sm">Editar receita</div><div class="btn ghost sm">↻ restart</div></div>
       </div>
 
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Provisionado por ambiente <span class="badge">deletou o ambiente → banco e dados removidos</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>banco</th><th>usuário</th><th>ambiente</th><th>tamanho</th><th>backup</th></tr>
+          <tr><td>api_producao</td><td><code>api_prod</code></td><td>produção</td><td>4,1Gi</td><td>WAL → Garage ✓</td></tr>
+          <tr><td>api_staging</td><td><code>api_stg</code></td><td>staging</td><td>1,2Gi</td><td>WAL → Garage ✓</td></tr>
+          <tr><td>api_testing</td><td><code>api_tst</code></td><td>testing</td><td>0,8Gi</td><td>nenhum</td></tr>
+        </table>
+        </div>
+        <div class="sub" style="margin-top:8px">credencial admin do CNPG configurada uma vez na central — o Verto cria banco + usuário, injeta a connection string e faz backup antes de remover</div>
+      </div>
+
       <div class="card">
         <h3 style="margin-bottom:10px">Pods — clique para abrir</h3>
         <div class="tscroll">
@@ -508,6 +523,18 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <div class="actions"><div class="btn sm">Editar receita</div><div class="btn ghost sm">↻ restart</div></div>
       </div>
 
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Provisionado por ambiente <span class="badge">usuário ACL + senha gerada</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>usuário</th><th>ambiente</th><th>acesso</th><th>injetada como</th></tr>
+          <tr><td>api_prod</td><td>produção</td><td>chaves <code>producao:*</code></td><td><code>REDIS_URL</code></td></tr>
+          <tr><td>api_stg</td><td>staging</td><td>chaves <code>staging:*</code></td><td><code>REDIS_URL</code></td></tr>
+        </table>
+        </div>
+        <div class="sub" style="margin-top:8px">deletou o ambiente → usuário ACL removido e chaves expiradas</div>
+      </div>
+
       <div class="card">
         <h3 style="margin-bottom:10px">Pods — clique para abrir</h3>
         <div class="tscroll">
@@ -518,11 +545,40 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         </div>
       </div>
     </section>
+
+    <!-- SERVIÇO COMPARTILHADO: s3 (garage) -->
+    <section class="tabpane" id="pane-s3">
+      <div class="crumb"><button data-go="wshome">‹ Empresa A</button> / <b>s3</b> <span class="badge shared">compartilhado</span></div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:10px"><span class="dot ok"></span> s3 <span class="stack">Garage</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>configuração</th><th>valor</th></tr>
+          <tr><td>endpoint</td><td><code>s3.garage.internal</code> — na tailnet</td></tr>
+          <tr><td>admin</td><td>token admin do Garage configurado uma vez na central</td></tr>
+          <tr><td>quota</td><td>por bucket, definida na criação</td></tr>
+        </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-bottom:10px">Provisionado por ambiente <span class="badge">deletou o ambiente → bucket removido</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>bucket</th><th>ambiente</th><th>chaves</th><th>uso</th></tr>
+          <tr><td>empresa-a-prod</td><td>produção</td><td><code>GARAGE_KEY_ID</code><code>GARAGE_SECRET</code></td><td>112Gi / 200Gi</td></tr>
+          <tr><td>empresa-a-staging</td><td>staging</td><td>idem, escopado</td><td>18Gi / 50Gi</td></tr>
+        </table>
+        </div>
+        <div class="sub" style="margin-top:8px">backup prévio opcional antes da remoção</div>
+      </div>
+    </section>
   </main>
 </div>
 
 <script>
-  const titles={ws:'Workspaces',clusters:'Clusters',login:'Login',wshome:'Empresa A',app:'backend',deploy:'api · produção',pod:'api-7d9f4b6c8-xk2pz',db:'db-principal',cache:'cache'};
+  const titles={ws:'Workspaces',clusters:'Clusters',login:'Login',wshome:'Empresa A',app:'backend',deploy:'api · produção',pod:'api-7d9f4b6c8-xk2pz',db:'db-principal',cache:'cache',s3:'s3 · Garage'};
 
   // navegação global
   function show(id){

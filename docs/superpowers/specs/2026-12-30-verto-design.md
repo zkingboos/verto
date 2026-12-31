@@ -66,6 +66,10 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 | Banco/cache do workspace | v1: **solto, catalogado** como serviço compartilhado (Verto lista, monitora e injeta a connection string como secret); **receitas 1-clique** (CloudNativePG/Redis gerados pela central) = v2 | minha recomendação (brainstorming) — **pendente do dono** |
 | RLS | Postgres da central com **Row-Level Security por `workspace_id`**: toda query escopada; nem um bug de filtro vaza dados de outro workspace | direção do dono (2026-12-31); detalhes com o builder |
 | Agent dual-mode | O agent serve como **RPC (health/logs/exec) e operator ao mesmo tempo** — central perde conexão com o cluster, o agent continua operando e sincroniza ao voltar | direção do dono (2026-12-31) — "pensar depois", mas já no desenho; v2+ |
+| Secrets e domínios | Vivos **dentro do app**, não no nível do namespace/workspace; o workspace guarda só wildcard base e serviços compartilhados | dono (2026-12-31, 2ª rodada do mock) |
+| Ambiente = valores | A receita é **uma**; entre ambientes mudam só os **valores das variáveis**; promoção **somente pelo GitHub** — a UI redireciona, não implementa promote | dono (2026-12-31, 2ª rodada do mock) |
+| Variáveis Next.js | **Runtime, não build-time**: padrão env.js (arquivo gerado no boot do container a partir das env do pod, lido pelo bundle antes do JS) — `NEXT_PUBLIC_*` sai do Actions (ambiente descentralizado) e rollback deixa de exigir rebuild | dono + padrão recomendado por mim |
+| Provisionamento gerenciado | Por ambiente: **Postgres** (banco + usuário), **Redis** (usuário ACL + senha, chaves prefixadas), **Garage/S3** (bucket + chaves escopadas); placeholders `%VERTO_*%` resolvidos no deploy; **deletar o ambiente apaga os dados** (backup prévio); credenciais admin dos serviços configuradas **uma vez** na central | dono ("tenho que configurar internamente") · fases: v1 Postgres + Redis, v2 Garage — **minha recomendação, pendente do dono** |
 
 ## Arquitetura
 
@@ -169,6 +173,8 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 - `deploy_events` (deploy_id, estágio, detalhe, ts) — alimenta a timeline da UI
 - `agents` (cluster/realm, versão, last_seen, fila retida)
 - `deployments` + `pods` (inventário **vivo** por ambiente, lido do cluster via agent — alimenta Saúde, painéis de deployment/pod e logs; estado no ar é fonte de verdade, receita é intenção)
+- `env_values` (ambiente_id, chave, valor) — a receita é uma; o ambiente é o conjunto de valores
+- `managed_resources` (ambiente_id, tipo: pg_db/redis_user/s3_bucket, ref, secret_ref) — recursos criados pela Verto por ambiente; teardown do ambiente remove (com backup prévio)
 - `webhook_deliveries` (delivery_id único — dedupe)
 - `audit_log` (mudanças de configuração; leituras sensíveis quando existirem)
 - `users` (GitHub id, login)
@@ -179,6 +185,7 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 - Token **por cluster/realm** para o agent (long-poll + status); agent só atua no próprio cluster (kubeconfig in-cluster, ServiceAccount com RBAC: read-only cluster-wide para a view de clusters + escrita restrita aos namespaces das receitas).
 - Central exposta via Cloudflare (proxy + TLS) atrás de login GitHub; API do agent em rota separada autenticada por token.
 - Secrets: nunca atravessam o Verto. Painel = inventário + link de commit; "reveal" de valor lido do cluster fica explicitamente fora da v1.
+- **Exceção — provisionamento gerenciado:** credenciais que a própria Verto gera (usuário/senha do banco, ACL do Redis, chaves do Garage) são criadas pela central, guardadas no Postgres da central (RLS por workspace) e injetadas como **Secret nativa** no namespace do ambiente — não passam pelo kubeseal porque não são autoradas por humano. SealedSecrets continuam sendo a casa das secrets de verdade do app.
 - Sem kubeconfig em secret de Actions, sem ACL de rede por deploy — o desenho elimina a classe de problema.
 
 ## UI (mock: `docs/mock/verto-ui-mock.html`)
@@ -186,10 +193,11 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 Estilo **Cloudflare** (escolha do dono): sidebar escura, conteúdo claro, cards brancos, accent laranja; mobile-first. Server-rendered (templ), polling 5s, zero WebSocket. **Tudo por tenant — secrets, domínios, saúde e logs não têm visão geral global; só existem dentro do workspace aberto.** Navegação:
 
 1. **Global (sidebar):** Workspaces · Clusters (agents + adicionar novo operator) · Login (GitHub OAuth).
-2. **Workspace (abas do tenant):** **Apps** (cards mínimos — só nome e nº de ambientes; **nenhuma informação antes do clique**) · **Domínios** (wildcard por ambiente + URLs geradas) · **Secrets** (inventário do tenant) · **Saúde** (deployments do tenant + eventos) · **Compartilhados** (CNPG, Redis — cada um abre painel próprio).
-3. **App (painel próprio, abre no clique):** ambientes com SHA/status/URL, timeline do deploy ao vivo (build → webhook → fila → agent → rollout → healthy), ações (Deploy/Rollback/＋ ambiente) e a lista de deployments.
+2. **Workspace (abas do tenant):** **Apps** (cards mínimos — só nome e nº de ambientes; **nenhuma informação antes do clique**) · **Saúde** (deployments do tenant + eventos) · **Compartilhados** (Postgres, Redis, Garage — cada um abre painel próprio). Secrets e domínios **não ficam aqui** — pertencem ao app.
+3. **App (painel próprio, abre no clique):** ambientes com SHA/status/URL; **promoção de ambiente só via GitHub** (o botão redireciona — a Verto não implementa promote); **variáveis por ambiente** (a receita é uma, só os valores mudam; `%VERTO_DATABASE%` e placeholders afins resolvidos no deploy; `NEXT_PUBLIC_*` em **runtime**, padrão env.js); timeline do deploy ao vivo; **secrets do app** (SealedSecrets do git + credenciais provisionadas pela Verto); **domínios do app** (URL gerada por ambiente + domínio custom); deployments clicáveis.
 4. **Deployment (configuração própria):** imagem, réplicas/estratégia, recursos, portas, probes, secrets injetadas, URL; pods clicáveis; revisões antigas com logs.
 5. **Pod (painel próprio):** node/ip/idade/restarts/recursos, **logs do container (atual e anterior/crash, follow ao vivo)** e eventos — tudo via agent (RPC).
+6. **Serviço compartilhado (painel próprio):** configuração + **o que a Verto provisiona por ambiente** — Postgres: banco + usuário; Redis: usuário ACL + senha; Garage: bucket + chaves — com teardown do ambiente (backup prévio).
 
 ## Testes (porte obrigatório)
 
@@ -243,3 +251,4 @@ Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não c
 16. Feedback do mock (2026-12-31): hierarquia **Workspace → apps → ambientes** (workspace presa a 1 cluster, namespaces próprios, UI não mostra serviço de outros namespaces), **serviços compartilhados** (CloudNativePG, Redis) visíveis e flagados, aba Clusters com **"adicionar novo operator"**, visual **estilo Cloudflare**, abas **Saúde** e **Logs** (container atual e anterior, revisões antigas).
 17. Direções registradas (2026-12-31): agent **dual-mode RPC + operator** (sobrevive a queda de conexão com o cluster) e **RLS por workspace** no Postgres da central — "pensar depois", mas já no desenho. Banco/Redis dos workspaces: recomendo v1 **solto-catalogado** e receitas 1-clique na v2 (**aguardando o dono**).
 18. Feedback do mock (2026-12-31, 2ª rodada): app **não mostra informação antes do clique** — painel próprio do aplicativo; **secrets, domínios e saúde só existem dentro do tenant** (sem visão geral global); **cada serviço/pod abre seu próprio painel de configuração** (deployment: receita aplicada; pod: info + logs atual/anterior; serviço compartilhado: config + pods).
+19. Feedback do mock (2026-12-31, 3ª rodada): secrets e domínios **dentro do app** (não no namespace); **ambiente = valores das variáveis** (receita única) com promoção **só pelo GitHub** (UI redireciona); variáveis Next.js em **runtime** (sai do Actions, rollback sem rebuild); **provisionamento gerenciado** por ambiente — Postgres (banco+usuário), Redis (ACL user), Garage (bucket+chaves) — com `%VERTO_DATABASE%` resolvido no deploy, teardown apagando os dados e credenciais admin dos serviços configuradas uma vez na central.
