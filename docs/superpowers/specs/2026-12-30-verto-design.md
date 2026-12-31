@@ -168,6 +168,7 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 - `deploys` (app_id, env, sha, image, estado: pending→claimed→running→done/failed, run_url, actor, timestamps) — fila com `FOR UPDATE SKIP LOCKED`
 - `deploy_events` (deploy_id, estágio, detalhe, ts) — alimenta a timeline da UI
 - `agents` (cluster/realm, versão, last_seen, fila retida)
+- `deployments` + `pods` (inventário **vivo** por ambiente, lido do cluster via agent — alimenta Saúde, painéis de deployment/pod e logs; estado no ar é fonte de verdade, receita é intenção)
 - `webhook_deliveries` (delivery_id único — dedupe)
 - `audit_log` (mudanças de configuração; leituras sensíveis quando existirem)
 - `users` (GitHub id, login)
@@ -182,15 +183,13 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 
 ## UI (mock: `docs/mock/verto-ui-mock.html`)
 
-Estilo **Cloudflare** (escolha do dono): sidebar escura, conteúdo claro, cards brancos, accent laranja; mobile-first. Server-rendered (templ), polling 5s, zero WebSocket. Telas:
+Estilo **Cloudflare** (escolha do dono): sidebar escura, conteúdo claro, cards brancos, accent laranja; mobile-first. Server-rendered (templ), polling 5s, zero WebSocket. **Tudo por tenant — secrets, domínios, saúde e logs não têm visão geral global; só existem dentro do workspace aberto.** Navegação:
 
-1. **Login** — entrada única via GitHub OAuth.
-2. **Workspaces** — lista (empresa → cluster, nº de apps); drill-in no workspace mostra **só os recursos dele**: apps por card com ambientes/URLs, timeline do deploy ao vivo (build → webhook → fila → agent → rollout → healthy), e **serviços compartilhados** (CNPG, Redis) flagados `compartilhado` — nada de outro namespace aparece.
-3. **Clusters** — agents com status de conexão, fila retida, backoff/reconexão visíveis; **adicionar novo operator** (token gerado na UI + 1 comando de instalação).
-4. **Saúde** — tabela por deployment: pronto x/y, restarts, CPU/RAM, probes, eventos recentes.
-5. **Logs** — por app/ambiente/pod: container **atual e anterior (crash)**, revisões antigas com logs, follow ao vivo — tudo via agent (RPC).
-6. **Secrets** — inventário de SealedSecrets por app/namespace: chaves (sem valores), última mudança com link pro commit.
-7. **Config** — workspaces (nome, cluster, namespaces, wildcard base); ambientes por app (criáveis) com a URL gerada de cada deployment e o apontamento entre eles (pwa → POST api).
+1. **Global (sidebar):** Workspaces · Clusters (agents + adicionar novo operator) · Login (GitHub OAuth).
+2. **Workspace (abas do tenant):** **Apps** (cards mínimos — só nome e nº de ambientes; **nenhuma informação antes do clique**) · **Domínios** (wildcard por ambiente + URLs geradas) · **Secrets** (inventário do tenant) · **Saúde** (deployments do tenant + eventos) · **Compartilhados** (CNPG, Redis — cada um abre painel próprio).
+3. **App (painel próprio, abre no clique):** ambientes com SHA/status/URL, timeline do deploy ao vivo (build → webhook → fila → agent → rollout → healthy), ações (Deploy/Rollback/＋ ambiente) e a lista de deployments.
+4. **Deployment (configuração própria):** imagem, réplicas/estratégia, recursos, portas, probes, secrets injetadas, URL; pods clicáveis; revisões antigas com logs.
+5. **Pod (painel próprio):** node/ip/idade/restarts/recursos, **logs do container (atual e anterior/crash, follow ao vivo)** e eventos — tudo via agent (RPC).
 
 ## Testes (porte obrigatório)
 
@@ -243,3 +242,4 @@ Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não c
 15. Builder check: 8 perguntas — 5 resolvidas no documento (minha call), 2 com o dono (caminhos de deploy pela UI; piloto da v1) e 1 que pode esperar a fase de produção (VM/host/bucket da central).
 16. Feedback do mock (2026-12-31): hierarquia **Workspace → apps → ambientes** (workspace presa a 1 cluster, namespaces próprios, UI não mostra serviço de outros namespaces), **serviços compartilhados** (CloudNativePG, Redis) visíveis e flagados, aba Clusters com **"adicionar novo operator"**, visual **estilo Cloudflare**, abas **Saúde** e **Logs** (container atual e anterior, revisões antigas).
 17. Direções registradas (2026-12-31): agent **dual-mode RPC + operator** (sobrevive a queda de conexão com o cluster) e **RLS por workspace** no Postgres da central — "pensar depois", mas já no desenho. Banco/Redis dos workspaces: recomendo v1 **solto-catalogado** e receitas 1-clique na v2 (**aguardando o dono**).
+18. Feedback do mock (2026-12-31, 2ª rodada): app **não mostra informação antes do clique** — painel próprio do aplicativo; **secrets, domínios e saúde só existem dentro do tenant** (sem visão geral global); **cada serviço/pod abre seu próprio painel de configuração** (deployment: receita aplicada; pod: info + logs atual/anterior; serviço compartilhado: config + pods).
