@@ -55,6 +55,7 @@
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
   .badge{font:11px var(--mono);border-radius:20px;padding:2px 9px;border:1px solid var(--line);color:var(--dim)}
   .badge.shared{background:#fff7ed;border-color:#fed7aa;color:#c2410c}
+  .badge.off{background:#f4f5f6;color:var(--faint)}
 
   .envs{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
   .env{flex:1;min-width:118px;background:#f8f9fa;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12.5px}
@@ -69,6 +70,9 @@
   .btn.primary{background:var(--orange);border-color:var(--orange);color:#fff}
   .btn.ghost{color:var(--dim)} .btn.sm{padding:5px 10px;font-size:12.5px}
   .btn.github{background:#24292f;border-color:#24292f;color:#fff}
+  .btn.danger{background:#fff;border-color:#fda4af;color:var(--red)}
+  .btn.danger.solid{background:var(--red);border-color:var(--red);color:#fff}
+  .btn:disabled{opacity:.5}
 
   .timeline{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
   .timeline .tl-title{font:11px var(--mono);letter-spacing:.8px;text-transform:uppercase;color:var(--faint);margin-bottom:8px}
@@ -103,6 +107,18 @@
   .secline input{background:#fff;border:1px solid var(--line);border-radius:6px;color:var(--ink);font:12px var(--mono);padding:5px 8px;width:230px;max-width:100%}
   .secline select{background:#fff;border:1px solid var(--line);border-radius:6px;color:var(--ink);font:12.5px var(--mono);padding:5px 8px}
 
+  .opt{display:flex;gap:10px;align-items:flex-start;padding:9px 10px;border:1px solid var(--line);border-radius:9px;margin-top:8px;cursor:default}
+  .opt.on{border-color:var(--orange);background:#fff7ed}
+  .opt .radio{width:15px;height:15px;border-radius:50%;border:2px solid var(--line);flex:none;margin-top:3px}
+  .opt.on .radio{border-color:var(--orange);background:var(--orange);box-shadow:inset 0 0 0 3px #fff}
+  .opt b{font-size:13.5px} .opt small{display:block;color:var(--faint);font-size:11.5px}
+
+  .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:10px}
+  .tile{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#f8f9fa}
+  .tile .lab{font:10px var(--mono);letter-spacing:.8px;text-transform:uppercase;color:var(--faint)}
+  .tile .val{font:17px var(--mono);font-weight:700;color:var(--ink);margin:2px 0 6px}
+  .tile .bar{width:100%;height:5px}
+
   .logs{margin-top:12px}
   .logs .lbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
   .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -112,6 +128,9 @@
   .logbox .t{color:#7d8590} .logbox .e{color:#f85149} .logbox .g{color:#3fb950}
   .rev{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;color:var(--dim)}
   .rev b{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+
+  .confirm{display:none;border:1px solid #fed7aa;background:#fff7ed;border-radius:9px;padding:12px 14px;margin-top:12px;font-size:13.5px}
+  .confirm.show{display:block}
 
   .tabpane,.subpane{display:none} .tabpane.on,.subpane.on{display:block}
   @media (max-width:920px){
@@ -211,16 +230,17 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
       </div>
     </section>
 
-    <!-- WORKSPACE: Empresa A (home com abas do tenant) -->
+    <!-- WORKSPACE: Empresa A -->
     <section class="tabpane" id="pane-wshome">
       <div class="crumb"><button data-go="ws">‹ Workspaces</button> / <b>Empresa A</b> <span class="badge">cluster01</span></div>
       <div class="subnav" id="wsnav">
         <button class="on" data-sub="apps">Apps</button>
         <button data-sub="health">Saúde</button>
         <button data-sub="shared">Compartilhados</button>
+        <button data-sub="integ">Integrações</button>
       </div>
 
-      <!-- tenant: apps (só nomes — info abre no clique) -->
+      <!-- tenant: apps -->
       <div class="subpane on" id="sub-apps">
         <div class="grid">
           <div class="card click" data-go="app">
@@ -245,8 +265,32 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         </div>
       </div>
 
-      <!-- tenant: saúde -->
+      <!-- tenant: saúde (com mapa de dependências) -->
       <div class="subpane" id="sub-health">
+        <div class="card secline">
+          <h3 style="margin-bottom:4px">Mapa de dependências <span class="badge">Empresa A</span></h3>
+          <div class="sub">o que depende do quê — clicável no real</div>
+          <svg viewBox="0 0 620 175" style="width:100%;max-width:620px;margin-top:8px" role="img" aria-label="pwa depende de api, api depende de PostgreSQL e Redis">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#98a2b3"/>
+              </marker>
+            </defs>
+            <line x1="158" y1="46" x2="242" y2="46" stroke="#98a2b3" stroke-width="1.6" marker-end="url(#arr)"/>
+            <line x1="372" y1="38" x2="466" y2="26" stroke="#98a2b3" stroke-width="1.6" marker-end="url(#arr)"/>
+            <line x1="372" y1="54" x2="466" y2="128" stroke="#98a2b3" stroke-width="1.6" marker-end="url(#arr)"/>
+            <rect x="34" y="24" width="124" height="44" rx="8" fill="#fff" stroke="#f6821f" stroke-width="1.6"/>
+            <text x="96" y="51" text-anchor="middle" font-family="ui-monospace,monospace" font-size="13" fill="#232429">pwa</text>
+            <rect x="246" y="24" width="124" height="44" rx="8" fill="#fff" stroke="#f6821f" stroke-width="1.6"/>
+            <text x="308" y="51" text-anchor="middle" font-family="ui-monospace,monospace" font-size="13" fill="#232429">api</text>
+            <rect x="470" y="8" width="124" height="40" rx="8" fill="#fff" stroke="#e3e5e8" stroke-width="1.6"/>
+            <text x="532" y="33" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" fill="#667085">PostgreSQL</text>
+            <rect x="470" y="110" width="124" height="40" rx="8" fill="#fff" stroke="#e3e5e8" stroke-width="1.6"/>
+            <text x="532" y="135" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" fill="#667085">Redis</text>
+          </svg>
+          <div class="sub" style="margin-top:6px">declaração no <code style="font:11px var(--mono)">deploy.yaml</code> (<code style="font:11px var(--mono)">depends_on</code>) — ou inferida das variáveis que apontam pra outros serviços</div>
+        </div>
+
         <div class="card secline">
           <h3 style="margin-bottom:10px">Saúde <span class="badge">Empresa A</span></h3>
           <div class="tscroll">
@@ -285,30 +329,93 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
             <div class="sub">bucket + chaves por ambiente</div>
           </div>
           <div class="card" style="border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px">
-            <div style="text-align:center">
-              <div class="actions" style="margin-top:0;justify-content:center"><div class="btn sm">＋ banco</div><div class="btn sm">＋ cache</div></div>
-            </div>
+            <div class="actions" style="margin-top:0;justify-content:center"><div class="btn sm">＋ banco</div><div class="btn sm">＋ cache</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- tenant: integrações (opt-in, nada ativo por padrão) -->
+      <div class="subpane" id="sub-integ">
+        <div class="card secline">
+          <h3 style="margin-bottom:4px">Integrações do workspace <span class="badge">nada vem ativo por padrão</span></h3>
+          <div class="sub">você configura o que cada projeto vai precisar — ativação é por workspace</div>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <h3><span class="dot ok"></span> VictoriaMetrics <span class="badge off">desativado</span></h3>
+            <div class="sub">métricas via API Prometheus do VM (PromQL) — deployments, pods e banco</div>
+            <div class="secline" style="margin-top:10px"><input value="http://vm.empresa-a.internal:8428" style="width:100%"></div>
+            <div class="actions"><div class="btn sm primary">Ativar</div><div class="btn sm">Testar conexão</div></div>
+          </div>
+          <div class="card">
+            <h3><span class="dot ok"></span> GlitchTip <span class="badge off">desativado</span></h3>
+            <div class="sub">rastreamento de erros (protocolo Sentry) — DSN injetado por ambiente</div>
+            <div class="secline" style="margin-top:10px"><input value="https://exemplo@glitchtip.example.com/1" style="width:100%"></div>
+            <div class="actions"><div class="btn sm primary">Ativar</div><div class="btn sm">Testar DSN</div></div>
+          </div>
+          <div class="card">
+            <h3><span class="dot ok"></span> Cloudflare Access <span class="badge off">desativado</span></h3>
+            <div class="sub">proteção de ambientes críticos via API — app + policy por ambiente (login GitHub/Google ou OTP)</div>
+            <div class="secline" style="margin-top:10px"><input value="token API + empresa-a.cloudflareaccess.com" style="width:100%"></div>
+            <div class="actions"><div class="btn sm primary">Ativar</div><div class="btn sm">Testar API</div></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- APP: painel próprio do aplicativo -->
+    <!-- APP: painel do aplicativo -->
     <section class="tabpane" id="pane-app">
       <div class="crumb"><button data-go="wshome">‹ Empresa A</button> / <b>backend</b> <span class="stack">Go</span></div>
 
       <div class="card" style="margin-bottom:14px">
-        <h3><span class="dot roll" id="bk-dot"></span> backend</h3>
+        <h3><span class="dot ok"></span> backend</h3>
         <div class="sub">repo acme/backend · imagem registry.example.com/backend</div>
+        <div class="actions" style="margin-top:12px">
+          <div class="btn sm" id="newenv-btn">＋ ambiente</div>
+        </div>
+        <div class="confirm" id="newenv-confirm">
+          <b>Confirmar criação do ambiente</b>
+          <div class="sub" style="margin:6px 0">nome: <code style="font:11.5px var(--mono)">qa</code> · cluster: <b>cluster01</b> · namespaces: <code style="font:11.5px var(--mono)">empresa-a-qa</code> · dados provisionados: banco + Redis + bucket (criados junto)</div>
+          <div class="actions" style="margin-top:8px"><div class="btn primary sm">Confirmar criação</div><div class="btn ghost sm">Cancelar</div></div>
+        </div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Ambientes — cada um abre o próprio painel</h3>
+        <div class="grid">
+          <div class="card click" data-go="env">
+            <h3><span class="dot ok"></span> produção <span class="badge">manual · GitHub</span></h3>
+            <div class="sub">4f77b210 · saudável · há 2 dias</div>
+            <div class="env" style="margin-top:8px"><div class="url">api.acme.example.com</div></div>
+          </div>
+          <div class="card click" data-go="env">
+            <h3><span class="dot roll"></span> staging <span class="badge">auto</span></h3>
+            <div class="sub">6a2ea636 · rollout em andamento…</div>
+            <div class="env" style="margin-top:8px"><div class="url">api.staging.acme.example.com</div></div>
+          </div>
+          <div class="card click">
+            <h3><span class="dot ok"></span> testing <span class="badge">auto</span></h3>
+            <div class="sub">4f77b210 · saudável · há 2 dias</div>
+            <div class="env" style="margin-top:8px"><div class="url">api.testing.acme.example.com</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AMBIENTE: painel próprio (produção) -->
+    <section class="tabpane" id="pane-env">
+      <div class="crumb"><button data-go="app">‹ backend</button> / <b>produção</b> <span class="badge">ns empresa-a-producao</span></div>
+
+      <div class="card" style="margin-bottom:14px">
+        <h3><span class="dot ok" id="bk-dot"></span> produção <span class="badge">manual · GitHub</span></h3>
+        <div class="sub">SHA 4f77b210 · imagem registry.example.com/backend:4f77b210 · último deploy: PR #42 · run 12345678901</div>
         <div class="envs">
-          <div class="env"><div class="tag">staging · auto</div><div class="sha">6a2ea636</div><div class="when">rollout em andamento…</div><div class="url">api.staging.empresa-a.acme.example.com</div></div>
-          <div class="env prod"><div class="tag">produção · approve no GitHub</div><div class="sha">4f77b210</div><div class="when">saudável · há 2 dias</div><div class="url">api.empresa-a.acme.example.com</div></div>
-          <div class="env"><div class="tag">testing · auto</div><div class="sha">4f77b210</div><div class="when">saudável · há 2 dias</div><div class="url">api.testing.empresa-a.acme.example.com</div></div>
+          <div class="env"><div class="tag">domínio</div><div class="url">api.acme.example.com</div><div class="when">domínio custom · TLS ✓</div></div>
+          <div class="env"><div class="tag">promoção</div><div class="when" style="font-size:12.5px;color:var(--ink)">só via GitHub — a Verto não promove</div></div>
         </div>
         <div class="actions">
+          <div class="btn primary sm">⇪ Promover via GitHub ↗</div>
           <div class="btn ghost sm">⟲ Rollback</div>
-          <div class="btn primary sm">⇪ Promover ambiente — abre no GitHub ↗</div>
-          <div class="btn sm">＋ ambiente</div>
         </div>
         <div class="timeline">
           <div class="tl-title">deploy em tempo real — pipeline do job</div>
@@ -323,42 +430,81 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Variáveis por ambiente <span class="badge">a receita é uma — só os valores mudam</span></h3>
+        <h3 style="margin-bottom:10px">Domínios deste ambiente <span class="badge">confirma antes de aplicar</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>variável</th><th>testing</th><th>staging</th><th>produção</th></tr>
-          <tr><td>LOG_LEVEL</td><td>debug</td><td>info</td><td>info</td></tr>
-          <tr><td>FEATURE_CHECKOUT_V2</td><td>true</td><td>true</td><td>false</td></tr>
-          <tr><td>DATABASE_URL</td><td><code>%VERTO_DATABASE%</code><br><small>resolvida por ambiente no deploy</small></td><td><code>%VERTO_DATABASE%</code><br><small>→ db-rw:5432/api_staging</small></td><td><code>%VERTO_DATABASE%</code><br><small>→ db-rw:5432/api_producao</small></td></tr>
-          <tr><td>NEXT_PUBLIC_*</td><td colspan="3"><span class="badge shared">runtime</span> injetadas no boot do container (padrão env.js) — nunca no build</td></tr>
+          <tr><th>host</th><th>tipo</th><th>TLS</th></tr>
+          <tr><td>api.acme.example.com</td><td>domínio custom (.com.br)</td><td>✓ ativo</td></tr>
+        </table>
+        </div>
+        <div class="secline" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input value="api.acme.example.com" style="flex:1;min-width:220px">
+          <select><option>domínio custom</option><option>subdomínio do wildcard</option></select>
+          <select><option>host /api → backend</option><option>app.dominio</option></select>
+        </div>
+        <div class="actions" style="max-width:280px"><div class="btn primary sm" id="domain-btn">Revisar e confirmar</div></div>
+        <div class="confirm" id="domain-confirm">
+          <b>Adicionar domínio?</b>
+          <div class="sub" style="margin:6px 0">host <code style="font:11.5px var(--mono)">api.acme.example.com</code> → deployment <code style="font:11.5px var(--mono)">api</code> (ns empresa-a-producao) · DNS será criado/ajustado na Cloudflare · TLS emitido na aplicação</div>
+          <div class="actions" style="margin-top:8px"><div class="btn primary sm">Confirmar e adicionar</div><div class="btn ghost sm">Cancelar</div></div>
+        </div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:4px">Acesso <span class="badge">proteção deste ambiente</span></h3>
+        <div class="sub">crítico = Cloudflare Access (login via GitHub/Google + allowlist); calmo = OTP por email</div>
+        <div class="opt on"><span class="radio"></span><span><b>Cloudflare Access — GitHub</b><small>exige login GitHub (org acme) ou Google; policy criada pela Verto via API</small></span></div>
+        <div class="opt"><span class="radio"></span><span><b>OTP por email</b><small>sem IdP: quem tem o email aprovado recebe PIN; grátis até 50 usuários</small></span></div>
+        <div class="opt"><span class="radio"></span><span><b>Pública</b><small>sem proteção — ambiente de demo/teste</small></span></div>
+        <div class="actions" style="max-width:280px"><div class="btn sm">Aplicar política</div><div class="btn ghost sm" disabled>requer token na Integrações</div></div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:10px">Variáveis deste ambiente <span class="badge">só os valores mudam por ambiente</span></h3>
+        <div class="tscroll">
+        <table>
+          <tr><th>variável</th><th>valor</th><th></th></tr>
+          <tr><td>LOG_LEVEL</td><td>info</td><td></td></tr>
+          <tr><td>FEATURE_CHECKOUT_V2</td><td>false</td><td></td></tr>
+          <tr><td>DATABASE_URL</td><td><code>%VERTO_DATABASE%</code> → <code>postgres://api_prod@db-rw:5432/api_producao</code></td><td><span class="badge shared">provisionada</span></td></tr>
+          <tr><td>REDIS_URL</td><td><code>%VERTO_REDIS%</code> → <code>redis://api_prod@cache:6379/0</code></td><td><span class="badge shared">provisionada</span></td></tr>
+          <tr><td>NEXT_PUBLIC_*</td><td colspan="2"><span class="badge shared">runtime</span> injetadas no boot do container (padrão env.js) — nunca no build</td></tr>
         </table>
         </div>
         <div class="actions" style="max-width:220px"><div class="btn">＋ variável</div></div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Secrets do app <span class="badge">deste app, por ambiente</span></h3>
+        <h3 style="margin-bottom:10px">Secrets deste ambiente <span class="badge">deste app, deste ambiente</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>chave</th><th>origem</th><th>ambientes</th><th>última mudança</th></tr>
-          <tr><td>PAYMENTS_API_KEY</td><td>SealedSecret <code>api-secrets</code></td><td>todos</td><td><a href="#">commit f6e5d4c</a></td></tr>
-          <tr><td>S3_PRIVATE_KEY</td><td>SealedSecret <code>api-secrets</code></td><td>produção</td><td><a href="#">commit d4e5f6a</a></td></tr>
-          <tr><td>JWT_SECRET</td><td>SealedSecret <code>api-secrets</code></td><td>todos</td><td><a href="#">commit c3b2a19</a></td></tr>
-          <tr><td>DATABASE_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>uma por ambiente</td><td>gerada no deploy</td></tr>
-          <tr><td>REDIS_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>uma por ambiente</td><td>gerada no deploy</td></tr>
+          <tr><th>chave</th><th>origem</th><th>última mudança</th></tr>
+          <tr><td>PAYMENTS_API_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit f6e5d4c</a></td></tr>
+          <tr><td>S3_PRIVATE_KEY</td><td>SealedSecret <code>api-secrets</code></td><td><a href="#">commit d4e5f6a</a></td></tr>
+          <tr><td>DATABASE_URL</td><td><span class="badge shared">provisionada</span> pelo Verto</td><td>gerada no deploy</td></tr>
         </table>
         </div>
       </div>
 
       <div class="card secline">
-        <h3 style="margin-bottom:10px">Domínios do app <span class="badge">URLs deste app, por ambiente</span></h3>
+        <h3 style="margin-bottom:10px">Dados provisionados deste ambiente <span class="badge">removidos junto ao ambiente</span></h3>
         <div class="tscroll">
         <table>
-          <tr><th>ambiente</th><th>URL gerada</th><th>domínio custom</th></tr>
-          <tr><td>produção</td><td><code>api.empresa-a.acme.example.com</code></td><td><input value="api.acme.example.com"></td></tr>
-          <tr><td>staging</td><td><code>api.staging.empresa-a.acme.example.com</code></td><td><input value="" placeholder="nenhum"></td></tr>
-          <tr><td>testing</td><td><code>api.testing.empresa-a.acme.example.com</code></td><td><input value="" placeholder="nenhum"></td></tr>
+          <tr><th>recurso</th><th>ref</th><th>estado</th><th></th></tr>
+          <tr><td>banco</td><td><code>api_producao</code> (usuário <code>api_prod</code>)</td><td>4,1Gi · WAL → Garage ✓</td><td><a href="#">remover</a></td></tr>
+          <tr><td>redis</td><td>usuário ACL <code>api_prod</code></td><td>chaves <code>producao:*</code></td><td><a href="#">remover</a></td></tr>
+          <tr><td>s3</td><td>bucket <code>empresa-a-prod</code></td><td>112Gi · chaves escopadas</td><td><a href="#">remover</a></td></tr>
         </table>
+        </div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:4px">Métricas <span class="badge">VictoriaMetrics · PromQL</span></h3>
+        <div class="tiles">
+          <div class="tile"><div class="lab">cpu</div><div class="val">12%</div><span class="bar" style="width:22%"></span></div>
+          <div class="tile"><div class="lab">memória</div><div class="val">148Mi</div><span class="bar" style="width:29%"></span></div>
+          <div class="tile"><div class="lab">req/s</div><div class="val">1,2k</div><span class="bar" style="width:38%"></span></div>
+          <div class="tile"><div class="lab">p95</div><div class="val">41ms</div><span class="bar" style="width:16%"></span></div>
         </div>
       </div>
 
@@ -366,18 +512,25 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
         <h3 style="margin-bottom:10px">Deployments — clique para abrir a configuração</h3>
         <div class="tscroll">
         <table>
-          <tr><th>deployment</th><th>ambiente</th><th>namespace</th><th>pronto</th><th>imagem</th><th></th></tr>
-          <tr class="row" data-go="deploy"><td>api</td><td>produção</td><td>empresa-a-producao</td><td><span class="dot ok"></span> 2/2</td><td>4f77b210</td><td>config ›</td></tr>
-          <tr class="row" data-go="deploy"><td>api</td><td>staging</td><td>empresa-a-staging</td><td><span class="dot roll"></span> 1/2</td><td>6a2ea636</td><td>config ›</td></tr>
-          <tr class="row" data-go="deploy"><td>api</td><td>testing</td><td>empresa-a-testing</td><td><span class="dot ok"></span> 1/1</td><td>4f77b210</td><td>config ›</td></tr>
+          <tr><th>deployment</th><th>namespace</th><th>pronto</th><th>imagem</th><th></th></tr>
+          <tr class="row" data-go="deploy"><td>api</td><td>empresa-a-producao</td><td><span class="dot ok"></span> 2/2</td><td>4f77b210</td><td>config ›</td></tr>
         </table>
+        </div>
+      </div>
+
+      <div class="card" style="border-color:#fda4af">
+        <h3 style="color:var(--red);margin-bottom:4px">Remover ambiente</h3>
+        <div class="sub">remove o deployment, os pods e <b>todos os dados provisionados</b> (banco, Redis, bucket) — backup do banco no Garage antes de apagar</div>
+        <div class="secline" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input value="" placeholder="digite o nome do ambiente para confirmar" style="flex:1;min-width:220px">
+          <div class="btn danger solid sm">Remover ambiente e todos os dados</div>
         </div>
       </div>
     </section>
 
     <!-- DEPLOYMENT: configuração própria -->
     <section class="tabpane" id="pane-deploy">
-      <div class="crumb"><button data-go="app">‹ backend</button> / <b>api · produção</b> <span class="badge">ns empresa-a-producao</span></div>
+      <div class="crumb"><button data-go="env">‹ produção</button> / <b>api</b> <span class="badge">ns empresa-a-producao</span></div>
 
       <div class="card secline">
         <h3 style="margin-bottom:10px"><span class="dot ok"></span> api <span class="badge">produção</span></h3>
@@ -390,8 +543,8 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
           <tr><td>portas</td><td><code>8080</code> (Service <code>api</code> → ClusterIP)</td></tr>
           <tr><td>liveness</td><td><code>GET /health</code> · a cada 10s · falha após 3</td></tr>
           <tr><td>readiness</td><td><code>GET /ready</code> · a cada 5s · falha após 2</td></tr>
-          <tr><td>variáveis de secret</td><td><code>DATABASE_URL</code> ← SealedSecret <code>api-secrets</code><br><code>PAYMENTS_API_KEY</code> ← SealedSecret <code>api-secrets</code></td></tr>
-          <tr><td>URL</td><td><code>api.empresa-a.acme.example.com</code> (Ingress · TLS)</td></tr>
+          <tr><td>variáveis de secret</td><td><code>DATABASE_URL</code> ← <code>api-secrets</code><br><code>PAYMENTS_API_KEY</code> ← <code>api-secrets</code></td></tr>
+          <tr><td>URL</td><td><code>api.acme.example.com</code> (Ingress · TLS)</td></tr>
         </table>
         </div>
         <div class="actions"><div class="btn sm">Editar receita</div><div class="btn ghost sm">⟲ Rollback</div><div class="btn ghost sm">↻ restart</div></div>
@@ -473,10 +626,19 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
           <tr><td>backup</td><td>WAL → <code>s3.garage</code> (bucket <code>empresa-a-db</code>) · PITR</td></tr>
           <tr><td>conexões</td><td>14/100 · max_connections 100</td></tr>
           <tr><td>serviço</td><td><code>db-rw.empresa-a.svc:5432</code></td></tr>
-          <tr><td>secret injetada nos apps</td><td><code>DATABASE_URL</code> ← <code>db-app-ro</code> (leitura)</td></tr>
         </table>
         </div>
         <div class="actions"><div class="btn sm">Editar receita</div><div class="btn ghost sm">↻ restart</div></div>
+      </div>
+
+      <div class="card secline">
+        <h3 style="margin-bottom:4px">Métricas <span class="badge">VictoriaMetrics · pg_stat</span></h3>
+        <div class="tiles">
+          <div class="tile"><div class="lab">conexões</div><div class="val">14</div><span class="bar" style="width:14%"></span></div>
+          <div class="tile"><div class="lab">cache hit</div><div class="val">99,1%</div><span class="bar" style="width:99%"></span></div>
+          <div class="tile"><div class="lab">tx/s</div><div class="val">212</div><span class="bar" style="width:34%"></span></div>
+          <div class="tile"><div class="lab">disco</div><div class="val">6,2Gi</div><span class="bar" style="width:31%"></span></div>
+        </div>
       </div>
 
       <div class="card secline">
@@ -517,7 +679,6 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
           <tr><td>memória</td><td>limite <code>512Mi</code> · em uso 212Mi · maxmemory 480mb</td></tr>
           <tr><td>persistência</td><td>AOF a cada 1s · PVC <code>2Gi</code></td></tr>
           <tr><td>serviço</td><td><code>cache.empresa-a.svc:6379</code></td></tr>
-          <tr><td>secret injetada nos apps</td><td><code>REDIS_URL</code> ← <code>cache-secret</code></td></tr>
         </table>
         </div>
         <div class="actions"><div class="btn sm">Editar receita</div><div class="btn ghost sm">↻ restart</div></div>
@@ -578,7 +739,7 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
 </div>
 
 <script>
-  const titles={ws:'Workspaces',clusters:'Clusters',login:'Login',wshome:'Empresa A',app:'backend',deploy:'api · produção',pod:'api-7d9f4b6c8-xk2pz',db:'db-principal',cache:'cache',s3:'s3 · Garage'};
+  const titles={ws:'Workspaces',clusters:'Clusters',login:'Login',wshome:'Empresa A',app:'backend',env:'produção',deploy:'api',pod:'api-7d9f4b6c8-xk2pz',db:'db-principal',cache:'cache',s3:'s3 · Garage'};
 
   // navegação global
   function show(id){
@@ -610,6 +771,11 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
   let s=0; const tick=document.getElementById('tick');
   setInterval(()=>{s=(s+1)%5; tick.textContent = s===0 ? 'sincronizado agora' : `sincronizado há ${s}s`;},1000);
 
+  // confirmação de novo ambiente (demo)
+  document.getElementById('newenv-btn').onclick=()=>document.getElementById('newenv-confirm').classList.toggle('show');
+  // confirmação de domínio (demo)
+  document.getElementById('domain-btn').onclick=()=>document.getElementById('domain-confirm').classList.toggle('show');
+
   // rollout avança até healthy
   const stages=[...document.querySelectorAll('[data-s]')];
   const roll=document.getElementById('rollout'), banner=document.getElementById('okbanner'), bkdot=document.getElementById('bk-dot');
@@ -621,7 +787,6 @@ curl -fsSL https://verto.example.com/install.sh | sudo sh -s -- \
     stages[4].className='stage done'; stages[4].querySelector('.sdet').textContent='rollout ✓ 42s';
     stages[5].className='stage done'; stages[5].querySelector('.sdet').textContent='✓';
     banner.classList.add('show'); bkdot.className='dot ok';
-    document.querySelector('#pane-app .env .when').textContent='saudável · agora';
     clearInterval(it);
   },4000);
 
