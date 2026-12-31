@@ -18,7 +18,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 **Metas (v1)**
 - Onboard de app novo em minutos, sem Actions novo obrigatório, sem secret de kubeconfig, sem ACL. Máximo de automação com o mínimo de configuração.
 - Multi-cluster real (cluster01–04, e novos) com um agent por cluster.
-- **Realms (workspaces): um por cluster.** Ambientes por app criáveis pelo dono (production, testing, …); domínio **wildcard por realm**; **URL gerada automaticamente por deployment** — o frontend aponta pro POST da URL do backend sem disparar deploy do backend.
+- **Workspaces (multi-tenant leve): workspace = empresa → presa a 1 cluster**, com namespace(s) próprio(s). Apps dentro do workspace, cada um com N ambientes criáveis (production, testing, …); **a UI só mostra os recursos do workspace aberto** — nenhum serviço de outro namespace aparece — e **serviços compartilhados** (ex.: CloudNativePG, Redis) são visíveis e flagados como `compartilhado`; domínio **wildcard por ambiente** (herdado do workspace); **URL gerada automaticamente por deployment** — o frontend aponta pro POST da URL do backend sem disparar deploy do backend.
 - Ambientes de primeira classe: `staging` (auto no merge) e `produção` (manual, approve no GitHub Environment) — e quaisquer outros que o dono criar.
 - Rollback git-native: reverter o PR → build → POST → redeploy. Sem mecanismo especial.
 - Painel web fetch-in-time (polling 5s) — apps, clusters, inventário de secrets. Não precisa ser 100% tempo real.
@@ -30,7 +30,7 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 - Helm/templating de manifests — **kubectl puro, sem Helm** (regra do dono).
 - Loop de sync contínuo estilo GitOps/ArgoCD (Verto é push-driven por eventos de deploy).
 - WebSocket, métricas em tempo real, dashboards de observabilidade.
-- RBAC multi-tenant fino — login GitHub OAuth; operador único = admin.
+- RBAC multi-tenant fino — login GitHub OAuth; operador único = admin (o isolamento por workspace é estrutural: namespace próprio + RLS no banco da central, não papéis por usuário).
 - Automação da Cloudflare via API (DNS/proxy permanece manual como hoje; v2 opcional).
 - Deploy a partir do webhook do GitHub App como fluxo principal (fica como opção para repos intocáveis; o fluxo principal é o POST do Actions).
 - "Mover deployment entre clusters" como feature dedicada — trocar o realm/cluster do ambiente **é** o movimento; o job novo aplica no destino e o dono remove o antigo quando quiser.
@@ -60,6 +60,12 @@ Verto resolve os três: **onboard de um app novo = instalar o GitHub App (uma ve
 | Nome | **Verto** — latim "eu transformo"; sem colisão com comandos Linux/k8s | dono |
 | Cluster view | Módulo opcional, read-only: nodes, workloads por namespace, rollouts, eventos. Polling 5–15s | dono |
 | Realms e ambientes | Um **realm por cluster**; ambiente = app × realm (criável: production, testing, …); domínio wildcard por realm; URL de cada deployment gerada automaticamente (`<deploy>.<wildcard>`) | dono (feedback do mock, 2026-12-30) |
+| Multi-tenant | **Workspace** (empresa) → presa a 1 cluster + namespaces próprios (`<workspace>-<ambiente>`); apps por workspace; UI isolada por workspace; serviços compartilhados (CNPG, Redis) flagados | dono (2026-12-31) |
+| UI visual | Estilo **Cloudflare**: sidebar escura, conteúdo claro, cards brancos, accent laranja; mobile-first (dono usa o celular) | dono (2026-12-31) |
+| Saúde & logs | v1: health por deployment (pods prontos, restarts, CPU/RAM, probes, eventos) + **logs de container** — atual **e anterior**, revisões antigas, follow — via agent | dono (2026-12-31) |
+| Banco/cache do workspace | v1: **solto, catalogado** como serviço compartilhado (Verto lista, monitora e injeta a connection string como secret); **receitas 1-clique** (CloudNativePG/Redis gerados pela central) = v2 | minha recomendação (brainstorming) — **pendente do dono** |
+| RLS | Postgres da central com **Row-Level Security por `workspace_id`**: toda query escopada; nem um bug de filtro vaza dados de outro workspace | direção do dono (2026-12-31); detalhes com o builder |
+| Agent dual-mode | O agent serve como **RPC (health/logs/exec) e operator ao mesmo tempo** — central perde conexão com o cluster, o agent continua operando e sincroniza ao voltar | direção do dono (2026-12-31) — "pensar depois", mas já no desenho; v2+ |
 
 ## Arquitetura
 
@@ -140,12 +146,12 @@ image: registry.example.com/backend
 manifests: deploy/                        # diretório com YAMLs puros de kubectl
 environments:
   staging:
-    realm: staging                        # realm = cluster01 + wildcard *.staging.acme.example.com
-    namespace: acme
+    workspace: empresa-a                  # workspace = cluster01 + wildcard *.empresa-a.acme.example.com
+    namespace: empresa-a-staging          # default: <workspace>-<ambiente>
     mode: auto                            # deploy no POST
   producao:
-    realm: producao                       # realm = cluster01 + wildcard *.acme.example.com
-    namespace: acme
+    workspace: empresa-a
+    namespace: empresa-a-producao
     mode: manual                          # POST só após approve no GitHub
 ```
 
@@ -153,9 +159,11 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 
 ## Modelo de dados (sketch — detalhes com o builder)
 
-- `realms` (nome, cluster, wildcard de domínio)
-- `apps` (nome, repo, path da receita, imagem base)
-- `environments` (app_id, nome, realm_id, namespace, modo) — criáveis pelo dono
+- `workspaces` (nome, cluster, wildcard base de domínio) — a unidade de isolamento; namespace padrão derivado (`<workspace>-<ambiente>`)
+- `apps` (workspace_id, nome, repo, path da receita, imagem base)
+- `environments` (app_id, nome, workspace_id, namespace, modo) — criáveis pelo dono
+- `shared_services` (workspace_id, tipo: banco/cache/…, fonte: `solto` | `receita`, status) — CNPG, Redis etc., visíveis só no workspace
+- **RLS** em todas as tabelas escopadas por `workspace_id` — a central nunca cruza workspaces, nem por bug de filtro
 - `deploy_tokens` (app_id, hash do token, escopo, criado/revogado)
 - `deploys` (app_id, env, sha, image, estado: pending→claimed→running→done/failed, run_url, actor, timestamps) — fila com `FOR UPDATE SKIP LOCKED`
 - `deploy_events` (deploy_id, estágio, detalhe, ts) — alimenta a timeline da UI
@@ -174,13 +182,15 @@ Durante a migração, a receita pode apontar para `acme/infra` (repo+path config
 
 ## UI (mock: `docs/mock/verto-ui-mock.html`)
 
-Dark, densa, server-rendered (templ), polling 5s, zero WebSocket. Telas:
+Estilo **Cloudflare** (escolha do dono): sidebar escura, conteúdo claro, cards brancos, accent laranja; mobile-first. Server-rendered (templ), polling 5s, zero WebSocket. Telas:
 
 1. **Login** — entrada única via GitHub OAuth.
-2. **Apps** — cards por app com chip por ambiente (staging auto / prod approve-GitHub), SHA, status; timeline do pipeline do deploy em tempo real (build → webhook → fila → agent → rollout → healthy); botões Deploy/Rollback.
-3. **Clusters** — agents com status de conexão, fila retida, backoff/reconexão visíveis, nodes/pods/apps por cluster.
-4. **Secrets** — inventário de SealedSecrets por app/namespace: chaves (sem valores), última mudança com link pro commit.
-5. **Config** — realms (um por cluster) com wildcard de domínio; ambientes por app (criáveis) com a URL gerada de cada deployment e o apontamento entre eles (pwa → POST api).
+2. **Workspaces** — lista (empresa → cluster, nº de apps); drill-in no workspace mostra **só os recursos dele**: apps por card com ambientes/URLs, timeline do deploy ao vivo (build → webhook → fila → agent → rollout → healthy), e **serviços compartilhados** (CNPG, Redis) flagados `compartilhado` — nada de outro namespace aparece.
+3. **Clusters** — agents com status de conexão, fila retida, backoff/reconexão visíveis; **adicionar novo operator** (token gerado na UI + 1 comando de instalação).
+4. **Saúde** — tabela por deployment: pronto x/y, restarts, CPU/RAM, probes, eventos recentes.
+5. **Logs** — por app/ambiente/pod: container **atual e anterior (crash)**, revisões antigas com logs, follow ao vivo — tudo via agent (RPC).
+6. **Secrets** — inventário de SealedSecrets por app/namespace: chaves (sem valores), última mudança com link pro commit.
+7. **Config** — workspaces (nome, cluster, namespaces, wildcard base); ambientes por app (criáveis) com a URL gerada de cada deployment e o apontamento entre eles (pwa → POST api).
 
 ## Testes (porte obrigatório)
 
@@ -231,3 +241,5 @@ Correção de contexto: **não existe ArgoCD instalado hoje** (o hardware não c
 13. Mock da UI aprovado para referência visual (servido via Tailscale durante o design).
 14. Feedback do mock (2026-12-30): realms por cluster, ambientes customizáveis (testing, …), wildcard de domínio por realm com URL automática por deployment, tela de login GitHub; banner "mock estático" e notas explicativas removidos (ponytail).
 15. Builder check: 8 perguntas — 5 resolvidas no documento (minha call), 2 com o dono (caminhos de deploy pela UI; piloto da v1) e 1 que pode esperar a fase de produção (VM/host/bucket da central).
+16. Feedback do mock (2026-12-31): hierarquia **Workspace → apps → ambientes** (workspace presa a 1 cluster, namespaces próprios, UI não mostra serviço de outros namespaces), **serviços compartilhados** (CloudNativePG, Redis) visíveis e flagados, aba Clusters com **"adicionar novo operator"**, visual **estilo Cloudflare**, abas **Saúde** e **Logs** (container atual e anterior, revisões antigas).
+17. Direções registradas (2026-12-31): agent **dual-mode RPC + operator** (sobrevive a queda de conexão com o cluster) e **RLS por workspace** no Postgres da central — "pensar depois", mas já no desenho. Banco/Redis dos workspaces: recomendo v1 **solto-catalogado** e receitas 1-clique na v2 (**aguardando o dono**).
