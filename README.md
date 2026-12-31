@@ -2,7 +2,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 1 (engine + UI).** The central→queue→agent→apply flow is implemented and proven locally (dry-run), and the server-rendered UI (templ) renders workspaces, apps, environments, clusters and the live deploy timeline. Managed provisioning, Cloudflare Access, metrics and real k3d apply come in later phases. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 2 (real k3d apply).** The central→queue→agent→apply flow is implemented and proven against **two real k3d clusters** (real `kubectl apply` + `set image` + `rollout status`, no dry-run), and the server-rendered UI (templ) renders workspaces, apps, environments, clusters and the live deploy timeline. Managed provisioning, Cloudflare Access and metrics come in later phases. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -27,7 +27,7 @@ GitHub Actions (build + test + push image)
 
 ## Run the local demo
 
-Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose`/`templ` in `~/go/bin` optional, only to regenerate code).
+Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose`/`templ` in `~/go/bin` optional, only to regenerate code). The k3d demo additionally needs `k3d` and `kubectl`.
 
 ```bash
 ./scripts/demo.sh
@@ -51,9 +51,20 @@ go run ./cmd/verto migrate
 go run ./cmd/verto serve     # then open http://localhost:8080/
 ```
 
-The agent's `dry_run` simulates the rollout; pointing it at a real cluster
-(k3d) is a later phase — the kubectl path (`apply` + `set image` +
-`rollout status`) is already implemented in `internal/agent/agent.go`.
+### Real apply on k3d (two clusters)
+
+```bash
+./scripts/demo-k3d.sh          # add --keep to leave everything running
+```
+
+It creates k3d clusters `dev-a`/`dev-b` if missing, starts the central plus one
+real agent per cluster (`VERTO_AGENT_KUBECTL_CONTEXT` selects the kubeconfig
+context), POSTs a deploy per workspace and waits for both to reach `done` —
+real `kubectl apply`, `set image` and `rollout status`, no dry-run. The demo
+verifies the deployments/pods in both clusters and prints the timeline.
+
+The agent's `dry_run` mode (used by the integration test) simulates the
+rollout; the real kubectl path lives in `internal/agent/agent.go`.
 
 ## Code layout
 
@@ -71,6 +82,8 @@ db/
   migrations/       goose (embedded in the binary, runs at boot)
   query/            sqlc queries
 deploy/example/     example recipe + manifests (dev)
+deploy/example-k3d/ example recipe for the k3d demo (public image)
+scripts/            demo.sh (integration test) + demo-k3d.sh (two real clusters)
 docs/               design + UI mock
 ```
 
@@ -83,7 +96,7 @@ docs/               design + UI mock
 
 ## Next phases (already in the design)
 
-1. Real apply on k3d (two clusters) instead of dry-run.
+1. Onboarding: create workspace/app/token through the UI (today the seed is a test fixture / demo script).
 2. Managed per-environment provisioning (database+user, Redis ACL, S3 bucket).
 3. Cloudflare Access per environment, metrics (VictoriaMetrics), GlitchTip.
 4. CI + broader integration tests (testcontainers) — the end-to-end flow test already exists.

@@ -17,6 +17,9 @@ type Config struct {
 	Cluster    string
 	AgentToken string
 	DryRun     bool
+	// KubectlContext is the kubeconfig context the agent applies to
+	// (e.g. k3d-dev-a). Empty means the kubectl default context.
+	KubectlContext string
 
 	// recipe source in dev (file://). In prod this would be the GitHub Contents API.
 	RecipeRoot string
@@ -27,14 +30,15 @@ type Config struct {
 
 func Load() Config {
 	return Config{
-		Addr:        getenv("VERTO_ADDR", ":8080"),
-		DatabaseURL: getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
-		CentralURL:  getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
-		Cluster:     getenv("VERTO_CLUSTER", "cluster01"),
-		AgentToken:  getenv("VERTO_AGENT_TOKEN", ""),
-		DryRun:      getenvBool("VERTO_AGENT_DRY_RUN", false),
-		RecipeRoot:  getenv("VERTO_RECIPE_ROOT", "deploy/example"),
-		PollHold:    25 * time.Second,
+		Addr:           getenv("VERTO_ADDR", ":8080"),
+		DatabaseURL:    getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
+		CentralURL:     getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
+		Cluster:        getenv("VERTO_CLUSTER", "cluster01"),
+		AgentToken:     getenv("VERTO_AGENT_TOKEN", ""),
+		DryRun:         getenvBool("VERTO_AGENT_DRY_RUN", false),
+		KubectlContext: getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
+		RecipeRoot:     getenv("VERTO_RECIPE_ROOT", "deploy/example"),
+		PollHold:       25 * time.Second,
 	}
 }
 

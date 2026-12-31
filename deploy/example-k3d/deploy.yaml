@@ -1,0 +1,5 @@
+# Example recipe for the local k3d demo (scripts/demo-k3d.sh).
+# Uses a public image so the rollout really succeeds inside k3d.
+app: backend
+image: docker.io/library/nginx
+manifests: deploy/

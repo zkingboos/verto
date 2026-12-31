@@ -171,6 +171,10 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "cluster does not match the agent token")
 		return
 	}
+	// record the check-in so the clusters page shows the agent as connected.
+	if err := s.q.TouchAgent(r.Context(), agent.Cluster); err != nil {
+		log.Printf("touch agent error: %v", err)
+	}
 
 	deadline := time.Now().Add(s.cfg.PollHold)
 	for {

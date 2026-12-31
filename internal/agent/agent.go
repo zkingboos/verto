@@ -90,6 +90,11 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	a.report(ctx, job, deploy.StateRunning, "job received, applying manifests")
 	fullImage := job.Image + ":" + job.Sha
 
+	if err := a.ensureNamespace(ctx, job.Namespace); err != nil {
+		a.report(ctx, job, deploy.StateFailed, "namespace failed: "+err.Error())
+		return err
+	}
+
 	for _, m := range job.Manifests {
 		if err := a.applyManifest(ctx, job.Namespace, m.Content); err != nil {
 			a.report(ctx, job, deploy.StateFailed, "apply failed: "+err.Error())
@@ -107,12 +112,38 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	return nil
 }
 
+// kubectl runs kubectl with the configured kubeconfig context (empty
+// context means the kubectl default).
+func (a *Agent) kubectl(ctx context.Context, args ...string) *exec.Cmd {
+	full := args
+	if a.cfg.KubectlContext != "" {
+		full = append([]string{"--context", a.cfg.KubectlContext}, args...)
+	}
+	return exec.CommandContext(ctx, "kubectl", full...)
+}
+
+// ensureNamespace creates the job namespace when missing (idempotent).
+func (a *Agent) ensureNamespace(ctx context.Context, ns string) error {
+	if a.cfg.DryRun || ns == "" {
+		return nil
+	}
+	cmd := a.kubectl(ctx, "get", "namespace", ns)
+	if err := cmd.Run(); err == nil {
+		return nil // already exists
+	}
+	out, err := a.kubectl(ctx, "create", "namespace", ns).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 func (a *Agent) applyManifest(ctx context.Context, ns, content string) error {
 	if a.cfg.DryRun {
 		time.Sleep(300 * time.Millisecond)
 		return nil
 	}
-	cmd := exec.CommandContext(ctx, "kubectl", "apply", "-n", ns, "-f", "-")
+	cmd := a.kubectl(ctx, "apply", "-n", ns, "-f", "-")
 	cmd.Stdin = strings.NewReader(content)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -134,13 +165,13 @@ func (a *Agent) pinImageAndRollout(ctx context.Context, job deploy.Job, fullImag
 
 	for _, d := range deploymentsIn(job.Manifests) {
 		for _, c := range d.Containers {
-			cmd := exec.CommandContext(ctx, "kubectl", "-n", job.Namespace, "set", "image",
+			cmd := a.kubectl(ctx, "-n", job.Namespace, "set", "image",
 				"deployment/"+d.Name, c+"="+fullImage)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				return fmt.Errorf("set image %s: %w: %s", d.Name, err, strings.TrimSpace(string(out)))
 			}
 		}
-		cmd := exec.CommandContext(ctx, "kubectl", "-n", job.Namespace, "rollout", "status",
+		cmd := a.kubectl(ctx, "-n", job.Namespace, "rollout", "status",
 			"deployment/"+d.Name, "--timeout=180s")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("rollout status %s: %w: %s", d.Name, err, strings.TrimSpace(string(out)))
