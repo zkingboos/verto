@@ -34,6 +34,9 @@ jobs:
           fi
 
       - name: Generated code is up to date (sqlc + templ)
+        env:
+          # sqlc v1.32 needs a newer Go toolchain than go.mod's; let Go fetch it.
+          GOTOOLCHAIN: auto
         run: |
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
           go install github.com/a-h/templ/cmd/templ@v0.3.1118
