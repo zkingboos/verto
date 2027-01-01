@@ -47,9 +47,13 @@ type Querier interface {
 	ListAgents(ctx context.Context) ([]Agent, error)
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
 	ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([]DeployEvent, error)
+	// Recent deploy events across all apps/environments of a workspace (tenant Health view).
+	ListDeployEventsForWorkspace(ctx context.Context, arg ListDeployEventsForWorkspaceParams) ([]ListDeployEventsForWorkspaceRow, error)
 	// Tokens listed for the app page (never the plain value — only the hash).
 	ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
+	// Recent deploys across all apps/environments of a workspace (tenant Health view).
+	ListDeploysForWorkspace(ctx context.Context, arg ListDeploysForWorkspaceParams) ([]ListDeploysForWorkspaceRow, error)
 	ListEnvironmentDomainsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentDomain, error)
 	ListEnvironmentIntegrationsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentIntegration, error)
 	ListEnvironmentNamespacesForCluster(ctx context.Context, cluster string) ([]string, error)

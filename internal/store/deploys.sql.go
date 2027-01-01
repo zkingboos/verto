@@ -245,6 +245,64 @@ func (q *Queries) ListDeploysForEnvironment(ctx context.Context, arg ListDeploys
 	return items, nil
 }
 
+const listDeploysForWorkspace = `-- name: ListDeploysForWorkspace :many
+SELECT d.id, d.sha, d.image, d.state, d.actor, d.created_at,
+       a.name AS app_name, e.name AS env_name
+FROM deploys d
+JOIN environments e ON e.id = d.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.name = $1
+ORDER BY d.created_at DESC
+LIMIT $2
+`
+
+type ListDeploysForWorkspaceParams struct {
+	Name  string
+	Limit int32
+}
+
+type ListDeploysForWorkspaceRow struct {
+	ID        pgtype.UUID
+	Sha       string
+	Image     string
+	State     string
+	Actor     *string
+	CreatedAt pgtype.Timestamptz
+	AppName   string
+	EnvName   string
+}
+
+// Recent deploys across all apps/environments of a workspace (tenant Health view).
+func (q *Queries) ListDeploysForWorkspace(ctx context.Context, arg ListDeploysForWorkspaceParams) ([]ListDeploysForWorkspaceRow, error) {
+	rows, err := q.db.Query(ctx, listDeploysForWorkspace, arg.Name, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeploysForWorkspaceRow{}
+	for rows.Next() {
+		var i ListDeploysForWorkspaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Sha,
+			&i.Image,
+			&i.State,
+			&i.Actor,
+			&i.CreatedAt,
+			&i.AppName,
+			&i.EnvName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const supersedePendingForEnvironment = `-- name: SupersedePendingForEnvironment :exec
 UPDATE deploys SET state = 'superseded', updated_at = now()
 WHERE environment_id = $1 AND state = 'pending'

@@ -56,3 +56,62 @@ func (q *Queries) ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([
 	}
 	return items, nil
 }
+
+const listDeployEventsForWorkspace = `-- name: ListDeployEventsForWorkspace :many
+SELECT ev.id, ev.deploy_id, ev.stage, ev.detail, ev.created_at,
+       d.sha, a.name AS app_name, e.name AS env_name
+FROM deploy_events ev
+JOIN deploys d ON d.id = ev.deploy_id
+JOIN environments e ON e.id = d.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.name = $1
+ORDER BY ev.created_at DESC
+LIMIT $2
+`
+
+type ListDeployEventsForWorkspaceParams struct {
+	Name  string
+	Limit int32
+}
+
+type ListDeployEventsForWorkspaceRow struct {
+	ID        pgtype.UUID
+	DeployID  pgtype.UUID
+	Stage     string
+	Detail    *string
+	CreatedAt pgtype.Timestamptz
+	Sha       string
+	AppName   string
+	EnvName   string
+}
+
+// Recent deploy events across all apps/environments of a workspace (tenant Health view).
+func (q *Queries) ListDeployEventsForWorkspace(ctx context.Context, arg ListDeployEventsForWorkspaceParams) ([]ListDeployEventsForWorkspaceRow, error) {
+	rows, err := q.db.Query(ctx, listDeployEventsForWorkspace, arg.Name, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeployEventsForWorkspaceRow{}
+	for rows.Next() {
+		var i ListDeployEventsForWorkspaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeployID,
+			&i.Stage,
+			&i.Detail,
+			&i.CreatedAt,
+			&i.Sha,
+			&i.AppName,
+			&i.EnvName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

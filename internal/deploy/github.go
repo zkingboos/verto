@@ -302,7 +302,7 @@ func (g *GitHubSource) Load(ctx context.Context, repo, recipePath, ref string) (
 	}
 	sort.Strings(names)
 
-	recipe := &Recipe{App: rf.App, Image: rf.Image, Manifests: []Manifest{}}
+	recipe := &Recipe{App: rf.App, Image: rf.Image, DependsOn: rf.DependsOn, Manifests: []Manifest{}}
 	for _, name := range names {
 		filePath := path.Join(manifestDir, name)
 		filePath = strings.TrimPrefix(filePath, "/")

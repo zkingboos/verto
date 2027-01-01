@@ -18,9 +18,12 @@ type Manifest struct {
 }
 
 // Recipe is the resolved deploy.yaml: metadata + manifests from the directory.
+// DependsOn lists other apps or shared services the app depends on (the
+// dependency map also infers service dependencies from placeholders).
 type Recipe struct {
 	App       string     `json:"app"`
 	Image     string     `json:"image"`
+	DependsOn []string   `json:"depends_on,omitempty"`
 	Manifests []Manifest `json:"manifests"`
 }
 
@@ -32,9 +35,10 @@ type RecipeSource interface {
 }
 
 type recipeFile struct {
-	App       string `yaml:"app"`
-	Image     string `yaml:"image"`
-	Manifests string `yaml:"manifests"`
+	App       string   `yaml:"app"`
+	Image     string   `yaml:"image"`
+	Manifests string   `yaml:"manifests"`
+	DependsOn []string `yaml:"depends_on"`
 }
 
 // FileSource reads recipes from disk. Root is the base; recipe_path is
@@ -69,7 +73,7 @@ func (f FileSource) Load(_ context.Context, _, path, _ string) (*Recipe, error) 
 	}
 	sort.Strings(names)
 
-	recipe := &Recipe{App: rf.App, Image: rf.Image, Manifests: []Manifest{}}
+	recipe := &Recipe{App: rf.App, Image: rf.Image, DependsOn: rf.DependsOn, Manifests: []Manifest{}}
 	for _, n := range names {
 		content, err := os.ReadFile(filepath.Join(manifestDir, n))
 		if err != nil {

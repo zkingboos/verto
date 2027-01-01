@@ -503,3 +503,64 @@ type S3BrowseView struct {
 	Error        string
 	BrowseBase   string
 }
+
+type DepNodeView struct {
+	Label  string
+	Kind   string
+	X      string
+	Y      string
+	TX     string
+	TY     string
+	Fill   string
+	Stroke string
+}
+
+type DepEdgeView struct {
+	X1 string
+	Y1 string
+	X2 string
+	Y2 string
+}
+
+type DepGraphView struct {
+	Width   string
+	Height  string
+	Nodes   []DepNodeView
+	Edges   []DepEdgeView
+	HasData bool
+}
+
+type DepEdgeLabelView struct {
+	From string
+	To   string
+	Text string
+}
+
+type WorkspaceDeployView struct {
+	ID    string
+	SHA   string
+	State string
+	App   string
+	Env   string
+	Actor string
+	When  string
+}
+
+type WorkspaceEventView struct {
+	Stage  string
+	Detail string
+	App    string
+	Env    string
+	SHA    string
+	When   string
+}
+
+type WorkspaceHealthView struct {
+	Workspace    string
+	Cluster      string
+	Graph        DepGraphView
+	EdgeLabels   []DepEdgeLabelView
+	RecipeErrors []string
+	Deploys      []WorkspaceDeployView
+	Events       []WorkspaceEventView
+}

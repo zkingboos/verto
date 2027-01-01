@@ -59,3 +59,15 @@ JOIN environments e ON e.id = d.environment_id
 JOIN apps a ON a.id = e.app_id
 JOIN workspaces w ON w.id = a.workspace_id
 WHERE d.id = $1;
+
+-- Recent deploys across all apps/environments of a workspace (tenant Health view).
+-- name: ListDeploysForWorkspace :many
+SELECT d.id, d.sha, d.image, d.state, d.actor, d.created_at,
+       a.name AS app_name, e.name AS env_name
+FROM deploys d
+JOIN environments e ON e.id = d.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.name = $1
+ORDER BY d.created_at DESC
+LIMIT $2;

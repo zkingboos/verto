@@ -56,6 +56,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/secrets/refresh", h.refreshSecrets)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/pods/{pod}", h.podPage)
 	// built-in browsers + workspace shared services catalog
+	r.Get("/workspaces/{workspace}/health", h.workspaceHealth)
 	r.Get("/workspaces/{workspace}/shared", h.sharedServices)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)

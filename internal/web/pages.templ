@@ -130,6 +130,7 @@ templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) {
 			<a href="/">‹ Workspaces</a> / <b>{ ws.Name }</b> <span class="badge">{ ws.Cluster }</span>
 		</div>
 		<div class="actions" style="margin-bottom:12px">
+			<a class="btn sm" href={ "/workspaces/" + ws.Name + "/health" }>Health</a>
 			<a class="btn sm" href={ "/workspaces/" + ws.Name + "/shared" }>Shared services</a>
 		</div>
 		if len(apps) == 0 {
@@ -811,5 +812,98 @@ templ S3BrowsePage(chrome Chrome, v S3BrowseView) {
 				}
 			</div>
 		}
+	}
+}
+
+templ WorkspaceHealthPage(chrome Chrome, v WorkspaceHealthView) {
+	@Layout("Health · "+v.Workspace, "workspaces", AgentCensus{}, false, chrome) {
+		<div class="crumb">
+			<a href="/">‹ Workspaces</a> / <a href={ "/workspaces/" + v.Workspace }>{ v.Workspace }</a> / <b>Health</b>
+			<span class="badge">{ v.Cluster }</span>
+		</div>
+		<div class="actions" style="margin-bottom:12px">
+			<a class="btn sm" href={ "/workspaces/" + v.Workspace + "/shared" }>Shared services</a>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Dependency map</h3>
+			for _, re := range v.RecipeErrors {
+				<div class="sub" style="color:var(--amber)">{ re }</div>
+			}
+			if !v.Graph.HasData {
+				<div class="empty">No apps in this workspace yet.</div>
+			} else {
+				<div class="tscroll" style="margin-top:10px">
+					<svg viewBox={ "0 0 " + v.Graph.Width + " " + v.Graph.Height } width={ v.Graph.Width } height={ v.Graph.Height } role="img" aria-label="dependency graph">
+						for _, e := range v.Graph.Edges {
+							<line x1={ e.X1 } y1={ e.Y1 } x2={ e.X2 } y2={ e.Y2 } stroke="#98a2b3" stroke-width="1.5"></line>
+						}
+						for _, n := range v.Graph.Nodes {
+							<g>
+								<rect x={ n.X } y={ n.Y } width="160" height="32" rx="7" fill={ n.Fill } stroke={ n.Stroke }></rect>
+								<text x={ n.TX } y={ n.TY } text-anchor="middle" font-size="12.5" font-family="system-ui,sans-serif" fill="#232429">{ n.Label }</text>
+							</g>
+						}
+					</svg>
+				</div>
+				if len(v.EdgeLabels) > 0 {
+					<div class="tscroll" style="margin-top:10px">
+						<table>
+							<tr><th>dependency</th></tr>
+							for _, e := range v.EdgeLabels {
+								<tr><td>{ e.Text }</td></tr>
+							}
+						</table>
+					</div>
+				} else {
+					<div class="sub" style="margin-top:8px">No depends_on entries yet and no %VERTO_*% placeholders inferred.</div>
+				}
+				<div class="sub" style="margin-top:8px">Edges come from <code>depends_on</code> in each app's recipe and from shared services inferred from <code>%VERTO_DATABASE%</code>, <code>%VERTO_REDIS%</code> and <code>%VERTO_S3_*%</code> placeholders in manifests or environment variables.</div>
+			}
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Deployments</h3>
+			if len(v.Deploys) == 0 {
+				<div class="empty">No deploys in this workspace yet.</div>
+			} else {
+				<div class="tscroll">
+					<table>
+						<tr><th>sha</th><th>app</th><th>env</th><th>state</th><th>actor</th><th>when</th><th></th></tr>
+						for _, d := range v.Deploys {
+							<tr>
+								<td>{ d.SHA }</td>
+								<td>{ d.App }</td>
+								<td>{ d.Env }</td>
+								<td><span class={ stateDot(d.State) }></span> { d.State }</td>
+								<td>{ d.Actor }</td>
+								<td>{ d.When }</td>
+								<td><a href={ "/deploys/" + d.ID }>open ›</a></td>
+							</tr>
+						}
+					</table>
+				</div>
+			}
+		</div>
+		<div class="card">
+			<h3 style="margin-bottom:10px">Events</h3>
+			if len(v.Events) == 0 {
+				<div class="empty">No deploy events in this workspace yet.</div>
+			} else {
+				<div class="tscroll">
+					<table>
+						<tr><th>stage</th><th>app</th><th>env</th><th>sha</th><th>detail</th><th>when</th></tr>
+						for _, ev := range v.Events {
+							<tr>
+								<td>{ ev.Stage }</td>
+								<td>{ ev.App }</td>
+								<td>{ ev.Env }</td>
+								<td>{ ev.SHA }</td>
+								<td>{ ev.Detail }</td>
+								<td>{ ev.When }</td>
+							</tr>
+						}
+					</table>
+				</div>
+			}
+		</div>
 	}
 }
