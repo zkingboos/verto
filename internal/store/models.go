@@ -78,6 +78,14 @@ type Environment struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type EnvironmentDomain struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Host          string
+	Path          string
+	CreatedAt     pgtype.Timestamptz
+}
+
 type EnvironmentIntegration struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID

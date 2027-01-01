@@ -18,8 +18,10 @@ type Querier interface {
 	CreateDeploy(ctx context.Context, arg CreateDeployParams) (CreateDeployRow, error)
 	CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (CreateDeployTokenRow, error)
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
+	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
+	DeleteEnvironmentDomain(ctx context.Context, arg DeleteEnvironmentDomainParams) error
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
@@ -30,6 +32,7 @@ type Querier interface {
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
+	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
@@ -39,6 +42,7 @@ type Querier interface {
 	// Tokens listed for the app page (never the plain value — only the hash).
 	ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
+	ListEnvironmentDomainsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentDomain, error)
 	ListEnvironmentIntegrationsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentIntegration, error)
 	ListEnvironmentVariablesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentVariable, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)

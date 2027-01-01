@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 9 (environment variables).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 10 (environment domains + Ingress).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -253,6 +253,27 @@ value) editable from the environment page:
   Secret contents and delete; `TestSecretManifestWithVariables` /
   `TestValidateVariableKey` cover the provision helpers.
 
+### Environment domains and Ingress
+
+Every environment answers automatically on `<app>-<env>.<workspace base domain>`
+(wildcard prefix dropped). Custom domains add a host and optional path prefix:
+
+- Environment page **Domains** card lists the automatic host and custom
+  entries; **Add domain** → preview → confirm creates one, and **remove** goes
+  through a confirmation page. Hosts must be lowercase DNS names (no scheme,
+  port or wildcard); paths must start with `/`. Duplicates and the automatic
+  host/path are rejected with HTTP 400.
+- At deploy time the central finds the first `kind: Service` in the recipe
+  manifests (`internal/deploy/ingress.go`) and appends a
+  `networking.k8s.io/v1` Ingress named `verto-<app>-<env>` routing the
+  automatic hostname `/` (plus merged custom host/path rules) to that
+  Service's first port. The agent applies it with the rest of the manifests.
+- DNS/TLS for custom domains stay with the cluster ingress/Cloudflare (Verto
+  only creates/patches the Ingress). `TestDomainsFlowEndToEnd` covers the UI
+  preview/confirm/remove flow and the generated Ingress across deploys;
+  `internal/deploy/ingress_test.go` covers hostname derivation, Service
+  detection and Ingress rendering.
+
 ## Code layout
 
 ```
@@ -266,7 +287,7 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (access/integrations/variables/metrics), clusters, deploys
+  web/              templ UI: layout, workspaces, apps, environments (domains/access/integrations/variables/metrics), clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -287,8 +308,8 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–9 (the original roadmap plus environment variables) are implemented.
-Remaining design features being built next: environment domains + Ingress,
+Phases 0–10 (the original roadmap plus environment variables and domains +
+Ingress) are implemented. Remaining design features being built next:
 environment removal with data teardown, secrets inventory, health/logs via the
 agent, clusters/Browsers views and RLS. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

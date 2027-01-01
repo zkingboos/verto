@@ -143,3 +143,14 @@ CREATE TABLE environment_variables (
     updated_at     timestamptz NOT NULL DEFAULT now(),
     UNIQUE (environment_id, key)
 );
+
+-- Custom per-environment domains (host + path). The automatic wildcard
+-- hostname is derived from the workspace base domain and not stored.
+CREATE TABLE environment_domains (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    host           text NOT NULL,
+    path           text NOT NULL DEFAULT '/',
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (environment_id, host, path)
+);

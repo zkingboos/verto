@@ -107,6 +107,12 @@ type IntegrationView struct {
 	Value      string
 }
 
+type DomainView struct {
+	ID   string
+	Host string
+	Path string
+}
+
 type VariableView struct {
 	Key      string
 	Value    string

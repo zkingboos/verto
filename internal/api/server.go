@@ -314,6 +314,27 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		}
 	}
 
+	// Ingress: route the automatic environment hostname plus any custom
+	// domains to the recipe's Service. Skipped when the recipe has no Service.
+	if svcName, svcPort, ok := deploy.ServiceTarget(manifests); ok {
+		domains, err := s.q.ListEnvironmentDomainsForEnvironment(r.Context(), row.EnvironmentID)
+		if err != nil {
+			log.Printf("error listing domains for job %s: %v", deploy.UUIDString(row.ID), err)
+		}
+		hostEntries := []deploy.IngressHost{{
+			Host:  deploy.EnvHostname(row.BaseDomain, row.AppName, row.EnvName),
+			Paths: []string{"/"},
+		}}
+		for _, d := range domains {
+			hostEntries = append(hostEntries, deploy.IngressHost{Host: d.Host, Paths: []string{d.Path}})
+		}
+		if ingress, err := deploy.BuildIngress(row.Namespace, row.AppName, row.EnvName, svcName, svcPort, hostEntries); err != nil {
+			log.Printf("error building ingress for job %s: %v", deploy.UUIDString(row.ID), err)
+		} else if ingress != "" {
+			manifests = append(manifests, deploy.Manifest{Name: "verto-ingress.yaml", Content: ingress})
+		}
+	}
+
 	job := deploy.Job{
 		DeployID:  deploy.UUIDString(row.ID),
 		App:       row.AppName,

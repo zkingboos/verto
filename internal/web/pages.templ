@@ -122,7 +122,7 @@ templ AppPage(chrome Chrome, wsName string, appName string, repo string, envs []
 	}
 }
 
-templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, variables []VariableView, metricViews []MetricView, deploys []DeployRow) {
+templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, domains []DomainView, variables []VariableView, metricViews []MetricView, deploys []DeployRow) {
 	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
@@ -146,6 +146,30 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 				</table>
 			</div>
 			<div class="sub" style="margin-top:8px">Credentials are injected as the <code>verto-managed</code> Secret at deploy time.</div>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Domains</h3>
+			<div class="tscroll">
+				<table>
+					<tr><th>host</th><th>path</th><th></th></tr>
+					<tr>
+						<td><code>{ access.Hostname }</code></td>
+						<td>/</td>
+						<td><span class="badge">automatic</span></td>
+					</tr>
+					for _, d := range domains {
+						<tr>
+							<td><code>{ d.Host }</code></td>
+							<td>{ d.Path }</td>
+							<td><a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/domains/" + d.ID + "/delete" }>remove</a></td>
+						</tr>
+					}
+				</table>
+			</div>
+			<div class="actions">
+				<a class="btn sm" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/domains/new" }>＋ Add domain</a>
+			</div>
+			<div class="sub" style="margin-top:8px">At deploy time the central generates a <code>networking.k8s.io/v1</code> Ingress routing these hosts/paths to the recipe's Service. Point custom domain DNS at the cluster ingress; TLS is handled by the cluster/Cloudflare.</div>
 		</div>
 		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:10px">Access</h3>

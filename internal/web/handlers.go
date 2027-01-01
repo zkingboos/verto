@@ -7,7 +7,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -228,7 +227,12 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, variableViews, metricViews, rows))
+	domainViews, err := h.environmentDomains(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, domainViews, variableViews, metricViews, rows))
 }
 
 // environmentVariables loads the environment's plain variables and resolves
@@ -263,13 +267,20 @@ func (h *Handler) environmentVariables(ctx context.Context, envID pgtype.UUID, r
 // envHostname derives the environment's public hostname from the workspace
 // base domain (wildcard prefixes such as "*." are dropped).
 func envHostname(baseDomain, appName, envName string) string {
-	d := strings.TrimSpace(baseDomain)
-	d = strings.TrimPrefix(d, "*.")
-	d = strings.TrimPrefix(d, ".")
-	if d == "" {
-		return appName + "-" + envName
+	return deploy.EnvHostname(baseDomain, appName, envName)
+}
+
+// environmentDomains loads the custom domains configured for the environment.
+func (h *Handler) environmentDomains(ctx context.Context, envID pgtype.UUID) ([]DomainView, error) {
+	rows, err := h.q.ListEnvironmentDomainsForEnvironment(ctx, envID)
+	if err != nil {
+		return nil, err
 	}
-	return appName + "-" + envName + "." + d
+	views := make([]DomainView, 0, len(rows))
+	for _, d := range rows {
+		views = append(views, DomainView{ID: deploy.UUIDString(d.ID), Host: d.Host, Path: d.Path})
+	}
+	return views, nil
 }
 
 // environmentIntegrations loads (and, when configured and missing, provisions)
