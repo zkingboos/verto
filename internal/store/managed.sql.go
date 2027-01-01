@@ -14,7 +14,7 @@ import (
 const createManagedResource = `-- name: CreateManagedResource :one
 INSERT INTO managed_resources (environment_id, kind, name, access_key_id, secret, ref)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, environment_id, kind, name, access_key_id, secret, ref, created_at
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, created_at
 `
 
 type CreateManagedResourceParams struct {
@@ -39,6 +39,7 @@ func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedRe
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Kind,
 		&i.Name,
 		&i.AccessKeyID,
@@ -59,7 +60,7 @@ func (q *Queries) DeleteManagedResource(ctx context.Context, id pgtype.UUID) err
 }
 
 const listManagedResourcesForEnvironment = `-- name: ListManagedResourcesForEnvironment :many
-SELECT id, environment_id, kind, name, access_key_id, secret, ref, created_at
+SELECT id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, created_at
 FROM managed_resources
 WHERE environment_id = $1
 ORDER BY kind
@@ -77,6 +78,7 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 		if err := rows.Scan(
 			&i.ID,
 			&i.EnvironmentID,
+			&i.WorkspaceID,
 			&i.Kind,
 			&i.Name,
 			&i.AccessKeyID,
@@ -153,7 +155,7 @@ const updateManagedResourceCredentials = `-- name: UpdateManagedResourceCredenti
 UPDATE managed_resources
 SET access_key_id = $2, secret = $3
 WHERE id = $1
-RETURNING id, environment_id, kind, name, access_key_id, secret, ref, created_at
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, created_at
 `
 
 type UpdateManagedResourceCredentialsParams struct {
@@ -168,6 +170,7 @@ func (q *Queries) UpdateManagedResourceCredentials(ctx context.Context, arg Upda
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Kind,
 		&i.Name,
 		&i.AccessKeyID,

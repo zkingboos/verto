@@ -27,7 +27,7 @@ func (q *Queries) AddDeployEvent(ctx context.Context, arg AddDeployEventParams) 
 }
 
 const listDeployEvents = `-- name: ListDeployEvents :many
-SELECT id, deploy_id, stage, detail, created_at
+SELECT id, deploy_id, workspace_id, stage, detail, created_at
 FROM deploy_events WHERE deploy_id = $1 ORDER BY created_at
 `
 
@@ -43,6 +43,7 @@ func (q *Queries) ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.DeployID,
+			&i.WorkspaceID,
 			&i.Stage,
 			&i.Detail,
 			&i.CreatedAt,

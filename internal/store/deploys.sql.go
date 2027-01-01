@@ -90,7 +90,7 @@ func (q *Queries) ClaimNextDeployForCluster(ctx context.Context, cluster string)
 const createDeploy = `-- name: CreateDeploy :one
 INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, app_id, environment_id, sha, image, state, created_at
+RETURNING id, app_id, environment_id, workspace_id, sha, image, state, created_at
 `
 
 type CreateDeployParams struct {
@@ -106,6 +106,7 @@ type CreateDeployRow struct {
 	ID            pgtype.UUID
 	AppID         pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Sha           string
 	Image         string
 	State         string
@@ -126,6 +127,7 @@ func (q *Queries) CreateDeploy(ctx context.Context, arg CreateDeployParams) (Cre
 		&i.ID,
 		&i.AppID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Sha,
 		&i.Image,
 		&i.State,
@@ -135,7 +137,7 @@ func (q *Queries) CreateDeploy(ctx context.Context, arg CreateDeployParams) (Cre
 }
 
 const getDeploy = `-- name: GetDeploy :one
-SELECT id, app_id, environment_id, sha, image, state, run_url, actor, created_at, updated_at
+SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor, created_at, updated_at
 FROM deploys WHERE id = $1
 `
 
@@ -146,6 +148,7 @@ func (q *Queries) GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 		&i.ID,
 		&i.AppID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Sha,
 		&i.Image,
 		&i.State,
@@ -204,7 +207,7 @@ func (q *Queries) GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeplo
 }
 
 const listDeploysForEnvironment = `-- name: ListDeploysForEnvironment :many
-SELECT id, app_id, environment_id, sha, image, state, run_url, actor, created_at, updated_at
+SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor, created_at, updated_at
 FROM deploys WHERE environment_id = $1
 ORDER BY created_at DESC LIMIT $2
 `
@@ -227,6 +230,7 @@ func (q *Queries) ListDeploysForEnvironment(ctx context.Context, arg ListDeploys
 			&i.ID,
 			&i.AppID,
 			&i.EnvironmentID,
+			&i.WorkspaceID,
 			&i.Sha,
 			&i.Image,
 			&i.State,

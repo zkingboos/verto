@@ -27,7 +27,7 @@ func (q *Queries) DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvir
 }
 
 const listEnvironmentVariablesForEnvironment = `-- name: ListEnvironmentVariablesForEnvironment :many
-SELECT id, environment_id, key, value, created_at, updated_at
+SELECT id, environment_id, workspace_id, key, value, created_at, updated_at
 FROM environment_variables
 WHERE environment_id = $1
 ORDER BY key
@@ -45,6 +45,7 @@ func (q *Queries) ListEnvironmentVariablesForEnvironment(ctx context.Context, en
 		if err := rows.Scan(
 			&i.ID,
 			&i.EnvironmentID,
+			&i.WorkspaceID,
 			&i.Key,
 			&i.Value,
 			&i.CreatedAt,
@@ -66,7 +67,7 @@ VALUES ($1, $2, $3)
 ON CONFLICT (environment_id, key) DO UPDATE
 SET value = EXCLUDED.value,
     updated_at = now()
-RETURNING id, environment_id, key, value, created_at, updated_at
+RETURNING id, environment_id, workspace_id, key, value, created_at, updated_at
 `
 
 type UpsertEnvironmentVariableParams struct {
@@ -81,6 +82,7 @@ func (q *Queries) UpsertEnvironmentVariable(ctx context.Context, arg UpsertEnvir
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Key,
 		&i.Value,
 		&i.CreatedAt,

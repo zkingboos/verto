@@ -1,5 +1,6 @@
 -- Verto — canonical schema (read by sqlc).
 -- Runtime source of truth: db/migrations/*.sql (goose). Keep in sync.
+-- RLS policies, triggers and the verto_tenant role live in migration 0009_rls_workspace.sql.
 
 CREATE TABLE workspaces (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -21,8 +22,9 @@ CREATE TABLE apps (
 );
 
 CREATE TABLE environments (
-    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    app_id     uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id       uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     name       text NOT NULL,
     namespace  text NOT NULL,
     mode       text NOT NULL DEFAULT 'auto',
@@ -34,6 +36,7 @@ CREATE TABLE environments (
 CREATE TABLE deploy_tokens (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     app_id         uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     token_hash     text NOT NULL UNIQUE,
     environment_id uuid REFERENCES environments(id) ON DELETE CASCADE,
     revoked_at     timestamptz,
@@ -53,6 +56,7 @@ CREATE TABLE deploys (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     app_id         uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
     environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     sha            text NOT NULL,
     image          text NOT NULL,
     state          text NOT NULL DEFAULT 'pending',
@@ -66,8 +70,9 @@ CREATE TABLE deploys (
 CREATE INDEX deploys_pending_idx ON deploys (created_at) WHERE state = 'pending';
 
 CREATE TABLE deploy_events (
-    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    deploy_id  uuid NOT NULL REFERENCES deploys(id) ON DELETE CASCADE,
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    deploy_id    uuid NOT NULL REFERENCES deploys(id) ON DELETE CASCADE,
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     stage      text NOT NULL,
     detail     text,
     created_at timestamptz NOT NULL DEFAULT now()
@@ -82,6 +87,7 @@ CREATE INDEX deploy_events_deploy_idx ON deploy_events (deploy_id, created_at);
 CREATE TABLE managed_resources (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     kind           text NOT NULL,
     name           text NOT NULL,
     access_key_id  text NOT NULL DEFAULT '',
@@ -98,6 +104,7 @@ CREATE TABLE managed_resources (
 CREATE TABLE access_policies (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     environment_id uuid NOT NULL UNIQUE REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     provider       text NOT NULL,
     allowed_emails text NOT NULL DEFAULT '',
     app_id         text NOT NULL DEFAULT '',
@@ -114,6 +121,7 @@ CREATE TABLE access_policies (
 CREATE TABLE environment_integrations (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     kind           text NOT NULL,
     external_id    text NOT NULL DEFAULT '',
     value          text NOT NULL DEFAULT '',
@@ -137,6 +145,7 @@ CREATE TABLE users (
 CREATE TABLE environment_variables (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     key            text NOT NULL,
     value          text NOT NULL DEFAULT '',
     created_at     timestamptz NOT NULL DEFAULT now(),
@@ -149,6 +158,7 @@ CREATE TABLE environment_variables (
 CREATE TABLE environment_domains (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     host           text NOT NULL,
     path           text NOT NULL DEFAULT '/',
     created_at     timestamptz NOT NULL DEFAULT now(),

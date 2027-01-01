@@ -14,7 +14,7 @@ import (
 const createEnvironmentDomain = `-- name: CreateEnvironmentDomain :one
 INSERT INTO environment_domains (environment_id, host, path)
 VALUES ($1, $2, $3)
-RETURNING id, environment_id, host, path, created_at
+RETURNING id, environment_id, workspace_id, host, path, created_at
 `
 
 type CreateEnvironmentDomainParams struct {
@@ -29,6 +29,7 @@ func (q *Queries) CreateEnvironmentDomain(ctx context.Context, arg CreateEnviron
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Host,
 		&i.Path,
 		&i.CreatedAt,
@@ -52,7 +53,7 @@ func (q *Queries) DeleteEnvironmentDomain(ctx context.Context, arg DeleteEnviron
 }
 
 const getEnvironmentDomain = `-- name: GetEnvironmentDomain :one
-SELECT id, environment_id, host, path, created_at
+SELECT id, environment_id, workspace_id, host, path, created_at
 FROM environment_domains
 WHERE id = $1 AND environment_id = $2
 `
@@ -68,6 +69,7 @@ func (q *Queries) GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDo
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Host,
 		&i.Path,
 		&i.CreatedAt,
@@ -76,7 +78,7 @@ func (q *Queries) GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDo
 }
 
 const listEnvironmentDomainsForEnvironment = `-- name: ListEnvironmentDomainsForEnvironment :many
-SELECT id, environment_id, host, path, created_at
+SELECT id, environment_id, workspace_id, host, path, created_at
 FROM environment_domains
 WHERE environment_id = $1
 ORDER BY host, path
@@ -94,6 +96,7 @@ func (q *Queries) ListEnvironmentDomainsForEnvironment(ctx context.Context, envi
 		if err := rows.Scan(
 			&i.ID,
 			&i.EnvironmentID,
+			&i.WorkspaceID,
 			&i.Host,
 			&i.Path,
 			&i.CreatedAt,

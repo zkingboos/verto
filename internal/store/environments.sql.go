@@ -14,7 +14,7 @@ import (
 const createEnvironment = `-- name: CreateEnvironment :one
 INSERT INTO environments (app_id, name, namespace, mode)
 VALUES ($1, $2, $3, $4)
-RETURNING id, app_id, name, namespace, mode, created_at
+RETURNING id, app_id, workspace_id, name, namespace, mode, created_at
 `
 
 type CreateEnvironmentParams struct {
@@ -35,6 +35,7 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 	err := row.Scan(
 		&i.ID,
 		&i.AppID,
+		&i.WorkspaceID,
 		&i.Name,
 		&i.Namespace,
 		&i.Mode,
@@ -53,7 +54,7 @@ func (q *Queries) DeleteEnvironment(ctx context.Context, id pgtype.UUID) error {
 }
 
 const getEnvironmentByName = `-- name: GetEnvironmentByName :one
-SELECT id, app_id, name, namespace, mode, created_at
+SELECT id, app_id, workspace_id, name, namespace, mode, created_at
 FROM environments
 WHERE app_id = $1 AND name = $2
 `
@@ -69,6 +70,7 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, arg GetEnvironmentBy
 	err := row.Scan(
 		&i.ID,
 		&i.AppID,
+		&i.WorkspaceID,
 		&i.Name,
 		&i.Namespace,
 		&i.Mode,
@@ -107,7 +109,7 @@ func (q *Queries) ListEnvironmentNamespacesForCluster(ctx context.Context, clust
 }
 
 const listEnvironmentsForApp = `-- name: ListEnvironmentsForApp :many
-SELECT id, app_id, name, namespace, mode, created_at
+SELECT id, app_id, workspace_id, name, namespace, mode, created_at
 FROM environments
 WHERE app_id = $1
 ORDER BY name
@@ -125,6 +127,7 @@ func (q *Queries) ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID)
 		if err := rows.Scan(
 			&i.ID,
 			&i.AppID,
+			&i.WorkspaceID,
 			&i.Name,
 			&i.Namespace,
 			&i.Mode,

@@ -12,7 +12,7 @@ import (
 )
 
 const getAccessPolicyForEnvironment = `-- name: GetAccessPolicyForEnvironment :one
-SELECT id, environment_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at
+SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at
 FROM access_policies WHERE environment_id = $1
 `
 
@@ -22,6 +22,7 @@ func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, environment
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Provider,
 		&i.AllowedEmails,
 		&i.AppID,
@@ -34,7 +35,7 @@ func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, environment
 }
 
 const getEnvironmentIntegration = `-- name: GetEnvironmentIntegration :one
-SELECT id, environment_id, kind, external_id, value, created_at
+SELECT id, environment_id, workspace_id, kind, external_id, value, created_at
 FROM environment_integrations WHERE environment_id = $1 AND kind = $2
 `
 
@@ -49,6 +50,7 @@ func (q *Queries) GetEnvironmentIntegration(ctx context.Context, arg GetEnvironm
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Kind,
 		&i.ExternalID,
 		&i.Value,
@@ -58,7 +60,7 @@ func (q *Queries) GetEnvironmentIntegration(ctx context.Context, arg GetEnvironm
 }
 
 const listEnvironmentIntegrationsForEnvironment = `-- name: ListEnvironmentIntegrationsForEnvironment :many
-SELECT id, environment_id, kind, external_id, value, created_at
+SELECT id, environment_id, workspace_id, kind, external_id, value, created_at
 FROM environment_integrations WHERE environment_id = $1 ORDER BY kind
 `
 
@@ -74,6 +76,7 @@ func (q *Queries) ListEnvironmentIntegrationsForEnvironment(ctx context.Context,
 		if err := rows.Scan(
 			&i.ID,
 			&i.EnvironmentID,
+			&i.WorkspaceID,
 			&i.Kind,
 			&i.ExternalID,
 			&i.Value,
@@ -99,7 +102,7 @@ SET provider = EXCLUDED.provider,
     aud = EXCLUDED.aud,
     policy_id = EXCLUDED.policy_id,
     updated_at = now()
-RETURNING id, environment_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at
 `
 
 type UpsertAccessPolicyParams struct {
@@ -124,6 +127,7 @@ func (q *Queries) UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicy
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Provider,
 		&i.AllowedEmails,
 		&i.AppID,
@@ -141,7 +145,7 @@ VALUES ($1, $2, $3, $4)
 ON CONFLICT (environment_id, kind) DO UPDATE
 SET external_id = EXCLUDED.external_id,
     value = EXCLUDED.value
-RETURNING id, environment_id, kind, external_id, value, created_at
+RETURNING id, environment_id, workspace_id, kind, external_id, value, created_at
 `
 
 type UpsertEnvironmentIntegrationParams struct {
@@ -162,6 +166,7 @@ func (q *Queries) UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEn
 	err := row.Scan(
 		&i.ID,
 		&i.EnvironmentID,
+		&i.WorkspaceID,
 		&i.Kind,
 		&i.ExternalID,
 		&i.Value,

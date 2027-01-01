@@ -1,7 +1,7 @@
 -- name: CreateDeployToken :one
 INSERT INTO deploy_tokens (app_id, token_hash, environment_id)
 VALUES ($1, $2, $3)
-RETURNING id, app_id, token_hash, environment_id, created_at;
+RETURNING id, app_id, workspace_id, token_hash, environment_id, created_at;
 
 -- Tokens listed for the app page (never the plain value — only the hash).
 -- name: ListDeployTokensForApp :many

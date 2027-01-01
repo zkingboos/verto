@@ -11,6 +11,7 @@ import (
 type AccessPolicy struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Provider      string
 	AllowedEmails string
 	AppID         string
@@ -56,6 +57,7 @@ type Deploy struct {
 	ID            pgtype.UUID
 	AppID         pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Sha           string
 	Image         string
 	State         string
@@ -66,16 +68,18 @@ type Deploy struct {
 }
 
 type DeployEvent struct {
-	ID        pgtype.UUID
-	DeployID  pgtype.UUID
-	Stage     string
-	Detail    *string
-	CreatedAt pgtype.Timestamptz
+	ID          pgtype.UUID
+	DeployID    pgtype.UUID
+	WorkspaceID pgtype.UUID
+	Stage       string
+	Detail      *string
+	CreatedAt   pgtype.Timestamptz
 }
 
 type DeployToken struct {
 	ID            pgtype.UUID
 	AppID         pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	TokenHash     string
 	EnvironmentID pgtype.UUID
 	RevokedAt     pgtype.Timestamptz
@@ -83,17 +87,19 @@ type DeployToken struct {
 }
 
 type Environment struct {
-	ID        pgtype.UUID
-	AppID     pgtype.UUID
-	Name      string
-	Namespace string
-	Mode      string
-	CreatedAt pgtype.Timestamptz
+	ID          pgtype.UUID
+	AppID       pgtype.UUID
+	WorkspaceID pgtype.UUID
+	Name        string
+	Namespace   string
+	Mode        string
+	CreatedAt   pgtype.Timestamptz
 }
 
 type EnvironmentDomain struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Host          string
 	Path          string
 	CreatedAt     pgtype.Timestamptz
@@ -102,6 +108,7 @@ type EnvironmentDomain struct {
 type EnvironmentIntegration struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Kind          string
 	ExternalID    string
 	Value         string
@@ -111,6 +118,7 @@ type EnvironmentIntegration struct {
 type EnvironmentVariable struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Key           string
 	Value         string
 	CreatedAt     pgtype.Timestamptz
@@ -120,6 +128,7 @@ type EnvironmentVariable struct {
 type ManagedResource struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	Kind          string
 	Name          string
 	AccessKeyID   string

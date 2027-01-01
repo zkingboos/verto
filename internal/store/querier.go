@@ -24,6 +24,7 @@ type Querier interface {
 	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
+	CurrentWorkspaceScope(ctx context.Context) (string, error)
 	DeleteEnvironment(ctx context.Context, id pgtype.UUID) error
 	DeleteEnvironmentDomain(ctx context.Context, arg DeleteEnvironmentDomainParams) error
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
@@ -63,6 +64,10 @@ type Querier interface {
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
 	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
+	// Transaction-local RLS scope helpers (infrastructure GUC, not domain SQL).
+	// verto_current_workspace() in migration 0009 reads this setting; policies
+	// fail closed while it is empty.
+	SetWorkspaceScope(ctx context.Context, workspaceID pgtype.UUID) (string, error)
 	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error

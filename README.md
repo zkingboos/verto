@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 16 (expandable per-metric charts).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, **per-metric expandable charts** open at `/metrics/{key}`, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 17 (row-level security per workspace).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, **per-metric expandable charts** open at `/metrics/{key}`, the database enforces **row-level security per workspace** (denormalized `workspace_id` + `workspace_isolation` policies that fail closed, proven by `TestRLSWorkspaceIsolation` against a real restricted role), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -411,6 +411,37 @@ server and asserts the range-specific `step`, the rendered chart stats and the
 range buttons; `internal/metrics/metrics_test.go` covers range parsing,
 query lookup and chart building.
 
+### Row-level security per workspace
+
+Migration `0009_rls_workspace.sql` adds a denormalized `workspace_id` to every
+tenant table (`environments`, `deploy_tokens`, `deploys`, `deploy_events`,
+`managed_resources`, `environment_variables`, `environment_domains`,
+`access_policies`, `environment_integrations`), backfills it from the parent
+row, keeps it filled on every insert with `BEFORE INSERT` triggers (existing
+inserts keep working), indexes it, and enables **Postgres row-level security**
+with a `workspace_isolation` policy: a row is visible/writable only when its
+`workspace_id` matches `verto_current_workspace()` (the `verto.workspace_id`
+transaction-local GUC; `workspaces` is compared by `id` instead). With no scope
+set, the policy **fails closed** — zero rows visible, writes rejected. The
+migration also creates a `NOLOGIN verto_tenant` group role with grants on the
+tenant tables, so a restricted runtime login role (`GRANT verto_tenant TO
+verto_app`) can run fully scoped. The RLS GUC helpers live in
+`db/query/rls.sql` (infrastructure, not domain SQL) and
+`store.WithWorkspaceScope(ctx, db, workspaceID, fn)` opens a transaction, sets
+the scope and runs the callback through it — a policy violation aborts the
+whole transaction, which is why each expected-failing write in
+`TestRLSWorkspaceIsolation` runs in its own scoped transaction.
+
+The central keeps running in **owner mode** today (the owner role/superuser
+bypasses RLS), so existing behavior is unchanged; the follow-up path is to run
+per-request work inside `WithWorkspaceScope` with a `verto_tenant`-derived
+login. `TestRLSWorkspaceIsolation` proves the isolation itself: against a real
+Postgres it creates a login role granted `verto_tenant`, seeds two workspaces
+with rows, scopes a connection to workspace A and asserts it can read/write
+workspace A's rows, cannot insert/update into workspace B (`row-level security`
+WITH CHECK violations), and that cross-workspace deletes and selects match zero
+rows.
+
 ## Code layout
 
 ```
@@ -447,9 +478,10 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–16 (the original roadmap plus environment variables, domains +
+Phases 0–17 (the original roadmap plus environment variables, domains +
 Ingress, environment removal with data teardown, secrets inventory, agent RPC
 health/logs/clusters, built-in browsers + shared services, dependency map +
-tenant Health tab, and expandable per-metric charts) are implemented. The
-remaining design feature being built next is RLS per workspace. GitHub Actions CI runs
+tenant Health tab, expandable per-metric charts, and row-level security per
+workspace) are implemented. The remaining design feature being built next is
+the `env.js` runtime for `NEXT_PUBLIC_*` variables. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

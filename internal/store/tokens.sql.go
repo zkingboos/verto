@@ -14,7 +14,7 @@ import (
 const createDeployToken = `-- name: CreateDeployToken :one
 INSERT INTO deploy_tokens (app_id, token_hash, environment_id)
 VALUES ($1, $2, $3)
-RETURNING id, app_id, token_hash, environment_id, created_at
+RETURNING id, app_id, workspace_id, token_hash, environment_id, created_at
 `
 
 type CreateDeployTokenParams struct {
@@ -26,6 +26,7 @@ type CreateDeployTokenParams struct {
 type CreateDeployTokenRow struct {
 	ID            pgtype.UUID
 	AppID         pgtype.UUID
+	WorkspaceID   pgtype.UUID
 	TokenHash     string
 	EnvironmentID pgtype.UUID
 	CreatedAt     pgtype.Timestamptz
@@ -37,6 +38,7 @@ func (q *Queries) CreateDeployToken(ctx context.Context, arg CreateDeployTokenPa
 	err := row.Scan(
 		&i.ID,
 		&i.AppID,
+		&i.WorkspaceID,
 		&i.TokenHash,
 		&i.EnvironmentID,
 		&i.CreatedAt,

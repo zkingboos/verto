@@ -1,7 +1,7 @@
 -- name: CreateDeploy :one
 INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, app_id, environment_id, sha, image, state, created_at;
+RETURNING id, app_id, environment_id, workspace_id, sha, image, state, created_at;
 
 -- A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 -- name: SupersedePendingForEnvironment :exec
@@ -42,11 +42,11 @@ JOIN workspaces w ON w.id = a.workspace_id;
 UPDATE deploys SET state = $2, updated_at = now() WHERE id = $1;
 
 -- name: GetDeploy :one
-SELECT id, app_id, environment_id, sha, image, state, run_url, actor, created_at, updated_at
+SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor, created_at, updated_at
 FROM deploys WHERE id = $1;
 
 -- name: ListDeploysForEnvironment :many
-SELECT id, app_id, environment_id, sha, image, state, run_url, actor, created_at, updated_at
+SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor, created_at, updated_at
 FROM deploys WHERE environment_id = $1
 ORDER BY created_at DESC LIMIT $2;
 
