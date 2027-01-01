@@ -21,8 +21,14 @@ type Config struct {
 	// (e.g. k3d-dev-a). Empty means the kubectl default context.
 	KubectlContext string
 
-	// recipe source in dev (file://). In prod this would be the GitHub Contents API.
-	RecipeRoot string
+	// recipe source: GitHub Contents API when a GitHub App (or token) is
+	// configured, otherwise the local disk (file://) in dev.
+	RecipeRoot              string
+	GitHubAppID             int64
+	GitHubAppPrivateKeyFile string
+	GitHubInstallationID    int64
+	GitHubToken             string
+	GitHubAPIURL            string
 
 	// managed provisioning: admin endpoints configured once on the central.
 	// Empty disables the corresponding provisioner.
@@ -43,31 +49,47 @@ type Config struct {
 
 func Load() Config {
 	return Config{
-		Addr:             getenv("VERTO_ADDR", ":8080"),
-		DatabaseURL:      getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
-		CentralURL:       getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
-		Cluster:          getenv("VERTO_CLUSTER", "cluster01"),
-		AgentToken:       getenv("VERTO_AGENT_TOKEN", ""),
-		DryRun:           getenvBool("VERTO_AGENT_DRY_RUN", false),
-		KubectlContext:   getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
-		RecipeRoot:       getenv("VERTO_RECIPE_ROOT", "deploy/example"),
-		PGAdminDSN:       getenv("VERTO_PG_ADMIN_DSN", ""),
-		RedisAdminURL:    getenv("VERTO_REDIS_ADMIN_URL", ""),
-		GarageAdminURL:   getenv("VERTO_GARAGE_ADMIN_URL", ""),
-		GarageAdminToken: getenv("VERTO_GARAGE_ADMIN_TOKEN", ""),
-		S3Endpoint:       getenv("VERTO_S3_ENDPOINT", ""),
-		S3Region:         getenv("VERTO_S3_REGION", ""),
-		PGPublicHost:     getenv("VERTO_PG_PUBLIC_HOST", ""),
-		PGPublicPort:     getenv("VERTO_PG_PUBLIC_PORT", ""),
-		RedisPublicHost:  getenv("VERTO_REDIS_PUBLIC_HOST", ""),
-		RedisPublicPort:  getenv("VERTO_REDIS_PUBLIC_PORT", ""),
-		PollHold:         25 * time.Second,
+		Addr:                    getenv("VERTO_ADDR", ":8080"),
+		DatabaseURL:             getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
+		CentralURL:              getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
+		Cluster:                 getenv("VERTO_CLUSTER", "cluster01"),
+		AgentToken:              getenv("VERTO_AGENT_TOKEN", ""),
+		DryRun:                  getenvBool("VERTO_AGENT_DRY_RUN", false),
+		KubectlContext:          getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
+		RecipeRoot:              getenv("VERTO_RECIPE_ROOT", "deploy/example"),
+		GitHubAppID:             getenvInt64("VERTO_GITHUB_APP_ID", 0),
+		GitHubAppPrivateKeyFile: getenv("VERTO_GITHUB_APP_PRIVATE_KEY_FILE", ""),
+		GitHubInstallationID:    getenvInt64("VERTO_GITHUB_INSTALLATION_ID", 0),
+		GitHubToken:             getenv("VERTO_GITHUB_TOKEN", ""),
+		GitHubAPIURL:            getenv("VERTO_GITHUB_API_URL", "https://api.github.com"),
+		PGAdminDSN:              getenv("VERTO_PG_ADMIN_DSN", ""),
+		RedisAdminURL:           getenv("VERTO_REDIS_ADMIN_URL", ""),
+		GarageAdminURL:          getenv("VERTO_GARAGE_ADMIN_URL", ""),
+		GarageAdminToken:        getenv("VERTO_GARAGE_ADMIN_TOKEN", ""),
+		S3Endpoint:              getenv("VERTO_S3_ENDPOINT", ""),
+		S3Region:                getenv("VERTO_S3_REGION", ""),
+		PGPublicHost:            getenv("VERTO_PG_PUBLIC_HOST", ""),
+		PGPublicPort:            getenv("VERTO_PG_PUBLIC_PORT", ""),
+		RedisPublicHost:         getenv("VERTO_REDIS_PUBLIC_HOST", ""),
+		RedisPublicPort:         getenv("VERTO_REDIS_PUBLIC_PORT", ""),
+		PollHold:                25 * time.Second,
 	}
 }
 
 func getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return def
+}
+
+func getenvInt64(key string, def int64) int64 {
+	if v := os.Getenv(key); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return def
+		}
+		return n
 	}
 	return def
 }

@@ -1,0 +1,432 @@
+package deploy
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// TokenSource yields a bearer token for the GitHub API. repo is the
+// "owner/name" repository being accessed; app token sources use it to resolve
+// the installation when no installation id is configured.
+type TokenSource interface {
+	Token(ctx context.Context, repo string) (string, error)
+}
+
+// StaticTokenSource returns a fixed token (dev or tests).
+type StaticTokenSource struct{ TokenValue string }
+
+func (s StaticTokenSource) Token(context.Context, string) (string, error) {
+	return s.TokenValue, nil
+}
+
+// GitHubAppTokenSource authenticates as a GitHub App: it signs a short-lived
+// JWT with the app private key, resolves the installation for the repo when
+// needed, and caches the ephemeral installation access token until shortly
+// before it expires (no stored PATs).
+type GitHubAppTokenSource struct {
+	appID          int64
+	installationID int64
+	key            *rsa.PrivateKey
+	apiBase        string
+	client         *http.Client
+	now            func() time.Time
+
+	mu         sync.Mutex
+	tokens     map[int64]cachedInstallationToken
+	installIDs map[string]int64
+}
+
+type cachedInstallationToken struct {
+	token   string
+	expires time.Time
+}
+
+// NewGitHubAppTokenSource parses the PEM private key (PKCS#1 or PKCS#8 RSA)
+// and builds the token source. baseURL defaults to https://api.github.com.
+func NewGitHubAppTokenSource(appID, installationID int64, pemBytes []byte, baseURL string, client *http.Client) (*GitHubAppTokenSource, error) {
+	if appID <= 0 {
+		return nil, errors.New("github app id is required")
+	}
+	key, err := parseRSAPrivateKey(pemBytes)
+	if err != nil {
+		return nil, err
+	}
+	if baseURL == "" {
+		baseURL = "https://api.github.com"
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	return &GitHubAppTokenSource{
+		appID:          appID,
+		installationID: installationID,
+		key:            key,
+		apiBase:        strings.TrimRight(baseURL, "/"),
+		client:         client,
+		now:            time.Now,
+		tokens:         map[int64]cachedInstallationToken{},
+		installIDs:     map[string]int64{},
+	}, nil
+}
+
+func parseRSAPrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode(pemBytes)
+	if block == nil {
+		return nil, errors.New("github app private key: no PEM block found")
+	}
+	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return k, nil
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("github app private key: %w", err)
+	}
+	k, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("github app private key: not an RSA key")
+	}
+	return k, nil
+}
+
+// appJWT builds the RS256 JWT GitHub Apps use to authenticate as the app.
+func (s *GitHubAppTokenSource) appJWT() (string, error) {
+	now := s.now()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	payload, err := json.Marshal(map[string]any{
+		"iat": now.Add(-60 * time.Second).Unix(),
+		"exp": now.Add(9 * time.Minute).Unix(),
+		"iss": s.appID,
+	})
+	if err != nil {
+		return "", err
+	}
+	claims := base64.RawURLEncoding.EncodeToString(payload)
+	signingInput := header + "." + claims
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, s.key, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", fmt.Errorf("sign github app jwt: %w", err)
+	}
+	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
+}
+
+func (s *GitHubAppTokenSource) Token(ctx context.Context, repo string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	instID := s.installationID
+	if instID == 0 {
+		var ok bool
+		instID, ok = s.installIDs[repo]
+		if !ok {
+			var err error
+			instID, err = s.lookupInstallation(ctx, repo)
+			if err != nil {
+				return "", err
+			}
+			s.installIDs[repo] = instID
+		}
+	}
+	if cached, ok := s.tokens[instID]; ok && s.now().Before(cached.expires.Add(-2*time.Minute)) {
+		return cached.token, nil
+	}
+
+	jwt, err := s.appJWT()
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		fmt.Sprintf("%s/app/installations/%d/access_tokens", s.apiBase, instID), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("create installation token: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("create installation token: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out struct {
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expires_at"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("create installation token: decode: %w", err)
+	}
+	if out.Token == "" {
+		return "", errors.New("create installation token: empty token in response")
+	}
+	expires := s.now().Add(time.Hour)
+	if out.ExpiresAt != "" {
+		if t, err := time.Parse(time.RFC3339, out.ExpiresAt); err == nil {
+			expires = t
+		}
+	}
+	s.tokens[instID] = cachedInstallationToken{token: out.Token, expires: expires}
+	return out.Token, nil
+}
+
+func (s *GitHubAppTokenSource) lookupInstallation(ctx context.Context, repo string) (int64, error) {
+	if !strings.Contains(repo, "/") {
+		return 0, fmt.Errorf("invalid repo %q (want owner/name)", repo)
+	}
+	jwt, err := s.appJWT()
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		s.apiBase+"/repos/"+repo+"/installation", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("lookup installation for %s: %w", repo, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, fmt.Errorf("lookup installation for %s: HTTP %d: %s", repo, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return 0, fmt.Errorf("lookup installation for %s: decode: %w", repo, err)
+	}
+	if out.ID == 0 {
+		return 0, fmt.Errorf("lookup installation for %s: empty id", repo)
+	}
+	return out.ID, nil
+}
+
+type cachedFile struct {
+	etag    string
+	content []byte
+}
+
+// GitHubSource reads deploy.yaml and its manifest directory through the GitHub
+// Contents API (no clone, no disk), authenticating as a GitHub App and using
+// ETag/If-None-Match conditional requests with an in-memory content cache.
+type GitHubSource struct {
+	apiBase string
+	tokens  TokenSource
+	client  *http.Client
+
+	mu    sync.Mutex
+	cache map[string]cachedFile // key: repo/path@ref
+}
+
+func NewGitHubSource(apiBase string, tokens TokenSource) *GitHubSource {
+	if apiBase == "" {
+		apiBase = "https://api.github.com"
+	}
+	return &GitHubSource{
+		apiBase: strings.TrimRight(apiBase, "/"),
+		tokens:  tokens,
+		client:  &http.Client{Timeout: 20 * time.Second},
+		cache:   map[string]cachedFile{},
+	}
+}
+
+type githubEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Type string `json:"type"`
+}
+
+// Load reads the recipe at path (ref = commit SHA or branch) and every
+// .yaml/.yml file in its manifests directory, sorted by name.
+func (g *GitHubSource) Load(ctx context.Context, repo, recipePath, ref string) (*Recipe, error) {
+	cleanRecipe := strings.TrimPrefix(path.Clean("/"+recipePath), "/")
+	if cleanRecipe == "" || cleanRecipe == "." {
+		return nil, errors.New("recipe path is required")
+	}
+	data, err := g.getFile(ctx, repo, cleanRecipe, ref)
+	if err != nil {
+		return nil, fmt.Errorf("read recipe %s/%s: %w", repo, cleanRecipe, err)
+	}
+	var rf recipeFile
+	if err := yaml.Unmarshal(data, &rf); err != nil {
+		return nil, fmt.Errorf("parse recipe %s/%s: %w", repo, cleanRecipe, err)
+	}
+
+	manifestDir := path.Clean(path.Join(path.Dir(cleanRecipe), rf.Manifests))
+	manifestDir = strings.TrimPrefix(manifestDir, "/")
+	if rf.Manifests == "" {
+		manifestDir = path.Dir(cleanRecipe)
+	}
+	if manifestDir == "." {
+		manifestDir = ""
+	}
+	entries, err := g.listDir(ctx, repo, manifestDir, ref)
+	if err != nil {
+		return nil, fmt.Errorf("list manifests %s/%s: %w", repo, manifestDir, err)
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Type != "file" {
+			continue
+		}
+		if strings.HasSuffix(e.Name, ".yaml") || strings.HasSuffix(e.Name, ".yml") {
+			names = append(names, e.Name)
+		}
+	}
+	sort.Strings(names)
+
+	recipe := &Recipe{App: rf.App, Image: rf.Image, Manifests: []Manifest{}}
+	for _, name := range names {
+		filePath := path.Join(manifestDir, name)
+		filePath = strings.TrimPrefix(filePath, "/")
+		content, err := g.getFile(ctx, repo, filePath, ref)
+		if err != nil {
+			return nil, fmt.Errorf("read manifest %s: %w", filePath, err)
+		}
+		recipe.Manifests = append(recipe.Manifests, Manifest{Name: name, Content: string(content)})
+	}
+	return recipe, nil
+}
+
+func (g *GitHubSource) authHeader(ctx context.Context, repo string) (string, error) {
+	if g.tokens == nil {
+		return "", nil
+	}
+	tok, err := g.tokens.Token(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	if tok == "" {
+		return "", nil
+	}
+	return "Bearer " + tok, nil
+}
+
+func (g *GitHubSource) contentsURL(repo, filePath, ref string) string {
+	u := g.apiBase + "/repos/" + repo + "/contents/" + escapePath(filePath)
+	if ref != "" {
+		u += "?ref=" + url.QueryEscape(ref)
+	}
+	return u
+}
+
+func escapePath(p string) string {
+	if p == "" {
+		return ""
+	}
+	parts := strings.Split(p, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+// getFile fetches a raw file with conditional requests. A 304 returns the
+// cached content without re-downloading; key = repo/path@ref.
+func (g *GitHubSource) getFile(ctx context.Context, repo, filePath, ref string) ([]byte, error) {
+	key := repo + "/" + filePath + "@" + ref
+	g.mu.Lock()
+	cached, hasCached := g.cache[key]
+	g.mu.Unlock()
+
+	auth, err := g.authHeader(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.contentsURL(repo, filePath, ref), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github.raw+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if hasCached && cached.etag != "" {
+		req.Header.Set("If-None-Match", cached.etag)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		if !hasCached {
+			return nil, errors.New("HTTP 304 without cached content")
+		}
+		return cached.content, nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	if etag := resp.Header.Get("ETag"); etag != "" {
+		g.mu.Lock()
+		g.cache[key] = cachedFile{etag: etag, content: body}
+		g.mu.Unlock()
+	}
+	return body, nil
+}
+
+func (g *GitHubSource) listDir(ctx context.Context, repo, dir, ref string) ([]githubEntry, error) {
+	auth, err := g.authHeader(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.contentsURL(repo, dir, ref), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var entries []githubEntry
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("decode directory listing: %w", err)
+	}
+	return entries, nil
+}

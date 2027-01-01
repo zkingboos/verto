@@ -64,7 +64,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 
 	q := store.New(pool)
 	svc := deploy.NewService(q)
-	recipes := deploy.FileSource{Root: cfg.RecipeRoot}
+	recipes, err := deploy.NewRecipeSource(cfg)
+	if err != nil {
+		return fmt.Errorf("recipe source: %w", err)
+	}
 	srv := api.NewServer(cfg, svc, q, recipes)
 
 	httpServer := &http.Server{

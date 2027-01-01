@@ -219,7 +219,7 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.ClaimNextDeployForClusterRow) {
-	recipe, err := s.recipes.Load(r.Context(), row.Repo, row.RecipePath)
+	recipe, err := s.recipes.Load(r.Context(), row.Repo, row.RecipePath, row.Sha)
 	if err != nil {
 		log.Printf("error loading recipe for job %s: %v", deploy.UUIDString(row.ID), err)
 		writeErr(w, http.StatusInternalServerError, "failed to load recipe")

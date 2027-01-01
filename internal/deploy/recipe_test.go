@@ -28,7 +28,7 @@ func TestFileSourceLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, err := (FileSource{Root: root}).Load(context.Background(), "ignored/repo", "deploy.yaml")
+	r, err := (FileSource{Root: root}).Load(context.Background(), "ignored/repo", "deploy.yaml", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestFileSourceLoad(t *testing.T) {
 }
 
 func TestFileSourceMissingRecipe(t *testing.T) {
-	_, err := (FileSource{Root: t.TempDir()}).Load(context.Background(), "r", "deploy.yaml")
+	_, err := (FileSource{Root: t.TempDir()}).Load(context.Background(), "r", "deploy.yaml", "")
 	if err == nil {
 		t.Error("expected an error for a missing recipe")
 	}

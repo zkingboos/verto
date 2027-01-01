@@ -24,10 +24,11 @@ type Recipe struct {
 	Manifests []Manifest `json:"manifests"`
 }
 
-// RecipeSource loads an app's recipe. In dev it is the disk (file://);
-// in production it would be the GitHub Contents API (repo + path, no clone).
+// RecipeSource loads an app's recipe and manifests. Implementations: disk
+// (FileSource, dev) and GitHub Contents API (GitHubSource, production).
+// ref is the commit SHA or branch to read from (ignored by FileSource).
 type RecipeSource interface {
-	Load(ctx context.Context, repo, path string) (*Recipe, error)
+	Load(ctx context.Context, repo, path, ref string) (*Recipe, error)
 }
 
 type recipeFile struct {
@@ -40,7 +41,7 @@ type recipeFile struct {
 // relative to it and the manifests directory is relative to the recipe file.
 type FileSource struct{ Root string }
 
-func (f FileSource) Load(_ context.Context, _, path string) (*Recipe, error) {
+func (f FileSource) Load(_ context.Context, _, path, _ string) (*Recipe, error) {
 	recipePath := filepath.Join(f.Root, path)
 	data, err := os.ReadFile(recipePath)
 	if err != nil {
