@@ -122,7 +122,7 @@ templ AppPage(chrome Chrome, wsName string, appName string, repo string, envs []
 	}
 }
 
-templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, metricViews []MetricView, deploys []DeployRow) {
+templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, variables []VariableView, metricViews []MetricView, deploys []DeployRow) {
 	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
@@ -182,6 +182,50 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 				</div>
 				<div class="sub" style="margin-top:8px">Values are injected in the <code>verto-managed</code> Secret (<code>SENTRY_DSN</code>) and as <code>%VERTO_SENTRY_DSN%</code>.</div>
 			}
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Variables</h3>
+			if len(variables) == 0 {
+				<div class="empty">No variables for this environment yet.</div>
+			} else {
+				<div class="tscroll">
+					<table>
+						<tr><th>variable</th><th>value</th><th>updated</th><th></th></tr>
+						for _, v := range variables {
+							<tr>
+								<td><code>{ v.Key }</code></td>
+								<td>
+									<code>{ v.Value }</code>
+									if v.Resolved != "" {
+										<span> → <code>{ v.Resolved }</code></span>
+									}
+								</td>
+								<td>{ v.Updated }</td>
+								<td>
+									<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/variables/delete" } style="display:inline">
+										<input type="hidden" name="key" value={ v.Key }>
+										<button type="submit" class="btn sm">Delete</button>
+									</form>
+								</td>
+							</tr>
+						}
+					</table>
+				</div>
+			}
+			<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/variables" } style="margin-top:10px">
+				<div class="actions" style="align-items:flex-end;gap:10px;flex-wrap:wrap">
+					<div class="field" style="margin:0;min-width:180px">
+						<label for="var-key">Key</label>
+						<input id="var-key" name="key" placeholder="LOG_LEVEL" autocomplete="off" required>
+					</div>
+					<div class="field" style="margin:0;min-width:240px;flex:1">
+						<label for="var-value">Value</label>
+						<input id="var-value" name="value" placeholder="info or %VERTO_DATABASE%" autocomplete="off">
+					</div>
+					<button type="submit" class="btn primary">Save variable</button>
+				</div>
+			</form>
+			<div class="sub" style="margin-top:8px">Variables are injected into the <code>verto-managed</code> Secret at deploy time. <code>%VERTO_*%</code> placeholders are resolved. Keys starting with <code>VERTO_</code> and keys managed by the Secret are reserved.</div>
 		</div>
 		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:10px">Metrics</h3>

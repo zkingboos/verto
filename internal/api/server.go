@@ -293,7 +293,17 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 			values.SentryDSN = in.Value
 		}
 	}
-	if values != (provision.Values{}) {
+	vars, err := s.q.ListEnvironmentVariablesForEnvironment(r.Context(), row.EnvironmentID)
+	if err != nil {
+		log.Printf("error listing variables for job %s: %v", deploy.UUIDString(row.ID), err)
+	}
+	if len(vars) > 0 {
+		values.Variables = make(map[string]string, len(vars))
+		for _, v := range vars {
+			values.Variables[v.Key] = provision.ResolvePlaceholders(v.Value, values)
+		}
+	}
+	if !values.IsEmpty() {
 		if secret, err := provision.SecretManifest(row.Namespace, values); err != nil {
 			log.Printf("error building secret for job %s: %v", deploy.UUIDString(row.ID), err)
 		} else if secret != "" {

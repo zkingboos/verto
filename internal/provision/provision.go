@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -349,7 +350,9 @@ func normalizeRedisAddr(raw string) string {
 }
 
 // Values are the environment's connection details injected into a deploy:
-// Secret entries and %VERTO_*% placeholders.
+// Secret entries and %VERTO_*% placeholders. Variables holds the environment's
+// plain variables saved from the UI (key -> value, placeholders already
+// resolved by the caller).
 type Values struct {
 	DatabaseURL       string
 	RedisURL          string
@@ -359,6 +362,14 @@ type Values struct {
 	S3Endpoint        string
 	S3Region          string
 	SentryDSN         string
+	Variables         map[string]string
+}
+
+// IsEmpty reports whether values carries anything to inject. Values contains a
+// map and is therefore not comparable with ==.
+func (v Values) IsEmpty() bool {
+	return v.DatabaseURL == "" && v.RedisURL == "" && v.S3Bucket == "" &&
+		v.SentryDSN == "" && len(v.Variables) == 0
 }
 
 // ValuesFor builds the Values for an environment from its managed resources.
@@ -400,6 +411,11 @@ func SecretManifest(namespace string, v Values) (string, error) {
 	}
 	if v.SentryDSN != "" {
 		data["SENTRY_DSN"] = v.SentryDSN
+	}
+	for k, val := range v.Variables {
+		if k != "" {
+			data[k] = val
+		}
 	}
 	if len(data) == 0 {
 		return "", nil
@@ -451,4 +467,38 @@ func ResolvePlaceholders(content string, v Values) string {
 		}
 	}
 	return content
+}
+
+// Errors returned when validating user-supplied environment variable keys.
+var (
+	ErrInvalidVariableKey  = errors.New("variable key must match ^[A-Za-z_][A-Za-z0-9_]*$")
+	ErrReservedVariableKey = errors.New("variable key is reserved (managed by Verto or the recipe Secret)")
+)
+
+var variableKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// reservedVariableKeys cannot be set as user variables: the central injects
+// them from managed resources/integrations, and the VERTO_ prefix is reserved
+// for the platform.
+var reservedVariableKeys = map[string]bool{
+	"DATABASE_URL":         true,
+	"REDIS_URL":            true,
+	"S3_BUCKET":            true,
+	"S3_ACCESS_KEY_ID":     true,
+	"S3_SECRET_ACCESS_KEY": true,
+	"S3_ENDPOINT":          true,
+	"S3_REGION":            true,
+	"SENTRY_DSN":           true,
+}
+
+// ValidateVariableKey checks a user-supplied environment variable key is a
+// valid identifier and does not collide with a managed/reserved key.
+func ValidateVariableKey(key string) error {
+	if !variableKeyPattern.MatchString(key) {
+		return ErrInvalidVariableKey
+	}
+	if strings.HasPrefix(key, "VERTO_") || reservedVariableKeys[key] {
+		return ErrReservedVariableKey
+	}
+	return nil
 }

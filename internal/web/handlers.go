@@ -13,6 +13,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/metrics"
@@ -222,7 +223,41 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
 	metricViews := h.environmentMetrics(ctx, env.Namespace)
-	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, metricViews, rows))
+	variableViews, err := h.environmentVariables(ctx, env.ID, resources, integrationViews)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, variableViews, metricViews, rows))
+}
+
+// environmentVariables loads the environment's plain variables and resolves
+// the %VERTO_*% placeholders locally for the resolved preview column.
+func (h *Handler) environmentVariables(ctx context.Context, envID pgtype.UUID, resources []store.ManagedResource, integrations []IntegrationView) ([]VariableView, error) {
+	vars, err := h.q.ListEnvironmentVariablesForEnvironment(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	values := h.prov.ValuesFor(resources)
+	for _, in := range integrations {
+		if in.Kind == "glitchtip" {
+			values.SentryDSN = in.Value
+		}
+	}
+	views := make([]VariableView, 0, len(vars))
+	for _, v := range vars {
+		resolved := provision.ResolvePlaceholders(v.Value, values)
+		if resolved == v.Value {
+			resolved = ""
+		}
+		views = append(views, VariableView{
+			Key:      v.Key,
+			Value:    v.Value,
+			Resolved: resolved,
+			Updated:  timeAgo(v.UpdatedAt),
+		})
+	}
+	return views, nil
 }
 
 // envHostname derives the environment's public hostname from the workspace

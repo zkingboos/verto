@@ -1,6 +1,7 @@
 package provision
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -241,5 +242,59 @@ func TestValuesFor(t *testing.T) {
 		v.S3SecretAccessKey != "s3secret" || v.S3Endpoint != "http://garage-admin:3900" ||
 		v.S3Region != "garage" {
 		t.Errorf("s3 values = %+v", v)
+	}
+}
+
+func TestSecretManifestWithVariables(t *testing.T) {
+	out, err := SecretManifest("acme-staging", Values{
+		DatabaseURL: "postgres://u:p@host:5432/db",
+		Variables: map[string]string{
+			"LOG_LEVEL": "info",
+			"FEATURE_X": "true",
+			"EMPTY_VAL": "",
+		},
+	})
+	if err != nil {
+		t.Fatalf("SecretManifest: %v", err)
+	}
+	for _, want := range []string{
+		"DATABASE_URL:", "LOG_LEVEL: info", "FEATURE_X: \"true\"", "EMPTY_VAL: \"\"",
+		"managed-by: verto",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("secret missing %q:\n%s", want, out)
+		}
+	}
+	// variables alone still produce a secret.
+	out, err = SecretManifest("ns", Values{Variables: map[string]string{"LOG_LEVEL": "debug"}})
+	if err != nil || !strings.Contains(out, "LOG_LEVEL: debug") {
+		t.Errorf("variables-only secret = %q, %v", out, err)
+	}
+	if (Values{Variables: map[string]string{"A": "b"}}).IsEmpty() {
+		t.Error("values with variables should not be empty")
+	}
+	if !(Values{}).IsEmpty() {
+		t.Error("zero values should be empty")
+	}
+}
+
+func TestValidateVariableKey(t *testing.T) {
+	valid := []string{"LOG_LEVEL", "_PRIVATE", "a1", "NEXT_PUBLIC_API_URL", "FEATURE_CHECKOUT_V2"}
+	for _, k := range valid {
+		if err := ValidateVariableKey(k); err != nil {
+			t.Errorf("ValidateVariableKey(%q) = %v, want nil", k, err)
+		}
+	}
+	invalid := []string{"", "1ABC", "lower-case", "WITH SPACE", "A.B", "KEY=1"}
+	for _, k := range invalid {
+		if err := ValidateVariableKey(k); !errors.Is(err, ErrInvalidVariableKey) {
+			t.Errorf("ValidateVariableKey(%q) = %v, want ErrInvalidVariableKey", k, err)
+		}
+	}
+	reserved := []string{"DATABASE_URL", "REDIS_URL", "S3_BUCKET", "S3_SECRET_ACCESS_KEY", "SENTRY_DSN", "VERTO_SECRET"}
+	for _, k := range reserved {
+		if err := ValidateVariableKey(k); !errors.Is(err, ErrReservedVariableKey) {
+			t.Errorf("ValidateVariableKey(%q) = %v, want ErrReservedVariableKey", k, err)
+		}
 	}
 }

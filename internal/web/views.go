@@ -107,6 +107,13 @@ type IntegrationView struct {
 	Value      string
 }
 
+type VariableView struct {
+	Key      string
+	Value    string
+	Resolved string
+	Updated  string
+}
+
 type MetricView struct {
 	Title   string
 	Unit    string

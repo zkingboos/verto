@@ -131,3 +131,15 @@ CREATE TABLE users (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Per-environment plain variables saved from the UI and injected at deploy
+-- time into the verto-managed Secret.
+CREATE TABLE environment_variables (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    key            text NOT NULL,
+    value          text NOT NULL DEFAULT '',
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (environment_id, key)
+);

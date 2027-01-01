@@ -87,6 +87,15 @@ type EnvironmentIntegration struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type EnvironmentVariable struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Key           string
+	Value         string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
 type ManagedResource struct {
 	ID            pgtype.UUID
 	EnvironmentID pgtype.UUID

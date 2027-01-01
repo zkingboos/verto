@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/integrations"
+	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -43,6 +44,9 @@ func (h *Handler) MountOnboarding(r chi.Router) {
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/access", h.accessForm)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/access/preview", h.previewAccess)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/access", h.applyAccess)
+	// per-environment variables
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/variables", h.upsertVariable)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/variables/delete", h.deleteVariable)
 }
 
 func redirect(w http.ResponseWriter, r *http.Request, url string) {
@@ -253,6 +257,63 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
+}
+
+// ---- variables ----
+
+func (h *Handler) upsertVariable(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("key"))
+	value := r.FormValue("value")
+	if err := provision.ValidateVariableKey(key); err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if _, err := h.q.UpsertEnvironmentVariable(r.Context(), store.UpsertEnvironmentVariableParams{
+		EnvironmentID: env.ID, Key: key, Value: value,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+func (h *Handler) deleteVariable(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("key"))
+	if key == "" {
+		badRequest(w, "key is required")
+		return
+	}
+	if err := h.q.DeleteEnvironmentVariable(r.Context(), store.DeleteEnvironmentVariableParams{
+		EnvironmentID: env.ID, Key: key,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
 }
 
 // ---- access ----

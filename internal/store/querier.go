@@ -20,6 +20,7 @@ type Querier interface {
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
+	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
@@ -39,6 +40,7 @@ type Querier interface {
 	ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
 	ListEnvironmentIntegrationsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentIntegration, error)
+	ListEnvironmentVariablesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentVariable, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
@@ -51,6 +53,7 @@ type Querier interface {
 	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
 	UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	UpsertEnvironmentVariable(ctx context.Context, arg UpsertEnvironmentVariableParams) (EnvironmentVariable, error)
 	UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error)
 }
 

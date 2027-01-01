@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 8 (GitHub OAuth login) — all planned phases complete.** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, and a **VictoriaMetrics** panel, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 9 (environment variables).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -234,6 +234,25 @@ VERTO_GITHUB_ALLOWED_ORGS=acme,partner       # comma-separated org logins; empty
   logout, open-redirect fallback, dev open mode) against a fake GitHub
   server.
 
+### Environment variables
+
+Each environment has a plain variable table (`environment_variables`, key +
+value) editable from the environment page:
+
+- Keys must match `^[A-Za-z_][A-Za-z0-9_]*$`. Keys managed by the central
+  (`DATABASE_URL`, `REDIS_URL`, `S3_*`, `SENTRY_DSN`) and the `VERTO_` prefix
+  are reserved and rejected with HTTP 400.
+- Values may reference `%VERTO_*%` placeholders (e.g. `%VERTO_DATABASE%`);
+  they are resolved at deploy time and shown resolved (`value → resolved`) on
+  the environment page.
+- At deploy time the central merges the variables into the `verto-managed`
+  Secret (`stringData`) alongside the provisioned credentials. Variables
+  only exist in the Secret for that deploy; nothing is mounted or pushed to
+  the cluster until a deploy is claimed by the agent.
+- `TestEnvVarsFlowEndToEnd` covers validation, save, page preview, deploy job
+  Secret contents and delete; `TestSecretManifestWithVariables` /
+  `TestValidateVariableKey` cover the provision helpers.
+
 ## Code layout
 
 ```
@@ -247,7 +266,7 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (access/integrations/metrics), clusters, deploys
+  web/              templ UI: layout, workspaces, apps, environments (access/integrations/variables/metrics), clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -268,9 +287,8 @@ docs/               design + UI mock
 
 ## Next phases
 
-All phases from the design are implemented. Further hardening ideas: broader
-integration tests (testcontainers) for edge cases, fine-grained multi-tenant
-RBAC and per-workspace RLS in the central database. Existing integration tests
-cover end-to-end flow, onboarding, provisioning, real-Garage S3, integrations
-and OAuth login; GitHub Actions CI runs fmt/vet/generated-drift/tests on every
-push and PR.
+Phases 0–9 (the original roadmap plus environment variables) are implemented.
+Remaining design features being built next: environment domains + Ingress,
+environment removal with data teardown, secrets inventory, health/logs via the
+agent, clusters/Browsers views and RLS. GitHub Actions CI runs
+fmt/vet/generated-drift/tests on every push and PR.
