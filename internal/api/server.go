@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/integrations"
@@ -28,6 +29,7 @@ type Server struct {
 	prov         *provision.Manager
 	integrations *integrations.Service
 	metrics      *metrics.Client
+	auth         *auth.Service
 }
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
@@ -54,10 +56,30 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		GlitchTipOrg:        cfg.GlitchTipOrg,
 		GlitchTipTeam:       cfg.GlitchTipTeam,
 	})
+	authSvc := auth.NewService(auth.Config{
+		ClientID:     cfg.GitHubOAuthClientID,
+		ClientSecret: cfg.GitHubOAuthClientSecret,
+		OAuthURL:     cfg.GitHubOAuthURL,
+		APIURL:       cfg.GitHubAPIURL,
+		RedirectURL:  cfg.GitHubOAuthRedirectURL,
+		Secret:       cfg.AuthSecret,
+		AllowedOrgs:  splitCommaList(cfg.GitHubAllowedOrgs),
+	})
 	return &Server{
 		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
 		integrations: integs, metrics: metrics.New(cfg.VictoriaMetricsURL),
+		auth: authSvc,
 	}
+}
+
+func splitCommaList(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (s *Server) Routes() http.Handler {
@@ -67,9 +89,18 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
 	r.Post("/api/agent/events", s.agentEvents)
+	// GitHub OAuth login for the UI.
+	r.Get("/login", s.loginPage)
+	r.Get("/auth/github", s.authGitHub)
+	r.Get("/oauth/callback", s.oauthCallback)
+	r.Post("/logout", s.logout)
+	// Browser UI (behind the session middleware when auth is configured).
 	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics)
-	wh.Mount(r)
-	wh.MountOnboarding(r)
+	ui := chi.NewRouter()
+	ui.Use(s.uiAuth)
+	wh.Mount(ui)
+	wh.MountOnboarding(ui)
+	r.Mount("/", ui)
 	return r
 }
 

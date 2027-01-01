@@ -72,7 +72,7 @@ func (h *Handler) workspaces(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	render(r, w, WorkspacesPage(views, census))
+	render(r, w, WorkspacesPage(h.chrome(r), views, census))
 }
 
 func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +104,7 @@ func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
 			LastSeen: timeAgo(ag.LastSeen),
 		})
 	}
-	render(r, w, ClustersPage(views, census))
+	render(r, w, ClustersPage(h.chrome(r), views, census))
 }
 
 func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +132,7 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 			EnvCount: len(envs),
 		})
 	}
-	render(r, w, WorkspacePage(WorkspaceView{
+	render(r, w, WorkspacePage(h.chrome(r), WorkspaceView{
 		Name:     ws.Name,
 		Cluster:  ws.Cluster,
 		AppCount: len(views),
@@ -163,7 +163,7 @@ func (h *Handler) app(w http.ResponseWriter, r *http.Request) {
 	for _, env := range envs {
 		views = append(views, h.envView(r.Context(), env))
 	}
-	render(r, w, AppPage(wsName, app.Name, app.Repo, views))
+	render(r, w, AppPage(h.chrome(r), wsName, app.Name, app.Repo, views))
 }
 
 func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +222,7 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
 	metricViews := h.environmentMetrics(ctx, env.Namespace)
-	render(r, w, EnvironmentPage(wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, metricViews, rows))
+	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, metricViews, rows))
 }
 
 // envHostname derives the environment's public hostname from the workspace
@@ -331,7 +331,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	inFlight := d.State == deploy.StatePending || d.State == deploy.StateClaimed || d.State == deploy.StateRunning
-	render(r, w, DeployPage(DeployDetailView{
+	render(r, w, DeployPage(h.chrome(r), DeployDetailView{
 		ID:            deploy.UUIDString(d.ID),
 		WorkspaceName: d.WorkspaceName,
 		AppName:       d.AppName,

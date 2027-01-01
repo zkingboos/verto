@@ -121,3 +121,13 @@ CREATE TABLE environment_integrations (
     UNIQUE (environment_id, kind),
     CONSTRAINT environment_integrations_kind_check CHECK (kind IN ('glitchtip'))
 );
+
+-- UI operators who logged in via GitHub OAuth (single-operator v1: any
+-- allowed org member is admin).
+CREATE TABLE users (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    github_id  bigint NOT NULL UNIQUE,
+    login      text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);

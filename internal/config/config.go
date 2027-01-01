@@ -55,6 +55,15 @@ type Config struct {
 	GlitchTipTeam       string
 	VictoriaMetricsURL  string
 
+	// UI authentication via GitHub OAuth. Disabled (open UI, dev only) when
+	// the client id/secret or VERTO_AUTH_SECRET are unset.
+	GitHubOAuthClientID     string
+	GitHubOAuthClientSecret string
+	GitHubOAuthURL          string
+	GitHubOAuthRedirectURL  string
+	AuthSecret              string
+	GitHubAllowedOrgs       string
+
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
 }
@@ -84,6 +93,22 @@ func Load() Config {
 		PGPublicPort:            getenv("VERTO_PG_PUBLIC_PORT", ""),
 		RedisPublicHost:         getenv("VERTO_REDIS_PUBLIC_HOST", ""),
 		RedisPublicPort:         getenv("VERTO_REDIS_PUBLIC_PORT", ""),
+		CloudflareAccountID:     getenv("VERTO_CF_ACCOUNT_ID", ""),
+		CloudflareAPIToken:      getenv("VERTO_CF_API_TOKEN", ""),
+		CloudflareAPIURL:        getenv("VERTO_CF_API_URL", ""),
+		CloudflareIDPGitHub:     getenv("VERTO_CF_IDP_GITHUB", ""),
+		CloudflareIDPGoogle:     getenv("VERTO_CF_IDP_GOOGLE", ""),
+		GlitchTipURL:            getenv("VERTO_GLITCHTIP_URL", ""),
+		GlitchTipToken:          getenv("VERTO_GLITCHTIP_TOKEN", ""),
+		GlitchTipOrg:            getenv("VERTO_GLITCHTIP_ORG", ""),
+		GlitchTipTeam:           getenv("VERTO_GLITCHTIP_TEAM", ""),
+		VictoriaMetricsURL:      getenv("VERTO_VM_URL", ""),
+		GitHubOAuthClientID:     getenv("VERTO_GITHUB_OAUTH_CLIENT_ID", ""),
+		GitHubOAuthClientSecret: getenv("VERTO_GITHUB_OAUTH_CLIENT_SECRET", ""),
+		GitHubOAuthURL:          getenv("VERTO_GITHUB_OAUTH_URL", "https://github.com"),
+		GitHubOAuthRedirectURL:  getenv("VERTO_GITHUB_OAUTH_REDIRECT_URL", ""),
+		AuthSecret:              getenv("VERTO_AUTH_SECRET", ""),
+		GitHubAllowedOrgs:       getenv("VERTO_GITHUB_ALLOWED_ORGS", ""),
 		PollHold:                25 * time.Second,
 	}
 }

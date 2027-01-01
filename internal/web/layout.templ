@@ -1,6 +1,6 @@
 package web
 
-templ Layout(title string, active string, agents AgentCensus, refresh bool, children ...templ.Component) {
+templ Layout(title string, active string, agents AgentCensus, refresh bool, chrome Chrome, children ...templ.Component) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -23,7 +23,16 @@ templ Layout(title string, active string, agents AgentCensus, refresh bool, chil
 						<a href="/" class={ navClass(active, "workspaces") }>Workspaces</a>
 						<a href="/clusters" class={ navClass(active, "clusters") }>Clusters</a>
 					</nav>
-					<div class="bottom">Verto v0.1.0</div>
+					<div class="bottom">
+						if chrome.AuthEnabled {
+							<div>signed in as <b>{ chrome.User }</b></div>
+							<form method="post" action="/logout" style="margin-top:6px">
+								<button type="submit" class="btn sm">Log out</button>
+							</form>
+						} else {
+							Verto v0.1.0
+						}
+					</div>
 				</aside>
 				<main>
 					<div class="topbar">

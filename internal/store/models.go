@@ -98,6 +98,14 @@ type ManagedResource struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type User struct {
+	ID        pgtype.UUID
+	GithubID  int64
+	Login     string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type Workspace struct {
 	ID         pgtype.UUID
 	Name       string

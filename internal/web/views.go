@@ -2,9 +2,12 @@ package web
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/auth"
 )
 
 // View models handed to the templ templates. Handlers build these from the
@@ -29,6 +32,23 @@ func wsDot(ws WorkspaceView) string {
 		return "ok"
 	}
 	return ""
+}
+
+// chrome builds the layout chrome for a request from the auth middleware.
+func (h *Handler) chrome(r *http.Request) Chrome {
+	ra := auth.RequestAuthFromContext(r.Context())
+	if !ra.Enabled {
+		return Chrome{}
+	}
+	return Chrome{AuthEnabled: true, User: ra.User.Login}
+}
+
+// authStartURL builds the GitHub OAuth start URL preserving a safe next path.
+func authStartURL(next string) string {
+	if next == "" {
+		return "/auth/github"
+	}
+	return "/auth/github?next=" + url.QueryEscape(next)
 }
 
 type WorkspaceView struct {
@@ -59,6 +79,12 @@ type TokenView struct {
 	Scope      string
 	Created    string
 	Revoked    bool
+}
+
+// Chrome is the per-request layout chrome (auth state shown in the sidebar).
+type Chrome struct {
+	AuthEnabled bool
+	User        string
 }
 
 type ResourceView struct {

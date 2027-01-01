@@ -9,7 +9,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-func WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) templ.Component {
+func WorkspacesPage(chrome Chrome, workspaces []WorkspaceView, agents AgentCensus) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -152,7 +152,7 @@ func WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) templ.Compon
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Workspaces", "workspaces", agents, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Workspaces", "workspaces", agents, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -160,7 +160,7 @@ func WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) templ.Compon
 	})
 }
 
-func ClustersPage(agents []AgentView, census AgentCensus) templ.Component {
+func ClustersPage(chrome Chrome, agents []AgentView, census AgentCensus) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -302,7 +302,7 @@ func ClustersPage(agents []AgentView, census AgentCensus) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Clusters", "clusters", census, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var10), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Clusters", "clusters", census, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var10), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -310,7 +310,7 @@ func ClustersPage(agents []AgentView, census AgentCensus) templ.Component {
 	})
 }
 
-func WorkspacePage(ws WorkspaceView, apps []AppView) templ.Component {
+func WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -456,7 +456,7 @@ func WorkspacePage(ws WorkspaceView, apps []AppView) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(ws.Name, "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(ws.Name, "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -464,7 +464,7 @@ func WorkspacePage(ws WorkspaceView, apps []AppView) templ.Component {
 	})
 }
 
-func AppPage(wsName string, appName string, repo string, envs []EnvView) templ.Component {
+func AppPage(chrome Chrome, wsName string, appName string, repo string, envs []EnvView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -791,7 +791,7 @@ func AppPage(wsName string, appName string, repo string, envs []EnvView) templ.C
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(appName, "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(appName, "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -799,7 +799,7 @@ func AppPage(wsName string, appName string, repo string, envs []EnvView) templ.C
 	})
 }
 
-func EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, metricViews []MetricView, deploys []DeployRow) templ.Component {
+func EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, metricViews []MetricView, deploys []DeployRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1329,7 +1329,7 @@ func EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceVi
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var46), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var46), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1337,7 +1337,7 @@ func EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceVi
 	})
 }
 
-func DeployPage(d DeployDetailView) templ.Component {
+func DeployPage(chrome Chrome, d DeployDetailView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1698,7 +1698,7 @@ func DeployPage(d DeployDetailView) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Deploy "+d.SHA, "workspaces", AgentCensus{}, d.Refresh).Render(templ.WithChildren(ctx, templ_7745c5c3_Var75), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Deploy "+d.SHA, "workspaces", AgentCensus{}, d.Refresh, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var75), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

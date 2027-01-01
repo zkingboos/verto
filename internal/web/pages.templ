@@ -1,7 +1,7 @@
 package web
 
-templ WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) {
-	@Layout("Workspaces", "workspaces", agents, false) {
+templ WorkspacesPage(chrome Chrome, workspaces []WorkspaceView, agents AgentCensus) {
+	@Layout("Workspaces", "workspaces", agents, false, chrome) {
 		if len(workspaces) == 0 {
 			<div class="empty">No workspaces yet. Workspaces group the apps of one company on one cluster.</div>
 		}
@@ -22,8 +22,8 @@ templ WorkspacesPage(workspaces []WorkspaceView, agents AgentCensus) {
 	}
 }
 
-templ ClustersPage(agents []AgentView, census AgentCensus) {
-	@Layout("Clusters", "clusters", census, false) {
+templ ClustersPage(chrome Chrome, agents []AgentView, census AgentCensus) {
+	@Layout("Clusters", "clusters", census, false, chrome) {
 		if len(agents) == 0 {
 			<div class="empty">No agents registered yet. Register the cluster below to generate its agent token.</div>
 		}
@@ -55,8 +55,8 @@ templ ClustersPage(agents []AgentView, census AgentCensus) {
 	}
 }
 
-templ WorkspacePage(ws WorkspaceView, apps []AppView) {
-	@Layout(ws.Name, "workspaces", AgentCensus{}, false) {
+templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) {
+	@Layout(ws.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href="/">‹ Workspaces</a> / <b>{ ws.Name }</b> <span class="badge">{ ws.Cluster }</span>
 		</div>
@@ -79,8 +79,8 @@ templ WorkspacePage(ws WorkspaceView, apps []AppView) {
 	}
 }
 
-templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
-	@Layout(appName, "workspaces", AgentCensus{}, false) {
+templ AppPage(chrome Chrome, wsName string, appName string, repo string, envs []EnvView) {
+	@Layout(appName, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName }>‹ { wsName }</a> / <b>{ appName }</b>
 		</div>
@@ -122,8 +122,8 @@ templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
 	}
 }
 
-templ EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, metricViews []MetricView, deploys []DeployRow) {
-	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false) {
+templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, metricViews []MetricView, deploys []DeployRow) {
+	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
 			<span class="badge">ns { env.Namespace }</span>
@@ -230,8 +230,8 @@ templ EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceV
 	}
 }
 
-templ DeployPage(d DeployDetailView) {
-	@Layout("Deploy "+d.SHA, "workspaces", AgentCensus{}, d.Refresh) {
+templ DeployPage(chrome Chrome, d DeployDetailView) {
+	@Layout("Deploy "+d.SHA, "workspaces", AgentCensus{}, d.Refresh, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + d.WorkspaceName + "/apps/" + d.AppName + "/environments/" + d.EnvName }>‹ { d.AppName } · { d.EnvName }</a> / <b>{ d.SHA }</b>
 		</div>

@@ -52,7 +52,7 @@ func redirect(w http.ResponseWriter, r *http.Request, url string) {
 // ---- workspace ----
 
 func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
-	render(r, w, NewWorkspaceForm())
+	render(r, w, NewWorkspaceForm(h.chrome(r)))
 }
 
 func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +67,7 @@ func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "name, cluster and base domain are required")
 		return
 	}
-	render(r, w, ConfirmWorkspace(name, cluster, domain))
+	render(r, w, ConfirmWorkspace(h.chrome(r), name, cluster, domain))
 }
 
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +104,7 @@ func (h *Handler) newAppForm(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, NewAppForm(wsName))
+	render(r, w, NewAppForm(h.chrome(r), wsName))
 }
 
 func (h *Handler) previewApp(w http.ResponseWriter, r *http.Request) {
@@ -124,7 +124,7 @@ func (h *Handler) previewApp(w http.ResponseWriter, r *http.Request) {
 	if recipe == "" {
 		recipe = "deploy.yaml"
 	}
-	render(r, w, ConfirmApp(wsName, name, repo, recipe, image))
+	render(r, w, ConfirmApp(h.chrome(r), wsName, name, repo, recipe, image))
 }
 
 func (h *Handler) createApp(w http.ResponseWriter, r *http.Request) {
@@ -172,7 +172,7 @@ func (h *Handler) newEnvironmentForm(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, NewEnvironmentForm(wsName, appName))
+	render(r, w, NewEnvironmentForm(h.chrome(r), wsName, appName))
 }
 
 func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +199,7 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 	if namespace == "" {
 		namespace = wsName + "-" + name
 	}
-	render(r, w, ConfirmEnvironment(wsName, appName, name, mode, namespace))
+	render(r, w, ConfirmEnvironment(h.chrome(r), wsName, appName, name, mode, namespace))
 }
 
 func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +304,7 @@ func (h *Handler) accessForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := h.currentAccessView(r.Context(), ws, app, env)
-	render(r, w, AccessForm(wsName, appName, envName, cur))
+	render(r, w, AccessForm(h.chrome(r), wsName, appName, envName, cur))
 }
 
 func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +331,7 @@ func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
 	if provider != "public" {
 		_, canonical, _ = integrations.ParseAllowList(emails)
 	}
-	render(r, w, ConfirmAccess(wsName, appName, envName, provider, canonical, hostname))
+	render(r, w, ConfirmAccess(h.chrome(r), wsName, appName, envName, provider, canonical, hostname))
 }
 
 func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
@@ -426,7 +426,7 @@ func (h *Handler) tokensPage(w http.ResponseWriter, r *http.Request) {
 			Revoked:    t.RevokedAt.Valid,
 		})
 	}
-	render(r, w, TokensPage(wsName, appName, views))
+	render(r, w, TokensPage(h.chrome(r), wsName, appName, views))
 }
 
 func (h *Handler) newTokenForm(w http.ResponseWriter, r *http.Request) {
@@ -446,7 +446,7 @@ func (h *Handler) newTokenForm(w http.ResponseWriter, r *http.Request) {
 	for _, env := range envs {
 		views = append(views, h.envView(r.Context(), env))
 	}
-	render(r, w, NewTokenForm(wsName, appName, views))
+	render(r, w, NewTokenForm(h.chrome(r), wsName, appName, views))
 }
 
 func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
@@ -482,7 +482,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Show the plain token exactly once; only the hash is stored.
-	render(r, w, SecretPage("Deploy token", plain,
+	render(r, w, SecretPage(h.chrome(r), "Deploy token", plain,
 		"/workspaces/"+wsName+"/apps/"+appName+"/tokens", "Back to tokens"))
 }
 
@@ -508,7 +508,7 @@ func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
 // ---- agent registration ----
 
 func (h *Handler) newAgentForm(w http.ResponseWriter, r *http.Request) {
-	render(r, w, NewAgentForm())
+	render(r, w, NewAgentForm(h.chrome(r)))
 }
 
 func (h *Handler) previewAgent(w http.ResponseWriter, r *http.Request) {
@@ -521,7 +521,7 @@ func (h *Handler) previewAgent(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "cluster is required")
 		return
 	}
-	render(r, w, ConfirmAgent(cluster))
+	render(r, w, ConfirmAgent(h.chrome(r), cluster))
 }
 
 func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
@@ -546,7 +546,7 @@ func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	render(r, w, SecretPage("Agent token", plain, "/clusters", "Back to clusters"))
+	render(r, w, SecretPage(h.chrome(r), "Agent token", plain, "/clusters", "Back to clusters"))
 }
 
 // ---- helpers ----

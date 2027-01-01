@@ -1,7 +1,7 @@
 package web
 
-templ NewWorkspaceForm() {
-	@Layout("New workspace", "workspaces", AgentCensus{}, false) {
+templ NewWorkspaceForm(chrome Chrome) {
+	@Layout("New workspace", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/">‹ Workspaces</a> / <b>New workspace</b></div>
 		<form method="post" action="/workspaces/preview" class="card" style="max-width:480px">
 			<h3 style="margin-bottom:10px">Create workspace</h3>
@@ -23,8 +23,8 @@ templ NewWorkspaceForm() {
 	}
 }
 
-templ ConfirmWorkspace(name, cluster, baseDomain string) {
-	@Layout("Confirm workspace", "workspaces", AgentCensus{}, false) {
+templ ConfirmWorkspace(chrome Chrome, name, cluster, baseDomain string) {
+	@Layout("Confirm workspace", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/workspaces/new">‹ New workspace</a> / <b>Confirm</b></div>
 		<div class="card" style="max-width:480px">
 			<h3 style="margin-bottom:6px">Confirm creation</h3>
@@ -47,8 +47,8 @@ templ ConfirmWorkspace(name, cluster, baseDomain string) {
 	}
 }
 
-templ NewAppForm(wsName string) {
-	@Layout("New app", "workspaces", AgentCensus{}, false) {
+templ NewAppForm(chrome Chrome, wsName string) {
+	@Layout("New app", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName }>‹ { wsName }</a> / <b>New app</b>
 		</div>
@@ -75,8 +75,8 @@ templ NewAppForm(wsName string) {
 	}
 }
 
-templ ConfirmApp(wsName, name, repo, recipePath, image string) {
-	@Layout("Confirm app", "workspaces", AgentCensus{}, false) {
+templ ConfirmApp(chrome Chrome, wsName, name, repo, recipePath, image string) {
+	@Layout("Confirm app", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/new" }>‹ New app</a> / <b>Confirm</b>
 		</div>
@@ -102,8 +102,8 @@ templ ConfirmApp(wsName, name, repo, recipePath, image string) {
 	}
 }
 
-templ NewEnvironmentForm(wsName, appName string) {
-	@Layout("New environment", "workspaces", AgentCensus{}, false) {
+templ NewEnvironmentForm(chrome Chrome, wsName, appName string) {
+	@Layout("New environment", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>New environment</b>
 		</div>
@@ -130,8 +130,8 @@ templ NewEnvironmentForm(wsName, appName string) {
 	}
 }
 
-templ ConfirmEnvironment(wsName, appName, name, mode, namespace string) {
-	@Layout("Confirm environment", "workspaces", AgentCensus{}, false) {
+templ ConfirmEnvironment(chrome Chrome, wsName, appName, name, mode, namespace string) {
+	@Layout("Confirm environment", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/new" }>‹ New environment</a> / <b>Confirm</b>
 		</div>
@@ -158,8 +158,8 @@ templ ConfirmEnvironment(wsName, appName, name, mode, namespace string) {
 
 // SecretPage shows a generated token exactly once — the plain value is never
 // stored (only its hash), so it cannot be shown again.
-templ SecretPage(title, secret string, backURL string, backLabel string) {
-	@Layout(title, "workspaces", AgentCensus{}, false) {
+templ SecretPage(chrome Chrome, title, secret string, backURL string, backLabel string) {
+	@Layout(title, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="card" style="max-width:560px">
 			<h3 style="margin-bottom:6px">⚠ Copy this now — it will not be shown again</h3>
 			<div class="sub" style="margin-bottom:12px">Only the hash is stored. If you lose it, revoke and generate a new one.</div>
@@ -169,8 +169,8 @@ templ SecretPage(title, secret string, backURL string, backLabel string) {
 	}
 }
 
-templ NewTokenForm(wsName, appName string, envs []EnvView) {
-	@Layout("New deploy token", "workspaces", AgentCensus{}, false) {
+templ NewTokenForm(chrome Chrome, wsName, appName string, envs []EnvView) {
+	@Layout("New deploy token", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>New deploy token</b>
 		</div>
@@ -190,8 +190,8 @@ templ NewTokenForm(wsName, appName string, envs []EnvView) {
 	}
 }
 
-templ TokensPage(wsName, appName string, tokens []TokenView) {
-	@Layout(appName+" · tokens", "workspaces", AgentCensus{}, false) {
+templ TokensPage(chrome Chrome, wsName, appName string, tokens []TokenView) {
+	@Layout(appName+" · tokens", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>Deploy tokens</b>
 		</div>
@@ -233,8 +233,8 @@ templ TokensPage(wsName, appName string, tokens []TokenView) {
 	}
 }
 
-templ NewAgentForm() {
-	@Layout("Register agent", "clusters", AgentCensus{}, false) {
+templ NewAgentForm(chrome Chrome) {
+	@Layout("Register agent", "clusters", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/clusters">‹ Clusters</a> / <b>Register agent</b></div>
 		<form method="post" action="/clusters/preview" class="card" style="max-width:480px">
 			<h3 style="margin-bottom:10px">Register cluster agent</h3>
@@ -248,8 +248,8 @@ templ NewAgentForm() {
 	}
 }
 
-templ ConfirmAgent(cluster string) {
-	@Layout("Confirm agent", "clusters", AgentCensus{}, false) {
+templ ConfirmAgent(chrome Chrome, cluster string) {
+	@Layout("Confirm agent", "clusters", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/clusters/new">‹ Register agent</a> / <b>Confirm</b></div>
 		<div class="card" style="max-width:480px">
 			<h3 style="margin-bottom:6px">Confirm registration</h3>
@@ -265,8 +265,8 @@ templ ConfirmAgent(cluster string) {
 	}
 }
 
-templ AccessForm(wsName, appName, envName string, cur AccessView) {
-	@Layout("Access", "workspaces", AgentCensus{}, false) {
+templ AccessForm(chrome Chrome, wsName, appName, envName string, cur AccessView) {
+	@Layout("Access", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName }>‹ { appName } · { envName }</a> / <b>Access</b>
 		</div>
@@ -295,8 +295,8 @@ templ AccessForm(wsName, appName, envName string, cur AccessView) {
 	}
 }
 
-templ ConfirmAccess(wsName, appName, envName, provider, allowedEmails, hostname string) {
-	@Layout("Confirm access", "workspaces", AgentCensus{}, false) {
+templ ConfirmAccess(chrome Chrome, wsName, appName, envName, provider, allowedEmails, hostname string) {
+	@Layout("Confirm access", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/access" }>‹ Access</a> / <b>Confirm</b>
 		</div>

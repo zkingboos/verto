@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 7 (per-environment integrations).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), and each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, and a **VictoriaMetrics** panel. GitHub OAuth login for the UI comes next. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 8 (GitHub OAuth login) — all planned phases complete.** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, and a **VictoriaMetrics** panel, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -205,6 +205,35 @@ and deletes the Cloudflare app/policy, metrics render on the environment page,
 and the claimed deploy job carries `SENTRY_DSN` and resolved
 `%VERTO_SENTRY_DSN%`.
 
+### GitHub OAuth login for the UI
+
+The browser UI is protected by GitHub OAuth when these are set on the central
+(empty = open UI, dev only):
+
+```bash
+VERTO_GITHUB_OAUTH_CLIENT_ID=...
+VERTO_GITHUB_OAUTH_CLIENT_SECRET=...
+VERTO_AUTH_SECRET=...                        # HMAC key for session/state cookies (e.g. openssl rand -hex 32)
+VERTO_GITHUB_OAUTH_REDIRECT_URL=https://verto.example.com/oauth/callback  # optional; derived from request when empty
+VERTO_GITHUB_OAUTH_URL=https://github.com    # override for tests/GH Enterprise
+VERTO_GITHUB_ALLOWED_ORGS=acme,partner       # comma-separated org logins; empty = any GitHub user
+```
+
+- Unauthenticated UI requests redirect to `/login`; **Sign in with GitHub**
+  starts the OAuth authorization-code flow (`read:user read:org` scope) with
+  a signed, single-use state cookie (10 min TTL).
+- `/oauth/callback` exchanges the code, fetches `/user` and `/user/orgs`, and
+  checks the org allow list (when configured). Allowed users are upserted into
+  `users` and receive an HMAC-signed `verto_session` cookie (7 days, HttpOnly,
+  SameSite=Lax, `Secure` behind HTTPS). The sidebar shows the signed-in login
+  with a **Log out** button (`POST /logout`).
+- `/api/*`, `/healthz` and `/assets/*` stay outside the session middleware;
+  the agent and deploy APIs keep using their Bearer tokens.
+- `TestAuthFlowEndToEnd` covers the full flow (redirect, state CSRF check,
+  token exchange, org allow list, upsert, session cookie, tampered cookie,
+  logout, open-redirect fallback, dev open mode) against a fake GitHub
+  server.
+
 ## Code layout
 
 ```
@@ -217,6 +246,7 @@ internal/
   provision/        managed per-environment provisioning (Postgres role/db, Redis ACL user, Garage/S3 bucket+key)
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
+  auth/             GitHub OAuth flow, org allow list, signed session/state cookies
   web/              templ UI: layout, workspaces, apps, environments (access/integrations/metrics), clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
@@ -236,7 +266,11 @@ docs/               design + UI mock
 - **Agent outbound only**: no inbound port on the cluster.
 - **Server-rendered UI (templ)**, no Node/WASM, fetch-in-time polling.
 
-## Next phases (already in the design)
+## Next phases
 
-1. GitHub OAuth login for the UI (today it has no auth — put it behind Cloudflare Access first).
-2. Broader integration tests (testcontainers) — end-to-end flow, onboarding, provisioning, real-Garage S3 and integrations tests already exist; GitHub Actions CI runs fmt/vet/generated-drift/tests on every push and PR.
+All phases from the design are implemented. Further hardening ideas: broader
+integration tests (testcontainers) for edge cases, fine-grained multi-tenant
+RBAC and per-workspace RLS in the central database. Existing integration tests
+cover end-to-end flow, onboarding, provisioning, real-Garage S3, integrations
+and OAuth login; GitHub Actions CI runs fmt/vet/generated-drift/tests on every
+push and PR.

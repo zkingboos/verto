@@ -9,7 +9,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-func NewWorkspaceForm() templ.Component {
+func NewWorkspaceForm(chrome Chrome) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -44,7 +44,7 @@ func NewWorkspaceForm() templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("New workspace", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("New workspace", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -52,7 +52,7 @@ func NewWorkspaceForm() templ.Component {
 	})
 }
 
-func ConfirmWorkspace(name, cluster, baseDomain string) templ.Component {
+func ConfirmWorkspace(chrome Chrome, name, cluster, baseDomain string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -165,7 +165,7 @@ func ConfirmWorkspace(name, cluster, baseDomain string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Confirm workspace", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var4), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Confirm workspace", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var4), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -173,7 +173,7 @@ func ConfirmWorkspace(name, cluster, baseDomain string) templ.Component {
 	})
 }
 
-func NewAppForm(wsName string) templ.Component {
+func NewAppForm(chrome Chrome, wsName string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -247,7 +247,7 @@ func NewAppForm(wsName string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("New app", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var12), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("New app", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var12), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -255,7 +255,7 @@ func NewAppForm(wsName string) templ.Component {
 	})
 }
 
-func ConfirmApp(wsName, name, repo, recipePath, image string) templ.Component {
+func ConfirmApp(chrome Chrome, wsName, name, repo, recipePath, image string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -446,7 +446,7 @@ func ConfirmApp(wsName, name, repo, recipePath, image string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Confirm app", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Confirm app", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -454,7 +454,7 @@ func ConfirmApp(wsName, name, repo, recipePath, image string) templ.Component {
 	})
 }
 
-func NewEnvironmentForm(wsName, appName string) templ.Component {
+func NewEnvironmentForm(chrome Chrome, wsName, appName string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -554,7 +554,7 @@ func NewEnvironmentForm(wsName, appName string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("New environment", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var31), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("New environment", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var31), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -562,7 +562,7 @@ func NewEnvironmentForm(wsName, appName string) templ.Component {
 	})
 }
 
-func ConfirmEnvironment(wsName, appName, name, mode, namespace string) templ.Component {
+func ConfirmEnvironment(chrome Chrome, wsName, appName, name, mode, namespace string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -740,7 +740,7 @@ func ConfirmEnvironment(wsName, appName, name, mode, namespace string) templ.Com
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Confirm environment", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var38), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Confirm environment", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var38), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -750,7 +750,7 @@ func ConfirmEnvironment(wsName, appName, name, mode, namespace string) templ.Com
 
 // SecretPage shows a generated token exactly once — the plain value is never
 // stored (only its hash), so it cannot be shown again.
-func SecretPage(title, secret string, backURL string, backLabel string) templ.Component {
+func SecretPage(chrome Chrome, title, secret string, backURL string, backLabel string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -824,7 +824,7 @@ func SecretPage(title, secret string, backURL string, backLabel string) templ.Co
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(title, "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var51), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(title, "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var51), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -832,7 +832,7 @@ func SecretPage(title, secret string, backURL string, backLabel string) templ.Co
 	})
 }
 
-func NewTokenForm(wsName, appName string, envs []EnvView) templ.Component {
+func NewTokenForm(chrome Chrome, wsName, appName string, envs []EnvView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -942,7 +942,7 @@ func NewTokenForm(wsName, appName string, envs []EnvView) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("New deploy token", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var56), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("New deploy token", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var56), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -950,7 +950,7 @@ func NewTokenForm(wsName, appName string, envs []EnvView) templ.Component {
 	})
 }
 
-func TokensPage(wsName, appName string, tokens []TokenView) templ.Component {
+func TokensPage(chrome Chrome, wsName, appName string, tokens []TokenView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1121,7 +1121,7 @@ func TokensPage(wsName, appName string, tokens []TokenView) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout(appName+" · tokens", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var63), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout(appName+" · tokens", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var63), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1129,7 +1129,7 @@ func TokensPage(wsName, appName string, tokens []TokenView) templ.Component {
 	})
 }
 
-func NewAgentForm() templ.Component {
+func NewAgentForm(chrome Chrome) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1164,7 +1164,7 @@ func NewAgentForm() templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Register agent", "clusters", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var72), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Register agent", "clusters", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var72), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1172,7 +1172,7 @@ func NewAgentForm() templ.Component {
 	})
 }
 
-func ConfirmAgent(cluster string) templ.Component {
+func ConfirmAgent(chrome Chrome, cluster string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1233,7 +1233,7 @@ func ConfirmAgent(cluster string) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Confirm agent", "clusters", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var74), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Confirm agent", "clusters", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var74), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1241,7 +1241,7 @@ func ConfirmAgent(cluster string) templ.Component {
 	})
 }
 
-func AccessForm(wsName, appName, envName string, cur AccessView) templ.Component {
+func AccessForm(chrome Chrome, wsName, appName, envName string, cur AccessView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1430,7 +1430,7 @@ func AccessForm(wsName, appName, envName string, cur AccessView) templ.Component
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Access", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var78), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Access", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var78), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1438,7 +1438,7 @@ func AccessForm(wsName, appName, envName string, cur AccessView) templ.Component
 	})
 }
 
-func ConfirmAccess(wsName, appName, envName, provider, allowedEmails, hostname string) templ.Component {
+func ConfirmAccess(chrome Chrome, wsName, appName, envName, provider, allowedEmails, hostname string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -1600,7 +1600,7 @@ func ConfirmAccess(wsName, appName, envName, provider, allowedEmails, hostname s
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Confirm access", "workspaces", AgentCensus{}, false).Render(templ.WithChildren(ctx, templ_7745c5c3_Var88), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Confirm access", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var88), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

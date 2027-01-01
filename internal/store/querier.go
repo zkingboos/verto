@@ -30,6 +30,7 @@ type Querier interface {
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
@@ -50,6 +51,7 @@ type Querier interface {
 	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
 	UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)
