@@ -18,3 +18,7 @@ UPDATE agents SET last_seen = now() WHERE cluster = $1;
 SELECT id, cluster, agent_token_hash, version, last_seen, created_at
 FROM agents
 ORDER BY cluster;
+
+-- name: GetAgentByCluster :one
+SELECT id, cluster, agent_token_hash, version, last_seen, created_at
+FROM agents WHERE cluster = $1;

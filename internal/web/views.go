@@ -25,6 +25,72 @@ type AgentView struct {
 	Status   string
 	Online   bool
 	LastSeen string
+	Snapshot ClusterSnapshotView
+}
+
+type NodeView struct {
+	Name    string
+	Ready   bool
+	Roles   string
+	Version string
+	CPU     string
+	Memory  string
+	Age     string
+}
+
+type WorkloadView struct {
+	Kind      string
+	Namespace string
+	Name      string
+	Ready     string
+	Age       string
+}
+
+type EventRow struct {
+	Namespace string
+	Type      string
+	Reason    string
+	Object    string
+	Message   string
+	When      string
+}
+
+type ClusterSnapshotView struct {
+	HasData   bool
+	Updated   string
+	Error     string
+	Nodes     []NodeView
+	Workloads []WorkloadView
+	Events    []EventRow
+}
+
+type PodView struct {
+	Name       string
+	Phase      string
+	Ready      string
+	ReadyCount string
+	Restarts   int32
+	Node       string
+	IP         string
+	Age        string
+	Containers []string
+}
+
+type DeploymentView struct {
+	Name      string
+	Ready     string
+	Updated   int32
+	Available int32
+}
+
+type HealthView struct {
+	HasData     bool
+	Updated     string
+	Error       string
+	Pods        []PodView
+	Deployments []DeploymentView
+	Events      []EventRow
+	AgentOnline bool
 }
 
 // wsDot picks the workspace card dot: green when it has apps, faint otherwise.
@@ -129,12 +195,22 @@ type SecretView struct {
 	Keys string
 }
 
+type SecretLiveView struct {
+	Name string
+	Type string
+	Keys string
+	Age  string
+}
+
 type SecretsView struct {
 	Items        []SecretView
 	InjectedKeys []string
 	Repo         string
 	CommitURL    string
 	Error        string
+	LiveItems    []SecretLiveView
+	LiveUpdated  string
+	LiveError    string
 }
 
 type VariableView struct {
@@ -151,6 +227,21 @@ type MetricView struct {
 	Points  string
 	Error   string
 	HasData bool
+}
+
+type PodPageView struct {
+	PodName     string
+	Namespace   string
+	Container   string
+	Containers  []string
+	Previous    bool
+	Follow      bool
+	Logs        string
+	Error       string
+	Pending     bool
+	AgentOnline bool
+	Pod         PodView
+	HasPod      bool
 }
 
 type DeployRow struct {
@@ -223,6 +314,61 @@ func orDash(s *string) string {
 		return "—"
 	}
 	return *s
+}
+
+func ageRFC3339(ts string) string {
+	if ts == "" {
+		return "—"
+	}
+	t, err := time.Parse(time.RFC3339, ts)
+	if err != nil {
+		return ts
+	}
+	d := time.Since(t)
+	switch {
+	case d < 0:
+		return "just now"
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+}
+
+func phaseDot(phase string) string {
+	switch phase {
+	case "Running":
+		return "dot ok"
+	case "Pending":
+		return "dot warn"
+	case "Failed":
+		return "dot err"
+	default:
+		return "dot"
+	}
+}
+
+// podLogURL builds the pod log page URL with the selected container/options.
+func podLogURL(ws, app, env, pod, container string, previous, follow bool) string {
+	v := url.Values{}
+	if container != "" {
+		v.Set("container", container)
+	}
+	if previous {
+		v.Set("previous", "1")
+	}
+	if follow {
+		v.Set("follow", "1")
+	}
+	base := "/workspaces/" + ws + "/apps/" + app + "/environments/" + env + "/pods/" + pod
+	if enc := v.Encode(); enc != "" {
+		return base + "?" + enc
+	}
+	return base
 }
 
 func joinStrings(items []string) string {

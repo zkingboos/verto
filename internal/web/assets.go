@@ -99,6 +99,7 @@ td code{font:11.5px var(--mono);background:#f4f5f6;border:1px solid var(--line);
 .field small{display:block;color:var(--faint);font-size:11.5px;margin-top:3px}
 .code-block{background:#16181d;border-radius:8px;padding:12px 14px;overflow-x:auto}
 .code-block code{font:13px var(--mono);color:#d7dce3;word-break:break-all}
+.logs{background:#16181d;color:#d7dce3;border-radius:8px;padding:12px 14px;overflow:auto;max-height:520px;font:12.5px/1.45 var(--mono);white-space:pre-wrap}
 
 .add-card{border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:96px;color:var(--dim);text-decoration:none;font-size:13.5px;font-weight:600;gap:6px}
 .add-card:hover{border-color:var(--orange);color:var(--orange-d)}

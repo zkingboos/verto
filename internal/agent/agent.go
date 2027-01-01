@@ -34,6 +34,9 @@ func (a *Agent) Run(ctx context.Context) error {
 		return fmt.Errorf("VERTO_AGENT_TOKEN is required")
 	}
 	log.Printf("agent cluster=%s central=%s dry_run=%v", a.cfg.Cluster, a.cfg.CentralURL, a.cfg.DryRun)
+	// Commands (health/logs/cluster/secrets) run in their own long-poll loop
+	// so they are served while a job poll is held open.
+	go a.commandLoop(ctx)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err

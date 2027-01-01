@@ -29,6 +29,19 @@ type Agent struct {
 	CreatedAt      pgtype.Timestamptz
 }
 
+type AgentCommand struct {
+	ID          pgtype.UUID
+	Cluster     string
+	Kind        string
+	Payload     []byte
+	Status      string
+	Result      []byte
+	Error       string
+	CreatedAt   pgtype.Timestamptz
+	ClaimedAt   pgtype.Timestamptz
+	CompletedAt pgtype.Timestamptz
+}
+
 type App struct {
 	ID          pgtype.UUID
 	WorkspaceID pgtype.UUID

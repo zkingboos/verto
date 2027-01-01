@@ -12,8 +12,11 @@ import (
 
 type Querier interface {
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
+	ClaimNextAgentCommand(ctx context.Context, cluster string) (AgentCommand, error)
 	// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
+	CompleteAgentCommand(ctx context.Context, arg CompleteAgentCommandParams) (AgentCommand, error)
+	CreateAgentCommand(ctx context.Context, arg CreateAgentCommandParams) (AgentCommand, error)
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
 	CreateDeploy(ctx context.Context, arg CreateDeployParams) (CreateDeployRow, error)
 	CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (CreateDeployTokenRow, error)
@@ -26,7 +29,9 @@ type Querier interface {
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
+	GetAgentByCluster(ctx context.Context, cluster string) (Agent, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
+	GetAgentCommand(ctx context.Context, id pgtype.UUID) (AgentCommand, error)
 	GetAppByWorkspaceIDAndName(ctx context.Context, arg GetAppByWorkspaceIDAndNameParams) (App, error)
 	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 	// Full deploy row with app/environment/workspace names, for the UI detail page.
@@ -35,6 +40,8 @@ type Querier interface {
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
 	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
+	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
@@ -45,6 +52,7 @@ type Querier interface {
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
 	ListEnvironmentDomainsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentDomain, error)
 	ListEnvironmentIntegrationsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentIntegration, error)
+	ListEnvironmentNamespacesForCluster(ctx context.Context, cluster string) ([]string, error)
 	ListEnvironmentVariablesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentVariable, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)

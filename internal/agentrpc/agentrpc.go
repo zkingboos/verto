@@ -1,0 +1,236 @@
+// Package agentrpc defines the outbound-only agent RPC commands (health,
+// logs, cluster snapshot, live secrets inventory) shared by the central API,
+// the agent and the web UI, plus the central-side command queue helper.
+package agentrpc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/store"
+)
+
+// Command kinds.
+const (
+	KindHealth  = "health"
+	KindLogs    = "logs"
+	KindCluster = "cluster"
+	KindSecrets = "secrets"
+)
+
+// Command statuses.
+const (
+	StatusPending = "pending"
+	StatusClaimed = "claimed"
+	StatusDone    = "done"
+	StatusError   = "error"
+)
+
+// ErrNoCommand is returned when the queue has nothing for the agent.
+var ErrNoCommand = errors.New("no pending agent command")
+
+// Payloads sent from the central to the agent.
+type HealthPayload struct {
+	Namespace string `json:"namespace"`
+}
+
+type LogsPayload struct {
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	Container string `json:"container,omitempty"`
+	Previous  bool   `json:"previous,omitempty"`
+	TailLines int    `json:"tail_lines,omitempty"`
+}
+
+type SecretsPayload struct {
+	Namespace string `json:"namespace"`
+}
+
+// HealthResult is what the agent returns for a health command.
+type HealthResult struct {
+	Pods        []PodInfo        `json:"pods"`
+	Deployments []DeploymentInfo `json:"deployments"`
+	Events      []EventInfo      `json:"events"`
+}
+
+type PodInfo struct {
+	Name       string   `json:"name"`
+	Phase      string   `json:"phase"`
+	Ready      string   `json:"ready"`
+	Restarts   int32    `json:"restarts"`
+	Node       string   `json:"node"`
+	IP         string   `json:"ip"`
+	Containers []string `json:"containers"`
+	CreatedAt  string   `json:"created_at"`
+}
+
+type DeploymentInfo struct {
+	Name      string `json:"name"`
+	Ready     string `json:"ready"`
+	Updated   int32  `json:"updated"`
+	Available int32  `json:"available"`
+}
+
+type EventInfo struct {
+	Namespace string `json:"namespace,omitempty"`
+	Type      string `json:"type"`
+	Reason    string `json:"reason"`
+	Object    string `json:"object"`
+	Message   string `json:"message"`
+	When      string `json:"when"`
+}
+
+// LogsResult is the container log text (current or previous container).
+type LogsResult struct {
+	Text      string `json:"text"`
+	Pod       string `json:"pod"`
+	Container string `json:"container,omitempty"`
+	Previous  bool   `json:"previous,omitempty"`
+}
+
+// ClusterResult is the read-only cluster snapshot for the Clusters page.
+type ClusterResult struct {
+	Nodes     []NodeInfo     `json:"nodes"`
+	Workloads []WorkloadInfo `json:"workloads"`
+	Events    []EventInfo    `json:"events"`
+}
+
+type NodeInfo struct {
+	Name      string `json:"name"`
+	Ready     bool   `json:"ready"`
+	Roles     string `json:"roles"`
+	Version   string `json:"version"`
+	CPU       string `json:"cpu"`
+	Memory    string `json:"memory"`
+	CreatedAt string `json:"created_at"`
+}
+
+type WorkloadInfo struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Ready     string `json:"ready"`
+	CreatedAt string `json:"created_at"`
+}
+
+// SecretsResult lists live Secret names, types and key names (never values).
+type SecretsResult struct {
+	Secrets []SecretInfo `json:"secrets"`
+}
+
+type SecretInfo struct {
+	Name      string   `json:"name"`
+	Type      string   `json:"type"`
+	Keys      []string `json:"keys"`
+	CreatedAt string   `json:"created_at"`
+}
+
+// Service queues commands and retrieves their results from the central DB.
+type Service struct {
+	q *store.Queries
+}
+
+func New(q *store.Queries) *Service { return &Service{q: q} }
+
+// Enqueue inserts a pending command for the agent of the given cluster.
+func (s *Service) Enqueue(ctx context.Context, cluster, kind string, payload any) (store.AgentCommand, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return store.AgentCommand{}, err
+	}
+	return s.q.CreateAgentCommand(ctx, store.CreateAgentCommandParams{
+		Cluster: cluster, Kind: kind, Column3: raw,
+	})
+}
+
+// Claim atomically claims the next pending command for the cluster.
+func (s *Service) Claim(ctx context.Context, cluster string) (store.AgentCommand, error) {
+	row, err := s.q.ClaimNextAgentCommand(ctx, cluster)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.AgentCommand{}, ErrNoCommand
+		}
+		return store.AgentCommand{}, err
+	}
+	return row, nil
+}
+
+// Complete records the agent result (or error) on a claimed command.
+func (s *Service) Complete(ctx context.Context, id pgtype.UUID, result []byte, errMsg string) (store.AgentCommand, error) {
+	status := StatusDone
+	if errMsg != "" {
+		status = StatusError
+	}
+	if len(result) == 0 {
+		result = []byte("null")
+	}
+	return s.q.CompleteAgentCommand(ctx, store.CompleteAgentCommandParams{
+		ID: id, Status: status, Column3: result, Error: errMsg,
+	})
+}
+
+// Get loads one command by id.
+func (s *Service) Get(ctx context.Context, id pgtype.UUID) (store.AgentCommand, error) {
+	return s.q.GetAgentCommand(ctx, id)
+}
+
+// Wait polls the command until it leaves claimed/pending or the timeout
+// elapses, returning the latest row.
+func (s *Service) Wait(ctx context.Context, id pgtype.UUID, timeout time.Duration) (store.AgentCommand, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		row, err := s.q.GetAgentCommand(ctx, id)
+		if err != nil {
+			return store.AgentCommand{}, err
+		}
+		if row.Status == StatusDone || row.Status == StatusError || time.Now().After(deadline) {
+			return row, nil
+		}
+		select {
+		case <-ctx.Done():
+			return row, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// LatestForNamespace returns the latest completed (done or error) command of
+// a kind whose payload targets the namespace.
+func (s *Service) LatestForNamespace(ctx context.Context, cluster, kind, namespace string) (store.AgentCommand, bool, error) {
+	row, err := s.q.GetLatestAgentCommand(ctx, store.GetLatestAgentCommandParams{
+		Cluster: cluster, Kind: kind, Column3: namespace,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.AgentCommand{}, false, nil
+		}
+		return store.AgentCommand{}, false, err
+	}
+	return row, true, nil
+}
+
+// LatestForCluster returns the latest completed cluster-level command.
+func (s *Service) LatestForCluster(ctx context.Context, cluster, kind string) (store.AgentCommand, bool, error) {
+	row, err := s.q.GetLatestAgentCommandForCluster(ctx, store.GetLatestAgentCommandForClusterParams{
+		Cluster: cluster, Kind: kind,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.AgentCommand{}, false, nil
+		}
+		return store.AgentCommand{}, false, err
+	}
+	return row, true, nil
+}
+
+// DecodeResult unmarshals a command's JSON result into v.
+func DecodeResult(row store.AgentCommand, v any) error {
+	if len(row.Result) == 0 {
+		return errors.New("command has no result")
+	}
+	return json.Unmarshal(row.Result, v)
+}

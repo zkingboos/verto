@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 12 (secrets inventory).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 13 (agent RPC: health, logs, clusters).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -311,6 +311,39 @@ environment variables), and links to the latest deployed commit on GitHub.
 `TestSecretsInventoryFlowEndToEnd` asserts the keys are rendered and the
 manifest secret values never appear in the page.
 
+### Agent RPC: health, logs, clusters and live secrets
+
+The agent only connects **outward**, so the central queues read-only commands
+in `agent_commands` and the agent long-polls `POST /api/agent/commands/claim`
+in its own goroutine (independent from the deploy job poll). Commands are
+executed with `kubectl` inside the cluster and the result/error is posted to
+`POST /api/agent/commands/{id}/result`; only the agent of the command's cluster
+may claim or complete it, and stale claimed commands are reclaimed after two
+minutes.
+
+- **Health** (`health`, namespace payload): `kubectl get pods/deployments/events -n <ns> -o json`.
+  The environment panel's **Health** card shows pods (phase, ready, restarts,
+  node, age), deployments and recent events; pods link to their own pod page.
+- **Logs** (`logs`, namespace/pod/container/previous/tail payload): one pod
+  page per pod with container selector, **current** and **previous (crash)**
+  container logs, and **follow** (page refresh every 5s re-tail · 200 lines).
+  Logs are read asynchronously—never through kubectl `--follow`, which would
+  block the agent command loop.
+- **Live secrets** (`secrets`, namespace payload): `kubectl get secrets -n <ns> -o json`
+  filtered to names, types and key names (never values; service-account token
+  secrets are skipped). The environment **Secrets** card shows the latest live
+  snapshot next to the recipe inventory from Phase 12.
+- **Cluster snapshot** (`cluster`): nodes (ready, role, version, capacity),
+  Deployments and recent events, shown on the **Clusters** page behind a
+  "Sync cluster snapshot" button. Workloads/events are filtered to namespaces
+  belonging to environments of workspaces bound to that cluster, preserving
+  workspace isolation.
+
+`TestAgentRPCFlowEndToEnd` drives the full queue with a fake agent polling the
+claim endpoint; `internal/agent/commands_test.go` tests the kubectl JSON
+parsing and log argument handling with a fake `kubectl` script. Failed
+commands are kept with `status = 'error'` and their error shown in the panel.
+
 ## Code layout
 
 ```
@@ -324,7 +357,8 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (domains/access/integrations/variables/secrets/metrics/removal), clusters, deploys
+  web/              templ UI: layout, workspaces, apps, environments (health/domains/access/integrations/variables/secrets/metrics/removal/pods), clusters, deploys
+  agentrpc/         agent command types + central queue/result helpers
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -345,9 +379,9 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–12 (the original roadmap plus environment variables, domains +
-Ingress, environment removal with data teardown, and secrets inventory) are
-implemented. Remaining design features being built next: health/logs via the
-agent, clusters/Browsers views, dependency map, expandable metric charts and
-RLS. GitHub Actions CI runs
+Phases 0–13 (the original roadmap plus environment variables, domains +
+Ingress, environment removal with data teardown, secrets inventory, and agent
+RPC health/logs/clusters) are implemented. Remaining design features being
+built next: Browsers (PostgreSQL/Redis/S3), dependency map, expandable metric
+charts and RLS. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

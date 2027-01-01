@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getAgentByCluster = `-- name: GetAgentByCluster :one
+SELECT id, cluster, agent_token_hash, version, last_seen, created_at
+FROM agents WHERE cluster = $1
+`
+
+func (q *Queries) GetAgentByCluster(ctx context.Context, cluster string) (Agent, error) {
+	row := q.db.QueryRow(ctx, getAgentByCluster, cluster)
+	var i Agent
+	err := row.Scan(
+		&i.ID,
+		&i.Cluster,
+		&i.AgentTokenHash,
+		&i.Version,
+		&i.LastSeen,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getAgentByTokenHash = `-- name: GetAgentByTokenHash :one
 SELECT id, cluster, agent_token_hash, version, last_seen
 FROM agents WHERE agent_token_hash = $1

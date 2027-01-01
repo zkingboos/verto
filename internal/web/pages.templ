@@ -49,6 +49,75 @@ templ ClustersPage(chrome Chrome, agents []AgentView, census AgentCensus) {
 							<span>last check-in: { ag.LastSeen } — reconnecting with backoff</span>
 						}
 					</div>
+					<form method="post" action={ "/clusters/" + ag.Cluster + "/sync" } style="margin-top:10px">
+						<button type="submit" class="btn sm">Sync cluster snapshot</button>
+					</form>
+					if ag.Snapshot.Error != "" {
+						<div class="sub" style="color:var(--red);margin-top:8px">snapshot error: { ag.Snapshot.Error }</div>
+					}
+					if ag.Snapshot.HasData {
+						<div class="sub" style="margin-top:8px">snapshot { ag.Snapshot.Updated }</div>
+						if len(ag.Snapshot.Nodes) > 0 {
+							<div class="tscroll" style="margin-top:8px">
+								<table>
+									<tr><th>node</th><th>ready</th><th>role</th><th>version</th><th>cpu</th><th>memory</th><th>age</th></tr>
+									for _, n := range ag.Snapshot.Nodes {
+										<tr>
+											<td>{ n.Name }</td>
+											<td>
+												if n.Ready {
+													<span class="dot ok"></span> ready
+												} else {
+													<span class="dot err"></span> not ready
+												}
+											</td>
+											<td>{ n.Roles }</td>
+											<td>{ n.Version }</td>
+											<td>{ n.CPU }</td>
+											<td>{ n.Memory }</td>
+											<td>{ n.Age }</td>
+										</tr>
+									}
+								</table>
+							</div>
+						}
+						if len(ag.Snapshot.Workloads) > 0 {
+							<div class="tscroll" style="margin-top:8px">
+								<table>
+									<tr><th>workload</th><th>namespace</th><th>ready</th><th>age</th></tr>
+									for _, w := range ag.Snapshot.Workloads {
+										<tr>
+											<td>{ w.Kind }/{ w.Name }</td>
+											<td>{ w.Namespace }</td>
+											<td>{ w.Ready }</td>
+											<td>{ w.Age }</td>
+										</tr>
+									}
+								</table>
+							</div>
+						}
+						if len(ag.Snapshot.Events) > 0 {
+							<div class="tscroll" style="margin-top:8px">
+								<table>
+									<tr><th>event</th><th>namespace</th><th>object</th><th>message</th><th>when</th></tr>
+									for _, e := range ag.Snapshot.Events {
+										<tr>
+											<td>{ e.Type }/{ e.Reason }</td>
+											<td>{ e.Namespace }</td>
+											<td>{ e.Object }</td>
+											<td>{ e.Message }</td>
+											<td>{ e.When }</td>
+										</tr>
+									}
+								</table>
+							</div>
+						}
+						if len(ag.Snapshot.Nodes) == 0 && len(ag.Snapshot.Workloads) == 0 && len(ag.Snapshot.Events) == 0 {
+							<div class="sub">snapshot is empty</div>
+						}
+					} else if ag.Snapshot.Error == "" {
+						<div class="sub" style="margin-top:8px">no cluster snapshot yet — click Sync cluster snapshot</div>
+					}
 				</div>
 			}
 		</div>
@@ -122,7 +191,7 @@ templ AppPage(chrome Chrome, wsName string, appName string, repo string, envs []
 	}
 }
 
-templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, domains []DomainView, variables []VariableView, secrets SecretsView, metricViews []MetricView, deploys []DeployRow) {
+templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, domains []DomainView, variables []VariableView, secrets SecretsView, health HealthView, metricViews []MetricView, deploys []DeployRow) {
 	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
@@ -252,6 +321,72 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 			<div class="sub" style="margin-top:8px">Variables are injected into the <code>verto-managed</code> Secret at deploy time. <code>%VERTO_*%</code> placeholders are resolved. Keys starting with <code>VERTO_</code> and keys managed by the Secret are reserved.</div>
 		</div>
 		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Health</h3>
+			if !health.AgentOnline {
+				<div class="sub" style="color:var(--amber)">agent for this cluster is offline — snapshots resume when it reconnects</div>
+			}
+			if health.Error != "" {
+				<div class="sub" style="color:var(--red)">health error: { health.Error }</div>
+			} else if !health.HasData {
+				<div class="empty">No health snapshot yet — click Refresh health to read pods, restarts and events via the agent.</div>
+			} else {
+				<div class="sub" style="margin-bottom:6px">live snapshot { health.Updated } · { len(health.Pods) } pods · { len(health.Deployments) } deployments</div>
+				if len(health.Pods) > 0 {
+					<div class="tscroll">
+						<table>
+							<tr><th>pod</th><th>phase</th><th>ready</th><th>restarts</th><th>node</th><th>age</th></tr>
+							for _, p := range health.Pods {
+								<tr>
+									<td><a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/pods/" + p.Name }><span class={ phaseDot(p.Phase) }></span> { p.Name }</a></td>
+									<td>{ p.Phase }</td>
+									<td>{ p.Ready }</td>
+									<td>{ p.Restarts }</td>
+									<td>{ p.Node }</td>
+									<td>{ p.Age }</td>
+								</tr>
+							}
+						</table>
+					</div>
+				} else {
+					<div class="sub">no pods in this namespace</div>
+				}
+				if len(health.Deployments) > 0 {
+					<div class="tscroll" style="margin-top:8px">
+						<table>
+							<tr><th>deployment</th><th>ready</th><th>updated</th><th>available</th></tr>
+							for _, d := range health.Deployments {
+								<tr>
+									<td>{ d.Name }</td>
+									<td>{ d.Ready }</td>
+									<td>{ d.Updated }</td>
+									<td>{ d.Available }</td>
+								</tr>
+							}
+						</table>
+					</div>
+				}
+				if len(health.Events) > 0 {
+					<div class="tscroll" style="margin-top:8px">
+						<table>
+							<tr><th>event</th><th>object</th><th>message</th><th>when</th></tr>
+							for _, e := range health.Events {
+								<tr>
+									<td>{ e.Type }/{ e.Reason }</td>
+									<td>{ e.Object }</td>
+									<td>{ e.Message }</td>
+									<td>{ e.When }</td>
+								</tr>
+							}
+						</table>
+					</div>
+				}
+			}
+			<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/health/refresh" } style="margin-top:8px">
+				<button type="submit" class="btn sm">Refresh health</button>
+			</form>
+			<div class="sub" style="margin-top:6px">Pods link to container logs (current, previous and follow) read via the agent.</div>
+		</div>
+		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:10px">Secrets</h3>
 			if secrets.Error != "" {
 				<div class="sub">{ secrets.Error }</div>
@@ -275,10 +410,34 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 						}
 					</table>
 				</div>
-				if len(secrets.Items) == 0 && len(secrets.InjectedKeys) == 0 {
+					if len(secrets.Items) == 0 && len(secrets.InjectedKeys) == 0 {
 					<div class="empty">No Secrets declared in the recipe manifests yet.</div>
 				}
 			}
+			<div class="sub" style="margin-top:12px"><b>Live in cluster</b> (names and keys only, read by the agent)</div>
+			if secrets.LiveError != "" {
+				<div class="sub" style="color:var(--red)">live secrets error: { secrets.LiveError }</div>
+			} else if len(secrets.LiveItems) > 0 {
+				<div class="tscroll" style="margin-top:4px">
+					<table>
+						<tr><th>secret</th><th>type</th><th>keys</th><th>age</th></tr>
+						for _, sec := range secrets.LiveItems {
+							<tr>
+								<td><code>{ sec.Name }</code></td>
+								<td>{ sec.Type }</td>
+								<td><code>{ sec.Keys }</code></td>
+								<td>{ sec.Age }</td>
+							</tr>
+						}
+					</table>
+				</div>
+				<div class="sub">live snapshot { secrets.LiveUpdated }</div>
+			} else {
+				<div class="sub">no live snapshot yet</div>
+			}
+			<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/secrets/refresh" } style="margin-top:8px">
+				<button type="submit" class="btn sm">Refresh live secrets</button>
+			</form>
 			if secrets.CommitURL != "" {
 				<div class="sub" style="margin-top:8px">Inventoried from recipe <code>{ appName }</code> at <a href={ secrets.CommitURL }>latest deployed commit</a>.</div>
 			} else if secrets.Repo != "" {
@@ -372,6 +531,65 @@ templ DeployPage(chrome Chrome, d DeployDetailView) {
 			if d.State == "failed" {
 				<div class="banner err">✗ deploy failed — see the timeline above</div>
 			}
+		</div>
+	}
+}
+
+templ PodPage(chrome Chrome, wsName, appName, envName string, p PodPageView) {
+	@Layout("Pod "+p.PodName, "workspaces", AgentCensus{}, p.Follow, chrome) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName }>‹ { appName } · { envName }</a> / <b>{ p.PodName }</b>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3>
+				if p.HasPod {
+					<span class={ phaseDot(p.Pod.Phase) }></span>
+				}
+				pod { p.PodName }
+				<span class="badge">ns { p.Namespace }</span>
+			</h3>
+			if p.HasPod {
+				<div class="sub">phase { p.Pod.Phase } · ready { p.Pod.Ready } · restarts { p.Pod.Restarts } · node { p.Pod.Node } · ip { p.Pod.IP } · age { p.Pod.Age }</div>
+			} else {
+				<div class="sub">no pod metadata yet — refresh health on the environment page</div>
+			}
+		</div>
+		<div class="card">
+			<h3 style="margin-bottom:10px">Container logs</h3>
+			if !p.AgentOnline {
+				<div class="sub" style="color:var(--amber)">agent for this cluster is offline — logs are unavailable until it reconnects</div>
+			} else {
+				<div class="actions" style="margin-top:0;margin-bottom:10px">
+					if len(p.Containers) > 1 && p.Container != "" {
+						<a class="btn sm" href={ podLogURL(wsName, appName, envName, p.PodName, "", p.Previous, p.Follow) }>all containers</a>
+					}
+					for _, c := range p.Containers {
+						<a class="btn sm" href={ podLogURL(wsName, appName, envName, p.PodName, c, p.Previous, p.Follow) }>container { c }</a>
+					}
+				</div>
+				<div class="actions" style="margin-top:0;margin-bottom:10px">
+					if p.Previous {
+						<a class="btn sm" href={ podLogURL(wsName, appName, envName, p.PodName, p.Container, false, p.Follow) }>current container</a>
+						<span class="badge">previous (crash) logs</span>
+					} else {
+						<a class="btn sm" href={ podLogURL(wsName, appName, envName, p.PodName, p.Container, true, p.Follow) }>previous container</a>
+					}
+					if p.Follow {
+						<a class="btn sm" href={ podLogURL(wsName, appName, envName, p.PodName, p.Container, p.Previous, false) }>stop follow</a>
+						<span class="badge">following (5s refresh)</span>
+					} else {
+						<a class="btn sm" href={ podLogURL(wsName, appName, envName, p.PodName, p.Container, p.Previous, true) }>follow</a>
+					}
+				</div>
+				if p.Error != "" {
+					<div class="sub" style="color:var(--red)">{ p.Error }</div>
+				} else if p.Pending {
+					<div class="sub">waiting for the agent to return logs…</div>
+				} else {
+					<pre class="logs">{ p.Logs }</pre>
+				}
+			}
+			<div class="sub" style="margin-top:8px">Logs are collected by the agent with <code>kubectl logs</code> (tail 200, current or previous container); follow refreshes the page every 5s.</div>
 		</div>
 	}
 }

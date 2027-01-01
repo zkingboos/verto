@@ -77,6 +77,35 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, arg GetEnvironmentBy
 	return i, err
 }
 
+const listEnvironmentNamespacesForCluster = `-- name: ListEnvironmentNamespacesForCluster :many
+SELECT e.namespace
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.cluster = $1
+ORDER BY e.namespace
+`
+
+func (q *Queries) ListEnvironmentNamespacesForCluster(ctx context.Context, cluster string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listEnvironmentNamespacesForCluster, cluster)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var namespace string
+		if err := rows.Scan(&namespace); err != nil {
+			return nil, err
+		}
+		items = append(items, namespace)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEnvironmentsForApp = `-- name: ListEnvironmentsForApp :many
 SELECT id, app_id, name, namespace, mode, created_at
 FROM environments

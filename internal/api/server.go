@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
@@ -30,6 +31,7 @@ type Server struct {
 	integrations *integrations.Service
 	metrics      *metrics.Client
 	auth         *auth.Service
+	cmds         *agentrpc.Service
 }
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
@@ -69,7 +71,7 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 	return &Server{
 		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
 		integrations: integs, metrics: metrics.New(cfg.VictoriaMetricsURL),
-		auth: authSvc,
+		auth: authSvc, cmds: agentrpc.New(q),
 	}
 }
 
@@ -90,6 +92,8 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
 	r.Post("/api/agent/events", s.agentEvents)
+	r.Post("/api/agent/commands/claim", s.agentCommandClaim)
+	r.Post("/api/agent/commands/{id}/result", s.agentCommandResult)
 	// GitHub OAuth login for the UI.
 	r.Get("/login", s.loginPage)
 	r.Get("/auth/github", s.authGitHub)

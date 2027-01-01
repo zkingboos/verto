@@ -16,3 +16,11 @@ ORDER BY name;
 
 -- name: DeleteEnvironment :exec
 DELETE FROM environments WHERE id = $1;
+
+-- name: ListEnvironmentNamespacesForCluster :many
+SELECT e.namespace
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.cluster = $1
+ORDER BY e.namespace;

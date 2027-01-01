@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/metrics"
@@ -28,6 +29,7 @@ type Handler struct {
 	integ   *integrations.Service
 	metrics *metrics.Client
 	recipes deploy.RecipeSource
+	cmds    *agentrpc.Service
 }
 
 func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource) *Handler {
@@ -37,7 +39,7 @@ func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.S
 	if m == nil {
 		m = metrics.New("")
 	}
-	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes}
+	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes, cmds: agentrpc.New(q)}
 }
 
 // Mount registers the UI routes on the given router.
@@ -48,6 +50,11 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
 	r.Get("/deploys/{id}", h.deploy)
+	// agent RPC views: health, pod logs, live secrets, cluster snapshots
+	r.Post("/clusters/{cluster}/sync", h.syncCluster)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/health/refresh", h.refreshHealth)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/secrets/refresh", h.refreshSecrets)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/pods/{pod}", h.podPage)
 	r.Handle("/assets/app.css", http.HandlerFunc(serveCSS))
 }
 
@@ -105,6 +112,7 @@ func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
 			Status:   status,
 			Online:   online,
 			LastSeen: timeAgo(ag.LastSeen),
+			Snapshot: h.clusterSnapshot(r.Context(), ag.Cluster),
 		})
 	}
 	render(r, w, ClustersPage(h.chrome(r), views, census))
@@ -235,15 +243,17 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	secretsView := h.environmentSecrets(ctx, app, deploys, resourceViews, variableViews, integrationViews)
-	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, domainViews, variableViews, secretsView, metricViews, rows))
+	secretsView := h.environmentSecrets(ctx, ws.Cluster, env.Namespace, app, deploys, resourceViews, variableViews, integrationViews)
+	health := h.healthView(ctx, ws.Cluster, env.Namespace)
+	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, domainViews, variableViews, secretsView, health, metricViews, rows))
 }
 
 // environmentSecrets inventories the recipe's Secret/SealedSecret names and
 // keys (never values) plus the keys Verto injects into verto-managed, and
-// links the latest deployed commit. A recipe load failure is reported in the
-// card instead of breaking the environment page.
-func (h *Handler) environmentSecrets(ctx context.Context, app store.App, deploys []store.Deploy, resources []ResourceView, variables []VariableView, integrations []IntegrationView) SecretsView {
+// links the latest deployed commit. The latest live cluster snapshot (via the
+// agent) is attached too. A recipe load failure is reported in the card
+// instead of breaking the environment page.
+func (h *Handler) environmentSecrets(ctx context.Context, cluster, namespace string, app store.App, deploys []store.Deploy, resources []ResourceView, variables []VariableView, integrations []IntegrationView) SecretsView {
 	view := SecretsView{Repo: app.Repo}
 	injected := map[string]bool{}
 	for _, r := range resources {
@@ -274,6 +284,26 @@ func (h *Handler) environmentSecrets(ctx context.Context, app store.App, deploys
 	}
 	sort.Strings(keys)
 	view.InjectedKeys = keys
+
+	if row, ok, err := h.cmds.LatestForNamespace(ctx, cluster, agentrpc.KindSecrets, namespace); err != nil {
+		view.LiveError = err.Error()
+	} else if ok {
+		view.LiveUpdated = timeAgo(row.CompletedAt)
+		if row.Status == agentrpc.StatusError {
+			view.LiveError = row.Error
+		} else {
+			var res agentrpc.SecretsResult
+			if err := agentrpc.DecodeResult(row, &res); err != nil {
+				view.LiveError = "invalid secrets result: " + err.Error()
+			} else {
+				for _, sec := range res.Secrets {
+					view.LiveItems = append(view.LiveItems, SecretLiveView{
+						Name: sec.Name, Type: sec.Type, Keys: strings.Join(sec.Keys, ", "), Age: ageRFC3339(sec.CreatedAt),
+					})
+				}
+			}
+		}
+	}
 
 	ref := ""
 	if len(deploys) > 0 {
