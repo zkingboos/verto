@@ -27,7 +27,7 @@ const (
 	testDeployToken = "vt_test_deploy_token"
 	testAgentToken  = "vt_test_agent_token"
 	testCluster     = "cluster-test"
-	testRecipeRoot  = "../../deploy/example"
+	testRecipeRoot  = "../../examples/dev"
 )
 
 type testEvent struct {

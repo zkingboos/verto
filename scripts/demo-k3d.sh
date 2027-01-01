@@ -62,7 +62,7 @@ INSERT INTO workspaces (name, cluster, base_domain) VALUES
   ('company-b', 'dev-b', '*.b.example.com')
 ON CONFLICT (name) DO NOTHING;
 INSERT INTO apps (workspace_id, name, repo, recipe_path, image)
-SELECT w.id, 'backend', 'acme/backend', 'example-k3d/deploy.yaml', '$IMAGE'
+SELECT w.id, 'backend', 'acme/backend', 'k3d/deploy.yaml', '$IMAGE'
 FROM workspaces w WHERE w.name IN ('company-a', 'company-b')
 ON CONFLICT (workspace_id, name) DO NOTHING;
 INSERT INTO environments (app_id, name, namespace, mode)
@@ -87,7 +87,7 @@ ON CONFLICT (token_hash) DO NOTHING;
 SQL
 
 echo "==> 4/6 central + agents (real kubectl, no dry-run)"
-VERTO_DATABASE_URL="$DB_URL" VERTO_RECIPE_ROOT=deploy ./bin/verto serve >bin/central.log 2>&1 &
+VERTO_DATABASE_URL="$DB_URL" VERTO_RECIPE_ROOT=examples ./bin/verto serve >bin/central.log 2>&1 &
 PIDS+=($!)
 VERTO_CENTRAL_URL="$CENTRAL_URL" VERTO_CLUSTER=dev-a VERTO_AGENT_TOKEN="$AGENT_TOKEN_A" \
 VERTO_AGENT_KUBECTL_CONTEXT=k3d-dev-a \

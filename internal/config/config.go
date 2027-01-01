@@ -80,7 +80,7 @@ func Load() Config {
 		AgentToken:              getenv("VERTO_AGENT_TOKEN", ""),
 		DryRun:                  getenvBool("VERTO_AGENT_DRY_RUN", false),
 		KubectlContext:          getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
-		RecipeRoot:              getenv("VERTO_RECIPE_ROOT", "deploy/example"),
+		RecipeRoot:              getenv("VERTO_RECIPE_ROOT", "examples/dev"),
 		GitHubAppID:             getenvInt64("VERTO_GITHUB_APP_ID", 0),
 		GitHubAppPrivateKeyFile: getenv("VERTO_GITHUB_APP_PRIVATE_KEY_FILE", ""),
 		GitHubInstallationID:    getenvInt64("VERTO_GITHUB_INSTALLATION_ID", 0),

@@ -478,8 +478,8 @@ db/
   schema.sql        canonical schema (read by sqlc)
   migrations/       goose (embedded in the binary, runs at boot)
   query/            sqlc queries
-deploy/example/     example recipe + manifests (dev)
-deploy/example-k3d/ example recipe for the k3d demo (public image)
+examples/dev/       example recipe + manifests (dev)
+examples/k3d/       example recipe for the k3d demo (public image)
 scripts/            demo.sh (integration test) + demo-k3d.sh (two real clusters)
 docs/               design + UI mock
 ```

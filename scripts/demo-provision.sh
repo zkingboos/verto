@@ -42,7 +42,7 @@ VERTO_DATABASE_URL="$DB_URL" ./bin/verto migrate
 
 echo "==> 3/4 central with provisioning enabled"
 VERTO_DATABASE_URL="$DB_URL" \
-VERTO_RECIPE_ROOT=deploy \
+VERTO_RECIPE_ROOT=examples \
 VERTO_PG_ADMIN_DSN="$DB_URL" \
 VERTO_REDIS_ADMIN_URL="localhost:6379" \
 VERTO_GARAGE_ADMIN_URL="http://localhost:3903" \
