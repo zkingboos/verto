@@ -58,6 +58,7 @@ func (h *Handler) Mount(r chi.Router) {
 	// built-in browsers + workspace shared services catalog
 	r.Get("/workspaces/{workspace}/health", h.workspaceHealth)
 	r.Get("/workspaces/{workspace}/shared", h.sharedServices)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/metrics/{key}", h.metricDetail)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/redis", h.browseRedis)
@@ -240,7 +241,7 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
-	metricViews := h.environmentMetrics(ctx, env.Namespace)
+	metricViews := h.environmentMetrics(ctx, wsName, appName, envName, env.Namespace)
 	variableViews, err := h.environmentVariables(ctx, env.ID, resources, integrationViews)
 	if err != nil {
 		serverError(w, err)
@@ -442,16 +443,17 @@ func wsBaseDomain(ws store.Workspace) string {
 
 // environmentMetrics queries VictoriaMetrics for the environment's built-in
 // metric cards over the last 30 minutes.
-func (h *Handler) environmentMetrics(ctx context.Context, namespace string) []MetricView {
+func (h *Handler) environmentMetrics(ctx context.Context, wsName, appName, envName, namespace string) []MetricView {
 	if h.metrics == nil || !h.metrics.Enabled() {
 		return nil
 	}
 	end := time.Now()
 	start := end.Add(-30 * time.Minute)
 	queries := metrics.DefaultQueries(namespace)
+	base := "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/metrics/"
 	views := make([]MetricView, 0, len(queries))
 	for _, q := range queries {
-		view := MetricView{Title: q.Title, Unit: q.Unit}
+		view := MetricView{Key: q.Key, Title: q.Title, Unit: q.Unit, URL: base + q.Key}
 		series, err := h.metrics.QueryRange(ctx, q.PromQL, start, end, 30*time.Second)
 		if err != nil {
 			view.Error = "metrics unavailable: " + err.Error()

@@ -200,3 +200,80 @@ func FormatValue(v float64) string {
 		return fmt.Sprintf("%.3f", v)
 	}
 }
+
+// Range is one selectable time range for the expanded metric chart.
+type Range struct {
+	Key      string
+	Label    string
+	Duration time.Duration
+	Step     time.Duration
+}
+
+// Ranges returns the supported detail chart ranges (short to long).
+func Ranges() []Range {
+	return []Range{
+		{Key: "30m", Label: "30m", Duration: 30 * time.Minute, Step: 15 * time.Second},
+		{Key: "1h", Label: "1h", Duration: time.Hour, Step: 30 * time.Second},
+		{Key: "6h", Label: "6h", Duration: 6 * time.Hour, Step: 2 * time.Minute},
+		{Key: "24h", Label: "24h", Duration: 24 * time.Hour, Step: 5 * time.Minute},
+	}
+}
+
+// ParseRange resolves a range key ("30m", "1h", "6h", "24h").
+func ParseRange(key string) (Range, bool) {
+	for _, r := range Ranges() {
+		if r.Key == key {
+			return r, true
+		}
+	}
+	return Range{}, false
+}
+
+// FindQuery looks up a built-in metric query by its key.
+func FindQuery(queries []Query, key string) (Query, bool) {
+	for _, q := range queries {
+		if q.Key == key {
+			return q, true
+		}
+	}
+	return Query{}, false
+}
+
+// Chart is the rendered expanded chart plus its summary stats.
+type Chart struct {
+	Points  string
+	Min     string
+	Max     string
+	Latest  string
+	Avg     string
+	Count   int
+	HasData bool
+}
+
+// BuildChart renders a series as a large SVG polyline (width x height
+// viewBox) with formatted min/max/latest/avg labels.
+func BuildChart(points []Point, width, height float64) Chart {
+	if len(points) == 0 {
+		return Chart{}
+	}
+	pts, latest := Sparkline(points, width, height)
+	minV, maxV, sum := points[0].Value, points[0].Value, 0.0
+	for _, p := range points {
+		if p.Value < minV {
+			minV = p.Value
+		}
+		if p.Value > maxV {
+			maxV = p.Value
+		}
+		sum += p.Value
+	}
+	return Chart{
+		Points:  pts,
+		Min:     FormatValue(minV),
+		Max:     FormatValue(maxV),
+		Latest:  latest,
+		Avg:     FormatValue(sum / float64(len(points))),
+		Count:   len(points),
+		HasData: true,
+	}
+}

@@ -134,3 +134,40 @@ func TestFormatValue(t *testing.T) {
 		}
 	}
 }
+
+func TestRangesAndFindQuery(t *testing.T) {
+	ranges := Ranges()
+	if len(ranges) != 4 {
+		t.Fatalf("ranges = %d, want 4", len(ranges))
+	}
+	r, ok := ParseRange("1h")
+	if !ok || r.Duration != time.Hour || r.Step != 30*time.Second {
+		t.Errorf("ParseRange(1h) = %+v, %v", r, ok)
+	}
+	if _, ok := ParseRange("bogus"); ok {
+		t.Error("ParseRange accepted bogus range")
+	}
+	q, ok := FindQuery(DefaultQueries("acme-staging"), "memory")
+	if !ok || q.Title != "Memory working set" {
+		t.Errorf("FindQuery(memory) = %+v, %v", q, ok)
+	}
+	if _, ok := FindQuery(DefaultQueries("acme-staging"), "nope"); ok {
+		t.Error("FindQuery accepted unknown key")
+	}
+}
+
+func TestBuildChart(t *testing.T) {
+	ch := BuildChart([]Point{{Time: 0, Value: 100}, {Time: 1, Value: 200}, {Time: 2, Value: 300}}, 720, 220)
+	if !ch.HasData || ch.Count != 3 {
+		t.Fatalf("chart = %+v", ch)
+	}
+	if ch.Min != "100" || ch.Max != "300" || ch.Latest != "300" || ch.Avg != "200" {
+		t.Errorf("stats min=%q max=%q latest=%q avg=%q", ch.Min, ch.Max, ch.Latest, ch.Avg)
+	}
+	if ch.Points == "" || ch.Points != "0.0,220.0 360.0,110.0 720.0,0.0" {
+		t.Errorf("points = %q", ch.Points)
+	}
+	if empty := BuildChart(nil, 720, 220); empty.HasData {
+		t.Errorf("empty chart = %+v", empty)
+	}
+}

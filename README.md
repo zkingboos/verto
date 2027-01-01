@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 15 (dependency map + tenant health).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 16 (expandable per-metric charts).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, **per-metric expandable charts** open at `/metrics/{key}`, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -394,6 +394,23 @@ container, explicit `depends_on` and inferred placeholders in manifests and
 environment variables; `internal/deploy/deps_test.go` covers recipe parsing
 and inference.
 
+### Expandable per-metric charts
+
+Every metric card on the environment panel links to its own page
+(`/workspaces/{w}/apps/{a}/environments/{e}/metrics/{key}`) with a range
+selector (`30m`, `1h`, `6h`, `24h`, each with its own step), a large SVG chart
+and `min`/`max`/`avg`/`latest`/sample-count labels plus the PromQL query used.
+The metric keys are the built-in queries (`cpu`, `memory`, `http_requests`)
+from `metrics.DefaultQueries(namespace)`; each keeps its own PromQL query and
+unit. Unknown keys return 404, invalid ranges fall back to `30m`, and a
+central without `VERTO_VM_URL` shows the configuration hint instead of
+failing.
+
+`TestMetricDetailExpandableChart` drives the UI against a fake VictoriaMetrics
+server and asserts the range-specific `step`, the rendered chart stats and the
+range buttons; `internal/metrics/metrics_test.go` covers range parsing,
+query lookup and chart building.
+
 ## Code layout
 
 ```
@@ -430,9 +447,9 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–15 (the original roadmap plus environment variables, domains +
+Phases 0–16 (the original roadmap plus environment variables, domains +
 Ingress, environment removal with data teardown, secrets inventory, agent RPC
-health/logs/clusters, built-in browsers + shared services, and the dependency
-map + tenant Health tab) are implemented. Remaining design features being
-built next: expandable metric charts and RLS. GitHub Actions CI runs
+health/logs/clusters, built-in browsers + shared services, dependency map +
+tenant Health tab, and expandable per-metric charts) are implemented. The
+remaining design feature being built next is RLS per workspace. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

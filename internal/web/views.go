@@ -222,12 +222,46 @@ type VariableView struct {
 }
 
 type MetricView struct {
+	Key     string
 	Title   string
 	Unit    string
 	Latest  string
 	Points  string
 	Error   string
 	HasData bool
+	URL     string
+}
+
+type MetricRangeView struct {
+	Key    string
+	Label  string
+	URL    string
+	Active bool
+}
+
+type MetricDetailView struct {
+	Workspace  string
+	App        string
+	Env        string
+	Key        string
+	Title      string
+	Unit       string
+	PromQL     string
+	RangeKey   string
+	RangeLabel string
+	Ranges     []MetricRangeView
+	Points     string
+	Min        string
+	Max        string
+	MinY       string
+	MaxY       string
+	Latest     string
+	Avg        string
+	Count      int
+	HasData    bool
+	NoData     bool
+	Error      string
+	BackURL    string
 }
 
 type PodPageView struct {
