@@ -13,17 +13,21 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/integrations"
+	"github.com/zkingboos/verto/internal/metrics"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 	"github.com/zkingboos/verto/internal/web"
 )
 
 type Server struct {
-	cfg     config.Config
-	svc     *deploy.Service
-	q       *store.Queries
-	recipes deploy.RecipeSource
-	prov    *provision.Manager
+	cfg          config.Config
+	svc          *deploy.Service
+	q            *store.Queries
+	recipes      deploy.RecipeSource
+	prov         *provision.Manager
+	integrations *integrations.Service
+	metrics      *metrics.Client
 }
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
@@ -39,7 +43,21 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		RedisPublicHost:  cfg.RedisPublicHost,
 		RedisPublicPort:  cfg.RedisPublicPort,
 	})
-	return &Server{cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov}
+	integs := integrations.NewService(q, integrations.Config{
+		CloudflareAccountID: cfg.CloudflareAccountID,
+		CloudflareAPIToken:  cfg.CloudflareAPIToken,
+		CloudflareBaseURL:   cfg.CloudflareAPIURL,
+		CloudflareIDPGitHub: cfg.CloudflareIDPGitHub,
+		CloudflareIDPGoogle: cfg.CloudflareIDPGoogle,
+		GlitchTipBaseURL:    cfg.GlitchTipURL,
+		GlitchTipToken:      cfg.GlitchTipToken,
+		GlitchTipOrg:        cfg.GlitchTipOrg,
+		GlitchTipTeam:       cfg.GlitchTipTeam,
+	})
+	return &Server{
+		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
+		integrations: integs, metrics: metrics.New(cfg.VictoriaMetricsURL),
+	}
 }
 
 func (s *Server) Routes() http.Handler {
@@ -49,7 +67,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
 	r.Post("/api/agent/events", s.agentEvents)
-	wh := web.NewHandler(s.q, s.prov)
+	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics)
 	wh.Mount(r)
 	wh.MountOnboarding(r)
 	return r
@@ -226,23 +244,32 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		return
 	}
 
-	// Managed provisioning: inject the environment's credentials as a native
-	// Secret and resolve %VERTO_*% placeholders in the recipe manifests.
+	// Managed provisioning + integrations: inject the environment's credentials
+	// (managed resources and the GlitchTip/Sentry DSN) as a native Secret and
+	// resolve %VERTO_*% placeholders in the recipe manifests.
 	manifests := recipe.Manifests
-	if s.prov.Enabled() {
-		resources, err := s.q.ListManagedResourcesForEnvironment(r.Context(), row.EnvironmentID)
-		if err != nil {
-			log.Printf("error listing managed resources for job %s: %v", deploy.UUIDString(row.ID), err)
-		} else if len(resources) > 0 {
-			values := s.prov.ValuesFor(resources)
-			if secret, err := provision.SecretManifest(row.Namespace, values); err != nil {
-				log.Printf("error building secret for job %s: %v", deploy.UUIDString(row.ID), err)
-			} else if secret != "" {
-				manifests = append([]deploy.Manifest{{Name: "verto-managed-secret.yaml", Content: secret}}, manifests...)
-			}
-			for i := range manifests {
-				manifests[i].Content = provision.ResolvePlaceholders(manifests[i].Content, values)
-			}
+	resources, err := s.q.ListManagedResourcesForEnvironment(r.Context(), row.EnvironmentID)
+	if err != nil {
+		log.Printf("error listing managed resources for job %s: %v", deploy.UUIDString(row.ID), err)
+	}
+	values := s.prov.ValuesFor(resources)
+	ints, err := s.integrations.Integrations(r.Context(), row.EnvironmentID)
+	if err != nil {
+		log.Printf("error listing integrations for job %s: %v", deploy.UUIDString(row.ID), err)
+	}
+	for _, in := range ints {
+		if in.Kind == "glitchtip" {
+			values.SentryDSN = in.Value
+		}
+	}
+	if values != (provision.Values{}) {
+		if secret, err := provision.SecretManifest(row.Namespace, values); err != nil {
+			log.Printf("error building secret for job %s: %v", deploy.UUIDString(row.ID), err)
+		} else if secret != "" {
+			manifests = append([]deploy.Manifest{{Name: "verto-managed-secret.yaml", Content: secret}}, manifests...)
+		}
+		for i := range manifests {
+			manifests[i].Content = provision.ResolvePlaceholders(manifests[i].Content, values)
 		}
 	}
 

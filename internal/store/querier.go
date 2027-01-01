@@ -21,6 +21,7 @@ type Querier interface {
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
+	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
 	GetAppByWorkspaceIDAndName(ctx context.Context, arg GetAppByWorkspaceIDAndNameParams) (App, error)
 	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
@@ -28,6 +29,7 @@ type Querier interface {
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
+	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
@@ -35,6 +37,7 @@ type Querier interface {
 	// Tokens listed for the app page (never the plain value — only the hash).
 	ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
+	ListEnvironmentIntegrationsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentIntegration, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
@@ -44,7 +47,9 @@ type Querier interface {
 	TouchAgent(ctx context.Context, cluster string) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
+	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
+	UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 }
 
 var _ Querier = (*Queries)(nil)

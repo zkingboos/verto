@@ -91,3 +91,33 @@ CREATE TABLE managed_resources (
     UNIQUE (environment_id, kind),
     CONSTRAINT managed_resources_kind_check CHECK (kind IN ('postgres', 'redis', 's3'))
 );
+
+-- Per-environment Cloudflare Access configuration. One row per environment
+-- (no row = public/unconfigured). app_id/aud/policy_id are the ids returned by
+-- the Cloudflare Access API and are updated on every change.
+CREATE TABLE access_policies (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    environment_id uuid NOT NULL UNIQUE REFERENCES environments(id) ON DELETE CASCADE,
+    provider       text NOT NULL,
+    allowed_emails text NOT NULL DEFAULT '',
+    app_id         text NOT NULL DEFAULT '',
+    aud            text NOT NULL DEFAULT '',
+    policy_id      text NOT NULL DEFAULT '',
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT access_policies_provider_check
+        CHECK (provider IN ('public', 'otp', 'github', 'google'))
+);
+
+-- Values provisioned automatically for an environment by external integrations
+-- (e.g. the GlitchTip/Sentry DSN injected into deploys).
+CREATE TABLE environment_integrations (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    kind           text NOT NULL,
+    external_id    text NOT NULL DEFAULT '',
+    value          text NOT NULL DEFAULT '',
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (environment_id, kind),
+    CONSTRAINT environment_integrations_kind_check CHECK (kind IN ('glitchtip'))
+);

@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 6 (recipe via GitHub Contents API).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), and recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching). Cloudflare Access, metrics, GlitchTip and GitHub login come in the next phases. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 7 (per-environment integrations).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), and each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, and a **VictoriaMetrics** panel. GitHub OAuth login for the UI comes next. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -155,6 +155,56 @@ with them. `TestGitHubSourceLoadWithETag` and `TestGitHubAppTokenSource` cover
 the Contents API round trip, ETag/304 revalidation and the JWT/token exchange
 against an `httptest` server.
 
+### Per-environment integrations
+
+All integrations are configured once on the central; an unset variable simply
+disables that integration (the UI keeps working and says so).
+
+```bash
+# Cloudflare Access (Zero Trust) — one self-hosted Access app + allow policy per environment
+VERTO_CF_ACCOUNT_ID=...
+VERTO_CF_API_TOKEN=...
+VERTO_CF_API_URL=https://api.cloudflare.com/client/v4   # override for tests
+VERTO_CF_IDP_GITHUB=...   # Cloudflare Identity Provider id for GitHub login
+VERTO_CF_IDP_GOOGLE=...   # Cloudflare Identity Provider id for Google login
+
+# GlitchTip (Sentry-compatible) — one project per environment, DSN injected into deploys
+VERTO_GLITCHTIP_URL=https://glitchtip.example.com
+VERTO_GLITCHTIP_TOKEN=...
+VERTO_GLITCHTIP_ORG=acme
+VERTO_GLITCHTIP_TEAM=verto
+
+# VictoriaMetrics (Prometheus-compatible query API) for the environment metrics panel
+VERTO_VM_URL=http://victoria-metrics:8428
+```
+
+- **Cloudflare Access**: each environment's page has an **Access** card and a
+  configure form (preview → confirm) to choose `public` (no protection,
+  deletes the Access app), `otp` (Cloudflare one-time PIN), `github` or
+  `google` (requires the matching `VERTO_CF_IDP_*` id). The allow list takes
+  comma-separated emails and domains (`alice@example.com, @example.org`). The
+  hostname is derived as `<app>-<env>.<workspace base domain>` (wildcard
+  prefix stripped). The Cloudflare app id, AUD and policy id are stored on
+  `access_policies` and reused on later changes.
+- **GlitchTip**: when an environment is created (and lazily when its page is
+  opened), the central creates a project named `<workspace>-<app>-<env>` under
+  the configured team (reusing an existing project of the same name) and reads
+  its DSN from the project keys. The DSN is stored in
+  `environment_integrations` and injected into every deploy as
+  `SENTRY_DSN` in the `verto-managed` Secret and as the
+  `%VERTO_SENTRY_DSN%` placeholder in recipes.
+- **Metrics**: the environment page shows CPU cores, memory working set and
+  HTTP request rate cards (last 30 minutes, 30s step) queried from
+  VictoriaMetrics via `/api/v1/query_range`, rendered as inline SVG
+  sparklines. Without `VERTO_VM_URL` the card explains it is not configured.
+
+`TestIntegrationFlowEndToEnd` exercises the whole path with fake Cloudflare
+Access, GlitchTip and VictoriaMetrics servers: environment creation provisions
+the GlitchTip project, the UI access form/preview/confirm flow creates, updates
+and deletes the Cloudflare app/policy, metrics render on the environment page,
+and the claimed deploy job carries `SENTRY_DSN` and resolved
+`%VERTO_SENTRY_DSN%`.
+
 ## Code layout
 
 ```
@@ -165,7 +215,9 @@ internal/
   store/            code generated by sqlc (db/query/*.sql → internal/store)
   api/              chi: POST /api/deploy, GET /api/deploy/{id}, agent poll/events, migrate
   provision/        managed per-environment provisioning (Postgres role/db, Redis ACL user, Garage/S3 bucket+key)
-  web/              templ UI: layout, workspaces, apps, environments, clusters, deploys
+  integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
+  metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
+  web/              templ UI: layout, workspaces, apps, environments (access/integrations/metrics), clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -186,6 +238,5 @@ docs/               design + UI mock
 
 ## Next phases (already in the design)
 
-1. Cloudflare Access per environment, metrics (VictoriaMetrics), GlitchTip.
-2. GitHub OAuth login for the UI (today it has no auth — put it behind Cloudflare Access first).
-3. Broader integration tests (testcontainers) — end-to-end flow, onboarding, provisioning and real-Garage S3 tests already exist; GitHub Actions CI runs fmt/vet/generated-drift/tests on every push and PR.
+1. GitHub OAuth login for the UI (today it has no auth — put it behind Cloudflare Access first).
+2. Broader integration tests (testcontainers) — end-to-end flow, onboarding, provisioning, real-Garage S3 and integrations tests already exist; GitHub Actions CI runs fmt/vet/generated-drift/tests on every push and PR.

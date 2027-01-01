@@ -43,6 +43,18 @@ type Config struct {
 	RedisPublicHost  string
 	RedisPublicPort  string
 
+	// per-environment integrations (empty disables the integration).
+	CloudflareAccountID string
+	CloudflareAPIToken  string
+	CloudflareAPIURL    string
+	CloudflareIDPGitHub string
+	CloudflareIDPGoogle string
+	GlitchTipURL        string
+	GlitchTipToken      string
+	GlitchTipOrg        string
+	GlitchTipTeam       string
+	VictoriaMetricsURL  string
+
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
 }

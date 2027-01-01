@@ -67,6 +67,29 @@ type ResourceView struct {
 	Ref  string
 }
 
+type AccessView struct {
+	Provider          string
+	AllowedEmails     string
+	Hostname          string
+	AppID             string
+	CloudflareEnabled bool
+}
+
+type IntegrationView struct {
+	Kind       string
+	ExternalID string
+	Value      string
+}
+
+type MetricView struct {
+	Title   string
+	Unit    string
+	Latest  string
+	Points  string
+	Error   string
+	HasData bool
+}
+
 type DeployRow struct {
 	ID    string
 	SHA   string

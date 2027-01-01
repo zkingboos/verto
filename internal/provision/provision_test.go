@@ -140,6 +140,7 @@ func TestSecretManifest(t *testing.T) {
 		S3SecretAccessKey: "secret",
 		S3Endpoint:        "https://s3.example.com",
 		S3Region:          "garage",
+		SentryDSN:         "https://key@glitchtip.example.com/7",
 	})
 	if err != nil {
 		t.Fatalf("SecretManifest: %v", err)
@@ -155,6 +156,7 @@ func TestSecretManifest(t *testing.T) {
 		"S3_SECRET_ACCESS_KEY: secret",
 		"S3_ENDPOINT: https://s3.example.com",
 		"S3_REGION: garage",
+		"SENTRY_DSN: https://key@glitchtip.example.com/7",
 		"managed-by: verto",
 	} {
 		if !strings.Contains(out, want) {
@@ -178,6 +180,7 @@ func TestResolvePlaceholders(t *testing.T) {
 		S3SecretAccessKey: "s3secret",
 		S3Endpoint:        "https://s3.example.com",
 		S3Region:          "garage",
+		SentryDSN:         "https://key@glitchtip.example.com/7",
 	}
 	content := strings.Join([]string{
 		"a: " + PlaceholderDatabase,
@@ -187,13 +190,14 @@ func TestResolvePlaceholders(t *testing.T) {
 		"e: " + PlaceholderS3Region,
 		"f: " + PlaceholderS3AccessKeyID,
 		"g: " + PlaceholderS3SecretAccessKey,
+		"h: " + PlaceholderSentryDSN,
 		"plain: x",
 	}, "\n")
 	got := ResolvePlaceholders(content, v)
 	for _, token := range []string{
 		PlaceholderDatabase, PlaceholderRedis, PlaceholderS3Bucket,
 		PlaceholderS3Endpoint, PlaceholderS3Region,
-		PlaceholderS3AccessKeyID, PlaceholderS3SecretAccessKey,
+		PlaceholderS3AccessKeyID, PlaceholderS3SecretAccessKey, PlaceholderSentryDSN,
 	} {
 		if strings.Contains(got, token) {
 			t.Errorf("placeholder %s not resolved:\n%s", token, got)
@@ -201,7 +205,8 @@ func TestResolvePlaceholders(t *testing.T) {
 	}
 	for _, want := range []string{
 		"postgres://db", "redis://cache", "acme-backend-staging",
-		"https://s3.example.com", "garage", "GKalice", "s3secret", "plain: x",
+		"https://s3.example.com", "garage", "GKalice", "s3secret",
+		"https://key@glitchtip.example.com/7", "plain: x",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("value %q not injected:\n%s", want, got)

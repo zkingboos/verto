@@ -5,23 +5,36 @@ package web
 
 import (
 	"context"
+	"log"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/integrations"
+	"github.com/zkingboos/verto/internal/metrics"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 )
 
 type Handler struct {
-	q    *store.Queries
-	prov *provision.Manager
+	q       *store.Queries
+	prov    *provision.Manager
+	integ   *integrations.Service
+	metrics *metrics.Client
 }
 
-func NewHandler(q *store.Queries, prov *provision.Manager) *Handler {
-	return &Handler{q: q, prov: prov}
+func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client) *Handler {
+	if integ == nil {
+		integ = integrations.NewService(q, integrations.Config{})
+	}
+	if m == nil {
+		m = metrics.New("")
+	}
+	return &Handler{q: q, prov: prov, integ: integ, metrics: m}
 }
 
 // Mount registers the UI routes on the given router.
@@ -206,7 +219,91 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 			Ref:  orDash(&res.Ref),
 		})
 	}
-	render(r, w, EnvironmentPage(wsName, appName, h.envView(r.Context(), env), resourceViews, rows))
+	ctx := r.Context()
+	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
+	metricViews := h.environmentMetrics(ctx, env.Namespace)
+	render(r, w, EnvironmentPage(wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, metricViews, rows))
+}
+
+// envHostname derives the environment's public hostname from the workspace
+// base domain (wildcard prefixes such as "*." are dropped).
+func envHostname(baseDomain, appName, envName string) string {
+	d := strings.TrimSpace(baseDomain)
+	d = strings.TrimPrefix(d, "*.")
+	d = strings.TrimPrefix(d, ".")
+	if d == "" {
+		return appName + "-" + envName
+	}
+	return appName + "-" + envName + "." + d
+}
+
+// environmentIntegrations loads (and, when configured and missing, provisions)
+// the GlitchTip project for the environment, and builds the access + integration
+// views for the environment page.
+func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName string, env store.Environment) (AccessView, []IntegrationView) {
+	ws, err := h.q.GetWorkspaceByName(ctx, wsName)
+	if err != nil {
+		log.Printf("access view: load workspace %s: %v", wsName, err)
+	}
+	hostname := envHostname(wsBaseDomain(ws), appName, env.Name)
+	if h.integ != nil && h.integ.GlitchTipEnabled() {
+		if _, err := h.integ.EnsureGlitchTip(ctx, env.ID, wsName, appName, env.Name); err != nil {
+			log.Printf("glitchtip provisioning %s/%s/%s: %v", wsName, appName, env.Name, err)
+		}
+	}
+	access := AccessView{
+		Provider:          "public",
+		Hostname:          hostname,
+		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(),
+	}
+	if h.integ != nil {
+		if pol, err := h.integ.AccessPolicy(ctx, env.ID); err != nil {
+			log.Printf("access view: load policy for %s/%s/%s: %v", wsName, appName, env.Name, err)
+		} else if pol != nil {
+			access.Provider = pol.Provider
+			access.AllowedEmails = pol.AllowedEmails
+			access.AppID = pol.AppID
+		}
+	}
+	ints, err := h.integ.Integrations(ctx, env.ID)
+	if err != nil {
+		log.Printf("integrations view: %s/%s/%s: %v", wsName, appName, env.Name, err)
+	}
+	views := make([]IntegrationView, 0, len(ints))
+	for _, in := range ints {
+		views = append(views, IntegrationView{Kind: in.Kind, ExternalID: in.ExternalID, Value: in.Value})
+	}
+	return access, views
+}
+
+func wsBaseDomain(ws store.Workspace) string {
+	return ws.BaseDomain
+}
+
+// environmentMetrics queries VictoriaMetrics for the environment's built-in
+// metric cards over the last 30 minutes.
+func (h *Handler) environmentMetrics(ctx context.Context, namespace string) []MetricView {
+	if h.metrics == nil || !h.metrics.Enabled() {
+		return nil
+	}
+	end := time.Now()
+	start := end.Add(-30 * time.Minute)
+	queries := metrics.DefaultQueries(namespace)
+	views := make([]MetricView, 0, len(queries))
+	for _, q := range queries {
+		view := MetricView{Title: q.Title, Unit: q.Unit}
+		series, err := h.metrics.QueryRange(ctx, q.PromQL, start, end, 30*time.Second)
+		if err != nil {
+			view.Error = "metrics unavailable: " + err.Error()
+		} else if len(series.Points) > 0 {
+			points, latest := metrics.Sparkline(series.Points, 240, 60)
+			view.Points = points
+			view.Latest = latest
+			view.HasData = true
+		}
+		views = append(views, view)
+	}
+	return views
 }
 
 func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {

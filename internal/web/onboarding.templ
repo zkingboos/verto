@@ -264,3 +264,60 @@ templ ConfirmAgent(cluster string) {
 		</div>
 	}
 }
+
+templ AccessForm(wsName, appName, envName string, cur AccessView) {
+	@Layout("Access", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName }>‹ { appName } · { envName }</a> / <b>Access</b>
+		</div>
+		<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/access/preview" } class="card" style="max-width:520px">
+			<h3 style="margin-bottom:10px">Access protection</h3>
+			<div class="sub" style="margin-bottom:10px">Hostname <code>{ cur.Hostname }</code>. This manages the Cloudflare Access application and allow policy for the environment.</div>
+			<div class="field">
+				<label for="provider">Provider</label>
+				<select id="provider" name="provider">
+					<option value="public" selected?={ cur.Provider == "public" || cur.Provider == "" }>public (no Access protection)</option>
+					<option value="otp" selected?={ cur.Provider == "otp" }>one-time PIN by email (Cloudflare Access)</option>
+					<option value="github" selected?={ cur.Provider == "github" }>GitHub login (Cloudflare Access)</option>
+					<option value="google" selected?={ cur.Provider == "google" }>Google login (Cloudflare Access)</option>
+				</select>
+				if !cur.CloudflareEnabled {
+					<small>Cloudflare Access is not configured on the central (set <code>VERTO_CF_API_TOKEN</code> and <code>VERTO_CF_ACCOUNT_ID</code>); only <b>public</b> can be saved.</small>
+				}
+			</div>
+			<div class="field">
+				<label for="allowed_emails">Allowed emails / domains</label>
+				<input id="allowed_emails" name="allowed_emails" value={ cur.AllowedEmails } placeholder={ "alice@example.com, @example.com" } autocomplete="off">
+				<small>Comma-separated emails and domains (<code>{ "@example.com" }</code> allows the whole domain). Required for non-public providers.</small>
+			</div>
+			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
+		</form>
+	}
+}
+
+templ ConfirmAccess(wsName, appName, envName, provider, allowedEmails, hostname string) {
+	@Layout("Confirm access", "workspaces", AgentCensus{}, false) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/access" }>‹ Access</a> / <b>Confirm</b>
+		</div>
+		<div class="card" style="max-width:520px">
+			<h3 style="margin-bottom:6px">Confirm access change</h3>
+			<div class="sub" style="margin-bottom:12px">This will update the Cloudflare Access application/policy for environment <b>{ envName }</b>:</div>
+			<table>
+				<tr><td>hostname</td><td><code>{ hostname }</code></td></tr>
+				<tr><td>provider</td><td><code>{ provider }</code></td></tr>
+				if allowedEmails != "" {
+					<tr><td>allowed</td><td><code>{ allowedEmails }</code></td></tr>
+				}
+			</table>
+			<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/access" }>
+				<input type="hidden" name="provider" value={ provider }>
+				<input type="hidden" name="allowed_emails" value={ allowedEmails }>
+				<div class="actions">
+					<button type="submit" class="btn primary">Confirm access change</button>
+					<a class="btn" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/access" }>Cancel</a>
+				</div>
+			</form>
+		</div>
+	}
+}

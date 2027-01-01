@@ -1,0 +1,473 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/zkingboos/verto/internal/config"
+	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/store"
+)
+
+// fakeCloudflareAccess implements the subset of the Cloudflare Access API v4
+// used by the integrations package.
+type fakeCloudflareAccess struct {
+	mu         sync.Mutex
+	apps       map[string]bool
+	policies   map[string]bool
+	next       int
+	appBody    map[string]any
+	policyBody map[string]any
+	created    int
+	updated    int
+	deleted    int
+}
+
+func newFakeCloudflareAccess() *fakeCloudflareAccess {
+	return &fakeCloudflareAccess{apps: map[string]bool{}, policies: map[string]bool{}}
+}
+
+func (f *fakeCloudflareAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if r.Header.Get("Authorization") != "Bearer cf-token" {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	write := func(result any) {
+		b, _ := json.Marshal(map[string]any{"success": true, "errors": []any{}, "result": result})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
+	}
+	var body map[string]any
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/accounts/acct-1/access")
+	switch {
+	case path == "/apps" && r.Method == http.MethodPost:
+		f.next++
+		id := "app-" + string(rune('0'+f.next))
+		f.created++
+		f.appBody = body
+		f.apps[id] = true
+		write(map[string]any{"id": id, "aud": "aud-" + id})
+	case path == "/apps" && r.Method == http.MethodGet:
+		write([]any{})
+	case strings.HasPrefix(path, "/apps/") && strings.Contains(path, "/policies"):
+		parts := strings.Split(strings.TrimPrefix(path, "/apps/"), "/")
+		appID := parts[0]
+		if !f.apps[appID] {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1,"message":"app not found"}]}`))
+			return
+		}
+		f.policyBody = body
+		if len(parts) == 2 && parts[1] == "policies" && r.Method == http.MethodPost {
+			f.next++
+			pid := "pol-" + string(rune('0'+f.next))
+			f.created++
+			f.policies[pid] = true
+			write(map[string]any{"id": pid})
+			return
+		}
+		if len(parts) == 3 && r.Method == http.MethodPut {
+			pid := parts[2]
+			if !f.policies[pid] {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			f.updated++
+			write(map[string]any{"id": pid})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	case strings.HasPrefix(path, "/apps/"):
+		appID := strings.TrimPrefix(path, "/apps/")
+		if !f.apps[appID] {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":1,"message":"not found"}]}`))
+			return
+		}
+		switch r.Method {
+		case http.MethodPut:
+			f.updated++
+			f.appBody = body
+			write(map[string]any{"id": appID, "aud": "aud-" + appID})
+		case http.MethodDelete:
+			delete(f.apps, appID)
+			f.deleted++
+			write(map[string]any{"id": appID})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// TestIntegrationFlowEndToEnd boots Postgres (testcontainers) plus fake
+// Cloudflare Access, GlitchTip and VictoriaMetrics servers, then walks the UI:
+// environment creation provisions the GlitchTip project, the environment page
+// shows DSN + metrics + public access, the access form/preview/confirm flow
+// updates Cloudflare Access and the stored policy, and the deploy job carries
+// the SENTRY_DSN secret and resolved %VERTO_SENTRY_DSN% placeholder.
+func TestIntegrationFlowEndToEnd(t *testing.T) {
+	ctx := context.Background()
+
+	pg, err := postgres.Run(ctx, "postgres:16-alpine",
+		postgres.WithDatabase("verto"),
+		postgres.WithUsername("verto"),
+		postgres.WithPassword("verto"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(90*time.Second),
+		),
+	)
+	if err != nil {
+		t.Fatalf("start postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
+
+	connStr, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("connection string: %v", err)
+	}
+	if err := Migrate(ctx, connStr); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	q := store.New(pool)
+
+	// recipe with the Sentry DSN placeholder.
+	recipeRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(recipeRoot, "deploy.yaml"),
+		[]byte("app: backend\nimage: registry.example.com/acme/backend\nmanifests: deploy/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(recipeRoot, "deploy"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(recipeRoot, "deploy", "deployment.yaml"),
+		[]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\ndata:\n  SENTRY_DSN: "+provision.PlaceholderSentryDSN+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// fakes
+	cf := newFakeCloudflareAccess()
+	cfSrv := httptest.NewServer(cf)
+	t.Cleanup(cfSrv.Close)
+
+	const dsn = "https://publickey@glitchtip.example.com/99"
+	var gtCreated, gtKeys atomic.Int32
+	gtSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gt-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/teams/acme/verto/projects/":
+			gtCreated.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"99","slug":"acme-int-backend-staging"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/projects/acme/acme-int-backend-staging/keys/":
+			gtKeys.Add(1)
+			_, _ = w.Write([]byte(`[{"id":"k1","dsn":"` + dsn + `"}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(gtSrv.Close)
+
+	vmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/query_range" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"namespace":"acme-int-staging"},"values":[[1700000000,"1"],[1700000030,"2"]]}]}}`))
+	}))
+	t.Cleanup(vmSrv.Close)
+
+	cfg := config.Config{
+		Addr:        ":0",
+		DatabaseURL: connStr,
+		Cluster:     "int-cluster",
+		DryRun:      true,
+		RecipeRoot:  recipeRoot,
+		PollHold:    2 * time.Second,
+
+		CloudflareAccountID: "acct-1",
+		CloudflareAPIToken:  "cf-token",
+		CloudflareAPIURL:    cfSrv.URL,
+		CloudflareIDPGitHub: "idp-gh",
+		CloudflareIDPGoogle: "idp-google",
+
+		GlitchTipURL:   gtSrv.URL,
+		GlitchTipToken: "gt-token",
+		GlitchTipOrg:   "acme",
+		GlitchTipTeam:  "verto",
+
+		VictoriaMetricsURL: vmSrv.URL,
+	}
+
+	// seed workspace/app/token through the store (fixture in this test).
+	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+		Name: "acme-int", Cluster: "int-cluster", BaseDomain: "*.int.example.com",
+	})
+	if err != nil {
+		t.Fatalf("seed workspace: %v", err)
+	}
+	app, err := q.CreateApp(ctx, store.CreateAppParams{
+		WorkspaceID: ws.ID, Name: "backend", Repo: "example/backend",
+		RecipePath: "deploy.yaml", Image: "registry.example.com/acme/backend",
+	})
+	if err != nil {
+		t.Fatalf("seed app: %v", err)
+	}
+	if _, err := q.CreateDeployToken(ctx, store.CreateDeployTokenParams{
+		AppID: app.ID, TokenHash: deploy.HashToken("vt_int_deploy"),
+	}); err != nil {
+		t.Fatalf("seed deploy token: %v", err)
+	}
+
+	svc := deploy.NewService(q)
+	recipes := deploy.FileSource{Root: cfg.RecipeRoot}
+	srv := NewServer(cfg, svc, q, recipes)
+	ts := httptest.NewServer(srv.Routes())
+	t.Cleanup(ts.Close)
+
+	// create the environment through the UI form (preview + confirm) so the
+	// GlitchTip project is provisioned on creation.
+	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/preview", url.Values{
+		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
+	}, "Confirm creation")
+	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments", url.Values{
+		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
+	}, "")
+	if gtCreated.Load() != 1 || gtKeys.Load() != 1 {
+		t.Fatalf("glitchtip provisioning calls created=%d keys=%d, want 1/1", gtCreated.Load(), gtKeys.Load())
+	}
+
+	// environment page: access (public), integrations (DSN) and metrics.
+	page := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging")
+	for _, want := range []string{
+		"backend-staging.int.example.com", "public", dsn, "acme-int-backend-staging",
+		"CPU cores", "2.00", "<polyline", "SENTRY_DSN",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("environment page missing %q", want)
+		}
+	}
+
+	// access form renders current state.
+	formPage := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging/access")
+	for _, want := range []string{"Access protection", `name="provider"`, "backend-staging.int.example.com"} {
+		if !strings.Contains(formPage, want) {
+			t.Errorf("access form missing %q", want)
+		}
+	}
+
+	// access preview requires provider-specific fields: non-public without
+	// emails is rejected before the preview page.
+	resp, err := http.PostForm(ts.URL+"/workspaces/acme-int/apps/backend/environments/staging/access/preview",
+		url.Values{"provider": {"otp"}, "allowed_emails": {""}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("otp without emails status = %d, want 400", resp.StatusCode)
+	}
+	// invalid provider rejected.
+	resp, err = http.PostForm(ts.URL+"/workspaces/acme-int/apps/backend/environments/staging/access/preview",
+		url.Values{"provider": {"saml"}, "allowed_emails": {"alice@example.com"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("invalid provider status = %d, want 400", resp.StatusCode)
+	}
+
+	// preview -> confirm page shows canonical allow list and hostname.
+	previewPage := postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/staging/access/preview", url.Values{
+		"provider": {"github"}, "allowed_emails": {" Alice@Example.com , @Example.org "},
+	}, "Confirm access change")
+	for _, want := range []string{"alice@example.com, @example.org", "github", "backend-staging.int.example.com"} {
+		if !strings.Contains(previewPage, want) {
+			t.Errorf("confirm access missing %q", want)
+		}
+	}
+
+	// apply -> Cloudflare app/policy created with GitHub IdP, row persisted.
+	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/staging/access", url.Values{
+		"provider": {"github"}, "allowed_emails": {"alice@example.com, @example.org"},
+	}, "")
+	cf.mu.Lock()
+	appBody := cf.appBody
+	policyBody := cf.policyBody
+	created := cf.created
+	cf.mu.Unlock()
+	idps, _ := appBody["allowed_idps"].([]any)
+	if len(idps) != 1 || idps[0] != "idp-gh" {
+		t.Errorf("cloudflare allowed_idps = %v, want [idp-gh]", appBody["allowed_idps"])
+	}
+	includes, _ := policyBody["include"].([]any)
+	if len(includes) != 2 {
+		t.Errorf("policy include = %v, want 2 rules", policyBody["include"])
+	}
+	if created != 2 {
+		t.Errorf("cloudflare created = %d, want 2", created)
+	}
+
+	env, err := q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{AppID: app.ID, Name: "staging"})
+	if err != nil {
+		t.Fatalf("environment lookup: %v", err)
+	}
+	pol, err := q.GetAccessPolicyForEnvironment(ctx, env.ID)
+	if err != nil {
+		t.Fatalf("access policy lookup: %v", err)
+	}
+	if pol.Provider != "github" || pol.AllowedEmails != "alice@example.com, @example.org" || pol.AppID == "" || pol.Aud == "" || pol.PolicyID == "" {
+		t.Errorf("stored access policy = %+v", pol)
+	}
+
+	// environment page reflects the stored policy.
+	page = getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging")
+	for _, want := range []string{"github", "alice@example.com, @example.org", pol.AppID} {
+		if !strings.Contains(page, want) {
+			t.Errorf("environment page after access update missing %q", want)
+		}
+	}
+
+	// update existing policy in place (OTP, new email list).
+	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/staging/access", url.Values{
+		"provider": {"otp"}, "allowed_emails": {"bob@example.com"},
+	}, "")
+	cf.mu.Lock()
+	updated := cf.updated
+	cf.mu.Unlock()
+	if updated != 2 {
+		t.Errorf("cloudflare updated = %d, want 2 (app + policy)", updated)
+	}
+	pol, err = q.GetAccessPolicyForEnvironment(ctx, env.ID)
+	if err != nil {
+		t.Fatalf("access policy lookup after update: %v", err)
+	}
+	if pol.Provider != "otp" || pol.AllowedEmails != "bob@example.com" || pol.AppID == "" {
+		t.Errorf("updated access policy = %+v", pol)
+	}
+
+	// switching back to public deletes the Cloudflare app.
+	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/staging/access", url.Values{
+		"provider": {"public"}, "allowed_emails": {""},
+	}, "")
+	cf.mu.Lock()
+	deleted := cf.deleted
+	cf.mu.Unlock()
+	if deleted != 1 {
+		t.Errorf("cloudflare deleted = %d, want 1", deleted)
+	}
+	pol, err = q.GetAccessPolicyForEnvironment(ctx, env.ID)
+	if err != nil {
+		t.Fatalf("access policy lookup after public: %v", err)
+	}
+	if pol.Provider != "public" || pol.AllowedEmails != "" {
+		t.Errorf("public access policy = %+v", pol)
+	}
+
+	// deploy job: managed Secret carries SENTRY_DSN and the placeholder is
+	// resolved in the recipe manifest.
+	body := `{"env":"staging","sha":"intsha001","image":"registry.example.com/acme/backend","actor":"test"}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/deploy", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer vt_int_deploy")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST deploy: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST deploy: status %d", resp.StatusCode)
+	}
+
+	version := "v0.0.0"
+	if _, err := q.UpsertAgent(ctx, store.UpsertAgentParams{
+		Cluster: "int-cluster", AgentTokenHash: deploy.HashToken("vt_int_agent"), Version: &version,
+	}); err != nil {
+		t.Fatalf("seed agent: %v", err)
+	}
+	pollReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/agent/poll",
+		strings.NewReader(`{"cluster":"int-cluster"}`))
+	pollReq.Header.Set("Authorization", "Bearer vt_int_agent")
+	pollReq.Header.Set("Content-Type", "application/json")
+	pollResp, err := http.DefaultClient.Do(pollReq)
+	if err != nil {
+		t.Fatalf("agent poll: %v", err)
+	}
+	defer pollResp.Body.Close()
+	if pollResp.StatusCode != http.StatusOK {
+		t.Fatalf("agent poll: status %d", pollResp.StatusCode)
+	}
+	var job deploy.Job
+	if err := json.NewDecoder(pollResp.Body).Decode(&job); err != nil {
+		t.Fatalf("decode job: %v", err)
+	}
+	if len(job.Manifests) < 2 {
+		t.Fatalf("job manifests = %d, want secret + deployment", len(job.Manifests))
+	}
+	secret := job.Manifests[0]
+	if secret.Name != "verto-managed-secret.yaml" || !strings.Contains(secret.Content, "SENTRY_DSN: "+dsn) {
+		t.Errorf("managed secret missing SENTRY_DSN:\n%s", secret.Content)
+	}
+	var cfgMap string
+	for _, m := range job.Manifests {
+		if m.Name == "deployment.yaml" {
+			cfgMap = m.Content
+		}
+	}
+	if strings.Contains(cfgMap, provision.PlaceholderSentryDSN) {
+		t.Errorf("Sentry placeholder not resolved:\n%s", cfgMap)
+	}
+	if !strings.Contains(cfgMap, "SENTRY_DSN: "+dsn) {
+		t.Errorf("SENTRY_DSN not injected in deployment:\n%s", cfgMap)
+	}
+}
+
+func getPage(t *testing.T, url string) string {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: status %d", url, resp.StatusCode)
+	}
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s: %v", url, err)
+	}
+	return string(b)
+}

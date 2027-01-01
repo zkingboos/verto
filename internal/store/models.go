@@ -8,6 +8,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccessPolicy struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Provider      string
+	AllowedEmails string
+	AppID         string
+	Aud           string
+	PolicyID      string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
 type Agent struct {
 	ID             pgtype.UUID
 	Cluster        string
@@ -64,6 +76,15 @@ type Environment struct {
 	Namespace string
 	Mode      string
 	CreatedAt pgtype.Timestamptz
+}
+
+type EnvironmentIntegration struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Kind          string
+	ExternalID    string
+	Value         string
+	CreatedAt     pgtype.Timestamptz
 }
 
 type ManagedResource struct {

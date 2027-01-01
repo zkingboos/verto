@@ -122,7 +122,7 @@ templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
 	}
 }
 
-templ EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceView, deploys []DeployRow) {
+templ EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, metricViews []MetricView, deploys []DeployRow) {
 	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
@@ -146,6 +146,66 @@ templ EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceV
 				</table>
 			</div>
 			<div class="sub" style="margin-top:8px">Credentials are injected as the <code>verto-managed</code> Secret at deploy time.</div>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Access</h3>
+			<table>
+				<tr><td>hostname</td><td><code>{ access.Hostname }</code></td></tr>
+				<tr><td>provider</td><td><span class="badge">{ access.Provider }</span></td></tr>
+				if access.AllowedEmails != "" {
+					<tr><td>allowed</td><td><code>{ access.AllowedEmails }</code></td></tr>
+				}
+			</table>
+			if access.Provider != "public" && access.AppID != "" {
+				<div class="sub" style="margin-top:8px">Cloudflare Access app <code>{ access.AppID }</code></div>
+			}
+			<div class="actions">
+				<a class="btn sm" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/access" }>Configure access</a>
+			</div>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Integrations</h3>
+			if len(integrations) == 0 {
+				<div class="empty">No integration values yet (configure GlitchTip on the central to get a per-environment DSN).</div>
+			} else {
+				<div class="tscroll">
+					<table>
+						<tr><th>integration</th><th>external id</th><th>value</th></tr>
+						for _, in := range integrations {
+							<tr>
+								<td>{ in.Kind }</td>
+								<td><code>{ in.ExternalID }</code></td>
+								<td><code>{ in.Value }</code></td>
+							</tr>
+						}
+					</table>
+				</div>
+				<div class="sub" style="margin-top:8px">Values are injected in the <code>verto-managed</code> Secret (<code>SENTRY_DSN</code>) and as <code>%VERTO_SENTRY_DSN%</code>.</div>
+			}
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Metrics</h3>
+			if len(metricViews) == 0 {
+				<div class="empty">Metrics are not configured (set <code>VERTO_VM_URL</code> on the central to query VictoriaMetrics).</div>
+			} else {
+				<div class="grid">
+					for _, m := range metricViews {
+						<div class="card">
+							<h3>{ m.Title }</h3>
+							if m.Error != "" {
+								<div class="sub">{ m.Error }</div>
+							} else if !m.HasData {
+								<div class="sub">no data in the last 30m</div>
+							} else {
+								<div class="sub"><b>{ m.Latest }</b> { m.Unit }</div>
+								<svg viewBox="0 0 240 60" width="100%" height="60" preserveAspectRatio="none">
+									<polyline fill="none" stroke="currentColor" stroke-width="2" points={ m.Points }></polyline>
+								</svg>
+							}
+						</div>
+					}
+				</div>
+			}
 		</div>
 		<div class="card">
 			<h3 style="margin-bottom:10px">Deploys</h3>

@@ -33,6 +33,7 @@ const (
 	PlaceholderS3Region          = "%VERTO_S3_REGION%"
 	PlaceholderS3AccessKeyID     = "%VERTO_S3_ACCESS_KEY_ID%"
 	PlaceholderS3SecretAccessKey = "%VERTO_S3_SECRET_ACCESS_KEY%"
+	PlaceholderSentryDSN         = "%VERTO_SENTRY_DSN%"
 )
 
 // SecretName is the Kubernetes Secret the central injects per environment.
@@ -357,6 +358,7 @@ type Values struct {
 	S3SecretAccessKey string
 	S3Endpoint        string
 	S3Region          string
+	SentryDSN         string
 }
 
 // ValuesFor builds the Values for an environment from its managed resources.
@@ -395,6 +397,9 @@ func SecretManifest(namespace string, v Values) (string, error) {
 		data["S3_SECRET_ACCESS_KEY"] = v.S3SecretAccessKey
 		data["S3_ENDPOINT"] = v.S3Endpoint
 		data["S3_REGION"] = v.S3Region
+	}
+	if v.SentryDSN != "" {
+		data["SENTRY_DSN"] = v.SentryDSN
 	}
 	if len(data) == 0 {
 		return "", nil
@@ -438,6 +443,7 @@ func ResolvePlaceholders(content string, v Values) string {
 		{PlaceholderS3Region, v.S3Region},
 		{PlaceholderS3AccessKeyID, v.S3AccessKeyID},
 		{PlaceholderS3SecretAccessKey, v.S3SecretAccessKey},
+		{PlaceholderSentryDSN, v.SentryDSN},
 	}
 	for _, r := range replacements {
 		if r.value != "" {
