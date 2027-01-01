@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 
@@ -220,7 +221,7 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	if namespace == "" {
 		namespace = wsName + "-" + name
 	}
-	_, err = h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
+	env, err := h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
 		AppID: app.ID, Name: name, Namespace: namespace, Mode: mode,
 	})
 	if err != nil {
@@ -230,6 +231,15 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		}
 		serverError(w, err)
 		return
+	}
+	// Managed provisioning: create the environment's database/user and Redis
+	// ACL user when the central has admin endpoints configured. A failure
+	// here does not roll back the environment — the resource can be
+	// re-provisioned later (Ensure is idempotent).
+	if h.prov != nil && h.prov.Enabled() {
+		if _, err := h.prov.Ensure(r.Context(), env.ID, wsName, appName, name); err != nil {
+			log.Printf("provisioning environment %s/%s: %v", wsName, name, err)
+		}
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
 }

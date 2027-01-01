@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 	"github.com/zkingboos/verto/internal/web"
 )
@@ -22,10 +23,19 @@ type Server struct {
 	svc     *deploy.Service
 	q       *store.Queries
 	recipes deploy.RecipeSource
+	prov    *provision.Manager
 }
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
-	return &Server{cfg: cfg, svc: svc, q: q, recipes: recipes}
+	prov := provision.NewManager(q, provision.Config{
+		PGAdminDSN:      cfg.PGAdminDSN,
+		RedisAdminURL:   cfg.RedisAdminURL,
+		PGPublicHost:    cfg.PGPublicHost,
+		PGPublicPort:    cfg.PGPublicPort,
+		RedisPublicHost: cfg.RedisPublicHost,
+		RedisPublicPort: cfg.RedisPublicPort,
+	})
+	return &Server{cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov}
 }
 
 func (s *Server) Routes() http.Handler {
@@ -35,7 +45,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
 	r.Post("/api/agent/events", s.agentEvents)
-	wh := web.NewHandler(s.q)
+	wh := web.NewHandler(s.q, s.prov)
 	wh.Mount(r)
 	wh.MountOnboarding(r)
 	return r
@@ -211,6 +221,35 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		writeErr(w, http.StatusInternalServerError, "failed to load recipe")
 		return
 	}
+
+	// Managed provisioning: inject the environment's credentials as a native
+	// Secret and resolve %VERTO_*% placeholders in the recipe manifests.
+	manifests := recipe.Manifests
+	if s.prov.Enabled() {
+		resources, err := s.q.ListManagedResourcesForEnvironment(r.Context(), row.EnvironmentID)
+		if err != nil {
+			log.Printf("error listing managed resources for job %s: %v", deploy.UUIDString(row.ID), err)
+		} else if len(resources) > 0 {
+			var databaseURL, redisURL string
+			for _, res := range resources {
+				switch res.Kind {
+				case "postgres":
+					databaseURL = s.prov.DatabaseURL(res.Name, res.Password)
+				case "redis":
+					redisURL = s.prov.RedisURL(res.Name, res.Password)
+				}
+			}
+			if secret, err := provision.SecretManifest(row.Namespace, databaseURL, redisURL); err != nil {
+				log.Printf("error building secret for job %s: %v", deploy.UUIDString(row.ID), err)
+			} else if secret != "" {
+				manifests = append([]deploy.Manifest{{Name: "verto-managed-secret.yaml", Content: secret}}, manifests...)
+			}
+			for i := range manifests {
+				manifests[i].Content = provision.ResolvePlaceholders(manifests[i].Content, databaseURL, redisURL)
+			}
+		}
+	}
+
 	job := deploy.Job{
 		DeployID:  deploy.UUIDString(row.ID),
 		App:       row.AppName,
@@ -220,7 +259,7 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		Sha:       row.Sha,
 		Image:     row.Image,
 		Cluster:   row.Cluster,
-		Manifests: recipe.Manifests,
+		Manifests: manifests,
 	}
 	writeJSON(w, http.StatusOK, job)
 }

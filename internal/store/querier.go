@@ -18,7 +18,9 @@ type Querier interface {
 	CreateDeploy(ctx context.Context, arg CreateDeployParams) (CreateDeployRow, error)
 	CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (CreateDeployTokenRow, error)
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
+	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
+	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
 	GetAppByWorkspaceIDAndName(ctx context.Context, arg GetAppByWorkspaceIDAndNameParams) (App, error)
 	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
@@ -34,6 +36,7 @@ type Querier interface {
 	ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID) ([]ListDeployTokensForAppRow, error)
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
+	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
 	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
 	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).

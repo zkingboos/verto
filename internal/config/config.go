@@ -24,21 +24,36 @@ type Config struct {
 	// recipe source in dev (file://). In prod this would be the GitHub Contents API.
 	RecipeRoot string
 
+	// managed provisioning: admin endpoints configured once on the central.
+	// Empty disables the corresponding provisioner.
+	PGAdminDSN      string
+	RedisAdminURL   string
+	PGPublicHost    string
+	PGPublicPort    string
+	RedisPublicHost string
+	RedisPublicPort string
+
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
 }
 
 func Load() Config {
 	return Config{
-		Addr:           getenv("VERTO_ADDR", ":8080"),
-		DatabaseURL:    getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
-		CentralURL:     getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
-		Cluster:        getenv("VERTO_CLUSTER", "cluster01"),
-		AgentToken:     getenv("VERTO_AGENT_TOKEN", ""),
-		DryRun:         getenvBool("VERTO_AGENT_DRY_RUN", false),
-		KubectlContext: getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
-		RecipeRoot:     getenv("VERTO_RECIPE_ROOT", "deploy/example"),
-		PollHold:       25 * time.Second,
+		Addr:            getenv("VERTO_ADDR", ":8080"),
+		DatabaseURL:     getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
+		CentralURL:      getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
+		Cluster:         getenv("VERTO_CLUSTER", "cluster01"),
+		AgentToken:      getenv("VERTO_AGENT_TOKEN", ""),
+		DryRun:          getenvBool("VERTO_AGENT_DRY_RUN", false),
+		KubectlContext:  getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
+		RecipeRoot:      getenv("VERTO_RECIPE_ROOT", "deploy/example"),
+		PGAdminDSN:      getenv("VERTO_PG_ADMIN_DSN", ""),
+		RedisAdminURL:   getenv("VERTO_REDIS_ADMIN_URL", ""),
+		PGPublicHost:    getenv("VERTO_PG_PUBLIC_HOST", ""),
+		PGPublicPort:    getenv("VERTO_PG_PUBLIC_PORT", ""),
+		RedisPublicHost: getenv("VERTO_REDIS_PUBLIC_HOST", ""),
+		RedisPublicPort: getenv("VERTO_REDIS_PUBLIC_PORT", ""),
+		PollHold:        25 * time.Second,
 	}
 }
 

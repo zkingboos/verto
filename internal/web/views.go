@@ -61,6 +61,12 @@ type TokenView struct {
 	Revoked    bool
 }
 
+type ResourceView struct {
+	Kind string
+	Name string
+	Ref  string
+}
+
 type DeployRow struct {
 	ID    string
 	SHA   string

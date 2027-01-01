@@ -66,6 +66,16 @@ type Environment struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type ManagedResource struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Kind          string
+	Name          string
+	Password      string
+	Ref           string
+	CreatedAt     pgtype.Timestamptz
+}
+
 type Workspace struct {
 	ID         pgtype.UUID
 	Name       string

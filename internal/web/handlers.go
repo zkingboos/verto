@@ -11,15 +11,17 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 )
 
 type Handler struct {
-	q *store.Queries
+	q    *store.Queries
+	prov *provision.Manager
 }
 
-func NewHandler(q *store.Queries) *Handler {
-	return &Handler{q: q}
+func NewHandler(q *store.Queries, prov *provision.Manager) *Handler {
+	return &Handler{q: q, prov: prov}
 }
 
 // Mount registers the UI routes on the given router.
@@ -191,7 +193,20 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 			When:  timeAgo(d.CreatedAt),
 		})
 	}
-	render(r, w, EnvironmentPage(wsName, appName, h.envView(r.Context(), env), rows))
+	resources, err := h.q.ListManagedResourcesForEnvironment(r.Context(), env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	resourceViews := make([]ResourceView, 0, len(resources))
+	for _, res := range resources {
+		resourceViews = append(resourceViews, ResourceView{
+			Kind: res.Kind,
+			Name: res.Name,
+			Ref:  orDash(&res.Ref),
+		})
+	}
+	render(r, w, EnvironmentPage(wsName, appName, h.envView(r.Context(), env), resourceViews, rows))
 }
 
 func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {

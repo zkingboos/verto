@@ -122,11 +122,30 @@ templ AppPage(wsName string, appName string, repo string, envs []EnvView) {
 	}
 }
 
-templ EnvironmentPage(wsName, appName string, env EnvView, deploys []DeployRow) {
+templ EnvironmentPage(wsName, appName string, env EnvView, resources []ResourceView, deploys []DeployRow) {
 	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
 			<span class="badge">ns { env.Namespace }</span>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Provisioned data</h3>
+			if len(resources) == 0 {
+				<div class="empty">No managed resources for this environment yet (configure the admin endpoints on the central to enable provisioning).</div>
+			}
+			<div class="tscroll">
+				<table>
+					<tr><th>resource</th><th>name</th><th>ref</th></tr>
+					for _, res := range resources {
+						<tr>
+							<td>{ res.Kind }</td>
+							<td><code>{ res.Name }</code></td>
+							<td>{ res.Ref }</td>
+						</tr>
+					}
+				</table>
+			</div>
+			<div class="sub" style="margin-top:8px">Credentials are injected as the <code>verto-managed</code> Secret at deploy time.</div>
 		</div>
 		<div class="card">
 			<h3 style="margin-bottom:10px">Deploys</h3>
