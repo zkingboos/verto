@@ -42,6 +42,9 @@ type Config struct {
 	PGPublicPort     string
 	RedisPublicHost  string
 	RedisPublicPort  string
+	// BackupDir receives prior pg_dump backups before an environment's
+	// Postgres database is dropped on removal.
+	BackupDir string
 
 	// per-environment integrations (empty disables the integration).
 	CloudflareAccountID string
@@ -93,6 +96,7 @@ func Load() Config {
 		PGPublicPort:            getenv("VERTO_PG_PUBLIC_PORT", ""),
 		RedisPublicHost:         getenv("VERTO_REDIS_PUBLIC_HOST", ""),
 		RedisPublicPort:         getenv("VERTO_REDIS_PUBLIC_PORT", ""),
+		BackupDir:               getenv("VERTO_BACKUP_DIR", "backups"),
 		CloudflareAccountID:     getenv("VERTO_CF_ACCOUNT_ID", ""),
 		CloudflareAPIToken:      getenv("VERTO_CF_API_TOKEN", ""),
 		CloudflareAPIURL:        getenv("VERTO_CF_API_URL", ""),

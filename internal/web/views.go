@@ -113,6 +113,15 @@ type DomainView struct {
 	Path string
 }
 
+type RemoveEnvironmentView struct {
+	Environment  string
+	Resources    []ResourceView
+	Variables    int
+	Domains      int
+	AccessAppID  string
+	Integrations []IntegrationView
+}
+
 type VariableView struct {
 	Key      string
 	Value    string

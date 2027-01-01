@@ -128,6 +128,24 @@ func (f *fakeGarage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.grants[req.AccessKeyID][req.BucketID] = true
 		writeJSON(map[string]any{"id": req.BucketID})
+	case "/v2/DeleteBucket":
+		id := r.URL.Query().Get("id")
+		for alias, b := range f.buckets {
+			if b.ID == id {
+				delete(f.buckets, alias)
+				return
+			}
+		}
+		http.Error(w, `{"error":"bucket not found"}`, http.StatusNotFound)
+	case "/v2/DeleteKey":
+		id := r.URL.Query().Get("id")
+		if _, ok := f.keys[id]; !ok {
+			http.Error(w, `{"error":"key not found"}`, http.StatusNotFound)
+			return
+		}
+		delete(f.keys, id)
+		delete(f.grants, id)
+		writeJSON(map[string]any{"id": id})
 	default:
 		http.NotFound(w, r)
 	}
@@ -219,5 +237,48 @@ func TestGarageAuthHeader(t *testing.T) {
 	c := newGarageClient(ts.URL, "wrong")
 	if _, err := c.ensureBucket(context.Background(), "x"); err == nil {
 		t.Error("expected auth error with wrong token")
+	}
+}
+
+func TestGarageDeleteBucketAndKey(t *testing.T) {
+	ctx := context.Background()
+	fg := newFakeGarage("tok")
+	ts := httptest.NewServer(fg)
+	defer ts.Close()
+	c := newGarageClient(ts.URL, "tok")
+
+	bucketID, err := c.ensureBucket(ctx, "acme-backend-staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyID, secret, err := c.ensureKey(ctx, "acme-backend-staging-app", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.allowBucketKey(ctx, bucketID, keyID); err != nil {
+		t.Fatal(err)
+	}
+	_ = secret
+	if err := c.deleteBucket(ctx, "acme-backend-staging"); err != nil {
+		t.Fatalf("deleteBucket: %v", err)
+	}
+	if len(fg.buckets) != 0 {
+		t.Errorf("buckets = %d after delete", len(fg.buckets))
+	}
+	if err := c.deleteKey(ctx, keyID); err != nil {
+		t.Fatalf("deleteKey: %v", err)
+	}
+	if len(fg.keys) != 0 || len(fg.grants) != 0 {
+		t.Errorf("keys=%d grants=%d after delete", len(fg.keys), len(fg.grants))
+	}
+	// idempotent: deleting again is a no-op.
+	if err := c.deleteBucket(ctx, "acme-backend-staging"); err != nil {
+		t.Errorf("deleteBucket missing: %v", err)
+	}
+	if err := c.deleteKey(ctx, keyID); err != nil {
+		t.Errorf("deleteKey missing: %v", err)
+	}
+	if err := c.deleteKey(ctx, ""); err != nil {
+		t.Errorf("deleteKey empty: %v", err)
 	}
 }

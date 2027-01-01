@@ -152,3 +152,37 @@ func (s *Service) EnsureGlitchTip(ctx context.Context, envID pgtype.UUID, worksp
 func (s *Service) Integrations(ctx context.Context, envID pgtype.UUID) ([]store.EnvironmentIntegration, error) {
 	return s.q.ListEnvironmentIntegrationsForEnvironment(ctx, envID)
 }
+
+// Teardown removes the environment's external integration resources: the
+// Cloudflare Access application (when one was created) and the GlitchTip
+// project (when one was provisioned). Missing resources are ignored so it is
+// safe to retry; all failures are joined.
+func (s *Service) Teardown(ctx context.Context, envID pgtype.UUID) error {
+	var errs []error
+	if s.cf.Enabled() {
+		pol, err := s.AccessPolicy(ctx, envID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("load access policy: %w", err))
+		} else if pol != nil && pol.AppID != "" {
+			if err := s.cf.DeleteApp(ctx, pol.AppID); err != nil {
+				errs = append(errs, fmt.Errorf("delete cloudflare access app %s: %w", pol.AppID, err))
+			}
+		}
+	}
+	if s.gt.Enabled() {
+		ints, err := s.Integrations(ctx, envID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("load integrations: %w", err))
+		} else {
+			for _, in := range ints {
+				if in.Kind != "glitchtip" || in.ExternalID == "" {
+					continue
+				}
+				if err := s.gt.DeleteProject(ctx, in.ExternalID); err != nil {
+					errs = append(errs, fmt.Errorf("delete glitchtip project %s: %w", in.ExternalID, err))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}

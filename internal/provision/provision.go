@@ -63,6 +63,9 @@ type Config struct {
 	PGPublicPort    string
 	RedisPublicHost string
 	RedisPublicPort string
+	// BackupDir receives prior pg_dump backups before an environment's
+	// Postgres database is dropped on removal. Empty defaults to "backups".
+	BackupDir string
 }
 
 type Manager struct {
@@ -89,6 +92,9 @@ func NewManager(q *store.Queries, cfg Config) *Manager {
 	m.s3Region = cfg.S3Region
 	if m.s3Region == "" {
 		m.s3Region = "garage"
+	}
+	if m.cfg.BackupDir == "" {
+		m.cfg.BackupDir = "backups"
 	}
 	m.s3Endpoint = m.resolveS3Endpoint()
 	return m

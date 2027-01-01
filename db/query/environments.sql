@@ -13,3 +13,6 @@ SELECT id, app_id, name, namespace, mode, created_at
 FROM environments
 WHERE app_id = $1
 ORDER BY name;
+
+-- name: DeleteEnvironment :exec
+DELETE FROM environments WHERE id = $1;

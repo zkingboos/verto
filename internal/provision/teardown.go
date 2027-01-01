@@ -1,0 +1,132 @@
+package provision
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
+	"github.com/zkingboos/verto/internal/store"
+)
+
+// Teardown removes the provisioned data for an environment: Postgres database
+// and role (after a prior pg_dump backup), Redis ACL user, and Garage/S3
+// bucket + scoped key. It is idempotent (missing resources are ignored) and
+// keeps going across kinds, joining all failures.
+func (m *Manager) Teardown(ctx context.Context, resources []store.ManagedResource) error {
+	byKind := map[string]store.ManagedResource{}
+	for _, r := range resources {
+		byKind[r.Kind] = r
+	}
+	var errs []error
+	if r, ok := byKind["postgres"]; ok {
+		if err := m.backupPostgres(ctx, r.Name); err != nil {
+			errs = append(errs, err)
+		} else if err := m.dropPostgres(ctx, r.Name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if r, ok := byKind["redis"]; ok {
+		if err := m.dropRedis(ctx, r.Name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if r, ok := byKind["s3"]; ok {
+		if err := m.deleteS3(ctx, r.Name, r.AccessKeyID); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// BackupPath returns the path a backup of the environment database is written
+// to (deterministic directory + UTC timestamp).
+func (m *Manager) backupPath(name string) string {
+	ts := time.Now().UTC().Format("20060102T150405Z")
+	return filepath.Join(m.cfg.BackupDir, name+"-"+ts+".dump")
+}
+
+// backupPostgres writes a pg_dump custom-format backup of the environment's
+// database before it is dropped. Any failure aborts the Postgres teardown so
+// the data is never destroyed without its backup.
+func (m *Manager) backupPostgres(ctx context.Context, name string) error {
+	if m.pgAdmin == "" {
+		return nil
+	}
+	u, err := url.Parse(m.pgAdmin)
+	if err != nil || u.Scheme == "" {
+		return fmt.Errorf("postgres backup %q: invalid admin DSN", name)
+	}
+	u.Path = "/" + name
+	if err := os.MkdirAll(m.cfg.BackupDir, 0o750); err != nil {
+		return fmt.Errorf("postgres backup %q: create dir: %w", name, err)
+	}
+	path := m.backupPath(name)
+	cmd := exec.CommandContext(ctx, "pg_dump", "--format=custom", "--no-owner", "--file", path, "--dbname", u.String())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("postgres backup %q failed (pg_dump required): %w: %s", name, err, truncateOutput(out))
+	}
+	return nil
+}
+
+func truncateOutput(b []byte) string {
+	s := string(b)
+	if len(s) > 400 {
+		s = s[:400]
+	}
+	return s
+}
+
+// dropPostgres terminates remaining connections and drops the environment's
+// database then role (IF EXISTS, idempotent).
+func (m *Manager) dropPostgres(ctx context.Context, name string) error {
+	conn, err := pgx.Connect(ctx, m.pgAdmin)
+	if err != nil {
+		return fmt.Errorf("connect postgres admin: %w", err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx,
+		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", name); err != nil {
+		return fmt.Errorf("terminate connections to %q: %w", name, err)
+	}
+	if _, err := conn.Exec(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %q", name)); err != nil {
+		return fmt.Errorf("drop database %q: %w", name, err)
+	}
+	if _, err := conn.Exec(ctx, fmt.Sprintf("DROP ROLE IF EXISTS %q", name)); err != nil {
+		return fmt.Errorf("drop role %q: %w", name, err)
+	}
+	return nil
+}
+
+// dropRedis deletes the environment's Redis ACL user (idempotent).
+func (m *Manager) dropRedis(ctx context.Context, name string) error {
+	client := redis.NewClient(&redis.Options{Addr: m.redis})
+	defer client.Close()
+	if err := client.Ping(ctx).Err(); err != nil {
+		return fmt.Errorf("connect redis admin: %w", err)
+	}
+	if err := client.ACLDelUser(ctx, name).Err(); err != nil {
+		return fmt.Errorf("acl deluser %q: %w", name, err)
+	}
+	return nil
+}
+
+// deleteS3 removes the environment's Garage bucket and its scoped key
+// (idempotent: missing bucket/key are ignored).
+func (m *Manager) deleteS3(ctx context.Context, bucket, accessKey string) error {
+	var errs []error
+	if err := m.garage.deleteBucket(ctx, bucket); err != nil {
+		errs = append(errs, fmt.Errorf("s3 delete bucket %q: %w", bucket, err))
+	}
+	if err := m.garage.deleteKey(ctx, accessKey); err != nil {
+		errs = append(errs, fmt.Errorf("s3 delete key %q: %w", accessKey, err))
+	}
+	return errors.Join(errs...)
+}

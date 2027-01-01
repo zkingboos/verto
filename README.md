@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 10 (environment domains + Ingress).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 11 (environment removal + teardown).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -274,6 +274,30 @@ Every environment answers automatically on `<app>-<env>.<workspace base domain>`
   `internal/deploy/ingress_test.go` covers hostname derivation, Service
   detection and Ingress rendering.
 
+### Environment removal and teardown
+
+The environment page has a **Remove environment** card leading to a
+confirmation page that summarizes everything that will be destroyed. The form
+requires typing the environment name; a wrong value returns HTTP 400 without
+touching anything. On confirmation Verto:
+
+- backs up the environment's Postgres database with `pg_dump --format=custom`
+  into `VERTO_BACKUP_DIR` (default `backups/`, file
+  `<resource>-<UTC timestamp>.dump`) — if the backup fails the database is
+  **not** dropped and the environment is not removed;
+- drops the Postgres database (terminating remaining connections) and role;
+- deletes the Redis ACL user (`ACL DELUSER`);
+- deletes the Garage/S3 bucket and its scoped key;
+- deletes the Cloudflare Access application (when one was created) and the
+  GlitchTip project;
+- deletes the environment row, cascading variables, domains, managed
+  resources, access policy, integrations and deploy history.
+
+Teardown steps are idempotent, so a partially failed removal can be retried
+and resumes where it left off. `TestEnvironmentRemovalFlowEndToEnd` exercises
+the whole flow against real Postgres/Redis and fake Garage/Cloudflare/GlitchTip
+(including the pg_dump backup file and the wrong-confirmation rejection).
+
 ## Code layout
 
 ```
@@ -287,7 +311,7 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (domains/access/integrations/variables/metrics), clusters, deploys
+  web/              templ UI: layout, workspaces, apps, environments (domains/access/integrations/variables/metrics/removal), clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -308,8 +332,8 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–10 (the original roadmap plus environment variables and domains +
-Ingress) are implemented. Remaining design features being built next:
-environment removal with data teardown, secrets inventory, health/logs via the
-agent, clusters/Browsers views and RLS. GitHub Actions CI runs
+Phases 0–11 (the original roadmap plus environment variables, domains +
+Ingress, and environment removal with data teardown) are implemented.
+Remaining design features being built next: secrets inventory, health/logs via
+the agent, clusters/Browsers views and RLS. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

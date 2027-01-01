@@ -44,6 +44,7 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		PGPublicPort:     cfg.PGPublicPort,
 		RedisPublicHost:  cfg.RedisPublicHost,
 		RedisPublicPort:  cfg.RedisPublicPort,
+		BackupDir:        cfg.BackupDir,
 	})
 	integs := integrations.NewService(q, integrations.Config{
 		CloudflareAccountID: cfg.CloudflareAccountID,

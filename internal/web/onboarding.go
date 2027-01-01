@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -54,6 +55,9 @@ func (h *Handler) MountOnboarding(r chi.Router) {
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/domains", h.createDomain)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/domains/{id}/delete", h.confirmDeleteDomain)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/domains/{id}/delete", h.deleteDomain)
+	// environment removal (confirmation + provisioning/integration teardown)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/delete", h.confirmRemoveEnvironment)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/delete", h.removeEnvironment)
 }
 
 func redirect(w http.ResponseWriter, r *http.Request, url string) {
@@ -321,6 +325,99 @@ func (h *Handler) deleteVariable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+// ---- environment removal ----
+
+func (h *Handler) confirmRemoveEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	view := RemoveEnvironmentView{Environment: env.Name}
+	ctx := r.Context()
+	resources, err := h.q.ListManagedResourcesForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for _, res := range resources {
+		view.Resources = append(view.Resources, ResourceView{Kind: res.Kind, Name: res.Name, Ref: orDash(&res.Ref)})
+	}
+	vars, err := h.q.ListEnvironmentVariablesForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	view.Variables = len(vars)
+	domains, err := h.q.ListEnvironmentDomainsForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	view.Domains = len(domains)
+	if h.integ != nil {
+		if pol, err := h.integ.AccessPolicy(ctx, env.ID); err == nil && pol != nil && pol.Provider != "public" {
+			view.AccessAppID = pol.AppID
+		}
+		if ints, err := h.integ.Integrations(ctx, env.ID); err == nil {
+			for _, in := range ints {
+				view.Integrations = append(view.Integrations, IntegrationView{Kind: in.Kind, ExternalID: in.ExternalID, Value: in.Value})
+			}
+		}
+	}
+	render(r, w, RemoveEnvironment(h.chrome(r), wsName, appName, envName, view))
+}
+
+func (h *Handler) removeEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	if strings.TrimSpace(r.FormValue("confirm")) != env.Name {
+		badRequest(w, "type "+env.Name+" to confirm removal")
+		return
+	}
+	ctx := r.Context()
+	resources, err := h.q.ListManagedResourcesForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	var errs []error
+	if h.prov != nil && len(resources) > 0 {
+		if err := h.prov.Teardown(ctx, resources); err != nil {
+			errs = append(errs, fmt.Errorf("provisioned data: %w", err))
+		}
+	}
+	if h.integ != nil {
+		if err := h.integ.Teardown(ctx, env.ID); err != nil {
+			errs = append(errs, fmt.Errorf("integrations: %w", err))
+		}
+	}
+	if len(errs) > 0 {
+		err := errors.Join(errs...)
+		log.Printf("environment removal %s/%s/%s failed during teardown: %v", wsName, appName, envName, err)
+		http.Error(w, "teardown failed, environment not removed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	if err := h.q.DeleteEnvironment(ctx, env.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
 }
 
 // ---- domains ----

@@ -21,6 +21,7 @@ type Querier interface {
 	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
+	DeleteEnvironment(ctx context.Context, id pgtype.UUID) error
 	DeleteEnvironmentDomain(ctx context.Context, arg DeleteEnvironmentDomainParams) error
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error

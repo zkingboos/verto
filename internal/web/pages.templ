@@ -275,7 +275,7 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 				</div>
 			}
 		</div>
-		<div class="card">
+		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:10px">Deploys</h3>
 			if len(deploys) == 0 {
 				<div class="empty">No deploys for this environment yet.</div>
@@ -294,6 +294,11 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 					}
 				</table>
 			</div>
+		</div>
+		<div class="card" style="border-color:var(--red)">
+			<h3 style="margin-bottom:10px;color:var(--red)">Remove environment</h3>
+			<div class="sub" style="margin-bottom:8px">Removing this environment deletes its provisioned data (Postgres database+role after a prior backup, Redis ACL user, Garage/S3 bucket+key), variables, domains, integration records and deploy history.</div>
+			<a class="btn" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name + "/delete" }>Remove environment…</a>
 		</div>
 	}
 }

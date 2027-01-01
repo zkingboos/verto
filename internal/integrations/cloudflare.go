@@ -309,3 +309,19 @@ func (c *Cloudflare) ApplyAccess(ctx context.Context, spec AccessSpec) (AccessRe
 	}
 	return AccessResult{AppID: appID, AUD: app.AUD, PolicyID: policyID}, nil
 }
+
+// DeleteApp deletes an Access application, ignoring a missing one. An empty
+// app id is a no-op.
+func (c *Cloudflare) DeleteApp(ctx context.Context, appID string) error {
+	if appID == "" {
+		return nil
+	}
+	if !c.Enabled() {
+		return ErrCloudflareNotConfigured
+	}
+	path := "/accounts/" + c.AccountID + "/access/apps/" + appID
+	if err := c.do(ctx, http.MethodDelete, path, nil, nil); err != nil && !isCFNotFound(err) {
+		return err
+	}
+	return nil
+}

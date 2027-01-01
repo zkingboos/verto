@@ -115,6 +115,30 @@ func (f *fakeGarage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.grants[req.AccessKeyID][req.BucketID] = true
 		writeJSON(map[string]any{"id": req.BucketID})
+	case "/v2/DeleteBucket":
+		id := r.URL.Query().Get("id")
+		found := false
+		for alias, bid := range f.buckets {
+			if bid == id {
+				delete(f.buckets, alias)
+				found = true
+				break
+			}
+		}
+		if !found {
+			http.Error(w, `{"error":"bucket not found"}`, http.StatusNotFound)
+			return
+		}
+		writeJSON(map[string]any{"id": id})
+	case "/v2/DeleteKey":
+		id := r.URL.Query().Get("id")
+		if _, ok := f.keys[id]; !ok {
+			http.Error(w, `{"error":"key not found"}`, http.StatusNotFound)
+			return
+		}
+		delete(f.keys, id)
+		delete(f.grants, id)
+		writeJSON(map[string]any{"id": id})
 	default:
 		http.NotFound(w, r)
 	}

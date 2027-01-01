@@ -392,3 +392,54 @@ templ ConfirmDeleteDomain(chrome Chrome, wsName, appName, envName, id, host, pat
 		</div>
 	}
 }
+
+templ RemoveEnvironment(chrome Chrome, wsName, appName, envName string, view RemoveEnvironmentView) {
+	@Layout("Remove "+envName, "workspaces", AgentCensus{}, false, chrome) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName }>‹ { appName } · { envName }</a> / <b>Remove</b>
+		</div>
+		<div class="card" style="max-width:640px;border-color:var(--red)">
+			<h3 style="margin-bottom:6px;color:var(--red)">Remove environment { envName }</h3>
+			<div class="sub" style="margin-bottom:12px">This cannot be undone. Verto will tear down the provisioned data and integrations below before deleting the environment.</div>
+			<table>
+				if len(view.Resources) == 0 {
+					<tr><td>provisioned data</td><td>none</td></tr>
+				}
+				for _, res := range view.Resources {
+					<tr>
+						<td>{ res.Kind }</td>
+						<td>
+							<code>{ res.Name }</code>
+							if res.Kind == "postgres" {
+								<span> — backed up with pg_dump, then DROP DATABASE/ROLE</span>
+							} else if res.Kind == "redis" {
+								<span> — ACL user deleted</span>
+							} else if res.Kind == "s3" {
+								<span> — bucket and scoped key deleted</span>
+							}
+						</td>
+					</tr>
+				}
+				<tr><td>variables</td><td>{ view.Variables } deleted</td></tr>
+				<tr><td>custom domains</td><td>{ view.Domains } deleted (automatic hostname stops routing)</td></tr>
+				if view.AccessAppID != "" {
+					<tr><td>cloudflare access</td><td>app <code>{ view.AccessAppID }</code> deleted</td></tr>
+				}
+				for _, in := range view.Integrations {
+					<tr><td>{ in.Kind }</td><td>project <code>{ in.ExternalID }</code> deleted</td></tr>
+				}
+				<tr><td>deploys</td><td>deploy history deleted</td></tr>
+			</table>
+			<form method="post" action={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/delete" } style="margin-top:12px">
+				<div class="field">
+					<label for="confirm">Type <code>{ envName }</code> to confirm</label>
+					<input id="confirm" name="confirm" autocomplete="off" required>
+				</div>
+				<div class="actions">
+					<button type="submit" class="btn primary">Remove environment</button>
+					<a class="btn" href={ "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName }>Cancel</a>
+				</div>
+			</form>
+		</div>
+	}
+}

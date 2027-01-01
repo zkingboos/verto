@@ -228,3 +228,19 @@ var (
 	ErrNoAllowedEmails         = errors.New("at least one allowed email or email domain is required")
 	ErrInvalidProvider         = errors.New("access provider must be public, otp, github or google")
 )
+
+// DeleteProject deletes the project with the given slug, ignoring a missing
+// one. An empty slug is a no-op.
+func (g *GlitchTip) DeleteProject(ctx context.Context, slug string) error {
+	if slug == "" {
+		return nil
+	}
+	if !g.Enabled() {
+		return ErrGlitchTipNotConfigured
+	}
+	status, err := g.do(ctx, http.MethodDelete, fmt.Sprintf("/api/0/projects/%s/%s/", g.Org, slug), nil, nil)
+	if err != nil && status != http.StatusNotFound {
+		return err
+	}
+	return nil
+}

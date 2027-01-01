@@ -43,6 +43,15 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 	return i, err
 }
 
+const deleteEnvironment = `-- name: DeleteEnvironment :exec
+DELETE FROM environments WHERE id = $1
+`
+
+func (q *Queries) DeleteEnvironment(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteEnvironment, id)
+	return err
+}
+
 const getEnvironmentByName = `-- name: GetEnvironmentByName :one
 SELECT id, app_id, name, namespace, mode, created_at
 FROM environments

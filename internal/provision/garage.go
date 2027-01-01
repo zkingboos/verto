@@ -220,3 +220,41 @@ func (c *garageClient) allowBucketKey(ctx context.Context, bucketID, accessKeyID
 	}
 	return c.do(ctx, http.MethodPost, "/v2/AllowBucketKey", nil, body, nil)
 }
+
+// deleteBucket removes the bucket with global alias, if it exists (idempotent).
+func (c *garageClient) deleteBucket(ctx context.Context, alias string) error {
+	var buckets []garageBucketInfo
+	if err := c.do(ctx, http.MethodGet, "/v2/ListBuckets", nil, nil, &buckets); err != nil {
+		return err
+	}
+	id := ""
+	for _, b := range buckets {
+		for _, a := range b.GlobalAliases {
+			if a == alias {
+				id = b.ID
+				break
+			}
+		}
+	}
+	if id == "" {
+		return nil
+	}
+	q := url.Values{"id": {id}}
+	if err := c.do(ctx, http.MethodPost, "/v2/DeleteBucket", q, nil, nil); err != nil && !isGarageNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+// deleteKey removes the access key with the given id, if it exists
+// (idempotent). An empty id is a no-op.
+func (c *garageClient) deleteKey(ctx context.Context, accessKeyID string) error {
+	if accessKeyID == "" {
+		return nil
+	}
+	q := url.Values{"id": {accessKeyID}}
+	if err := c.do(ctx, http.MethodPost, "/v2/DeleteKey", q, nil, nil); err != nil && !isGarageNotFound(err) {
+		return err
+	}
+	return nil
+}
