@@ -295,7 +295,11 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 						<tr><th>variable</th><th>value</th><th>updated</th><th></th></tr>
 						for _, v := range variables {
 							<tr>
-								<td><code>{ v.Key }</code></td>
+								<td><code>{ v.Key }</code>
+									if v.Runtime {
+										<span class="badge">runtime</span>
+									}
+								</td>
 								<td>
 									<code>{ v.Value }</code>
 									if v.Resolved != "" {
@@ -327,7 +331,7 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 					<button type="submit" class="btn primary">Save variable</button>
 				</div>
 			</form>
-			<div class="sub" style="margin-top:8px">Variables are injected into the <code>verto-managed</code> Secret at deploy time. <code>%VERTO_*%</code> placeholders are resolved. Keys starting with <code>VERTO_</code> and keys managed by the Secret are reserved.</div>
+			<div class="sub" style="margin-top:8px">Variables are injected into the <code>verto-managed</code> Secret at deploy time. <code>%VERTO_*%</code> placeholders are resolved. Keys starting with <code>VERTO_</code> and keys managed by the Secret are reserved. Keys starting with <code>NEXT_PUBLIC_</code> (badge <code>runtime</code>) are additionally written to the generated <code>env.js</code> ConfigMap and served to the browser at runtime — no rebuild required.</div>
 		</div>
 		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:10px">Health</h3>

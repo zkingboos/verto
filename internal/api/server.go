@@ -319,6 +319,15 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		}
 	}
 
+	// Next.js-style runtime client variables: NEXT_PUBLIC_* leaves the build
+	// pipeline and is served from a generated env.js ConfigMap, so variable
+	// changes and rollbacks no longer require a rebuild.
+	if runtimeEnv, err := provision.RuntimeEnvManifest(row.Namespace, values.Variables); err != nil {
+		log.Printf("error building runtime env for job %s: %v", deploy.UUIDString(row.ID), err)
+	} else if runtimeEnv != "" {
+		manifests = append(manifests, deploy.Manifest{Name: "verto-runtime-env.yaml", Content: runtimeEnv})
+	}
+
 	// Ingress: route the automatic environment hostname plus any custom
 	// domains to the recipe's Service. Skipped when the recipe has no Service.
 	if svcName, svcPort, ok := deploy.ServiceTarget(manifests); ok {

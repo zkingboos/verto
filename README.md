@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 17 (row-level security per workspace).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, **per-metric expandable charts** open at `/metrics/{key}`, the database enforces **row-level security per workspace** (denormalized `workspace_id` + `workspace_isolation` policies that fail closed, proven by `TestRLSWorkspaceIsolation` against a real restricted role), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 18 (runtime env.js for NEXT_PUBLIC_* variables).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, **per-metric expandable charts** open at `/metrics/{key}`, the database enforces **row-level security per workspace** (denormalized `workspace_id` + `workspace_isolation` policies that fail closed, proven by `TestRLSWorkspaceIsolation` against a real restricted role), `NEXT_PUBLIC_*` variables leave the build pipeline as a **generated env.js** (`window.__ENV`) served at runtime from the `verto-runtime-env` ConfigMap — no rebuild on variable change or rollback — and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -442,6 +442,21 @@ workspace A's rows, cannot insert/update into workspace B (`row-level security`
 WITH CHECK violations), and that cross-workspace deletes and selects match zero
 rows.
 
+### Runtime env.js for NEXT_PUBLIC_* variables
+
+Next.js-style client variables are **runtime, not build-time**: keys starting
+with `NEXT_PUBLIC_` are written to a generated `env.js`
+(`window.__ENV = Object.freeze({...});`, JSON-escaped, keys sorted) and carried
+to the cluster in the `verto-runtime-env` ConfigMap, injected into every deploy
+job next to `verto-managed-secret.yaml`. A recipe mounts the ConfigMap at the
+app's public directory and the app layout loads `/env.js` before the bundle;
+the environment variables panel marks these keys with a `runtime` badge.
+Changing a `NEXT_PUBLIC_*` value — or rolling back — is a redeploy of the
+ConfigMap, never a rebuild of the image, and non-public keys never leak into
+the file (`TestEnvVarsFlowEndToEnd` asserts the ConfigMap content, the badge
+and the absence of non-public keys; `TestRuntimeEnvManifest`/`TestRuntimeEnvJS`
+cover the generation).
+
 ## Code layout
 
 ```
@@ -451,7 +466,7 @@ internal/
   deploy/           queue: token, recipe (file://), service (claim SKIP LOCKED), job
   store/            code generated by sqlc (db/query/*.sql → internal/store)
   api/              chi: POST /api/deploy, GET /api/deploy/{id}, agent poll/events, migrate
-  provision/        managed per-environment provisioning (Postgres role/db, Redis ACL user, Garage/S3 bucket+key)
+  provision/        managed per-environment provisioning (Postgres role/db, Redis ACL user, Garage/S3 bucket+key) + runtime env.js ConfigMap
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
@@ -478,10 +493,10 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–17 (the original roadmap plus environment variables, domains +
+Phases 0–18 (the original roadmap plus environment variables, domains +
 Ingress, environment removal with data teardown, secrets inventory, agent RPC
 health/logs/clusters, built-in browsers + shared services, dependency map +
-tenant Health tab, expandable per-metric charts, and row-level security per
-workspace) are implemented. The remaining design feature being built next is
-the `env.js` runtime for `NEXT_PUBLIC_*` variables. GitHub Actions CI runs
-fmt/vet/generated-drift/tests on every push and PR.
+tenant Health tab, expandable per-metric charts, row-level security per
+workspace, and the runtime env.js for `NEXT_PUBLIC_*` variables) are
+implemented: every feature from the design document is built. GitHub Actions
+CI runs fmt/vet/generated-drift/tests on every push and PR.

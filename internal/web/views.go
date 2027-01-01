@@ -219,6 +219,9 @@ type VariableView struct {
 	Value    string
 	Resolved string
 	Updated  string
+	// Runtime marks NEXT_PUBLIC_* variables, served to the browser at
+	// runtime from the generated env.js (no rebuild required).
+	Runtime bool
 }
 
 type MetricView struct {

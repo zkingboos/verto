@@ -364,6 +364,7 @@ func (h *Handler) environmentVariables(ctx context.Context, envID pgtype.UUID, r
 			Value:    v.Value,
 			Resolved: resolved,
 			Updated:  timeAgo(v.UpdatedAt),
+			Runtime:  strings.HasPrefix(v.Key, provision.RuntimeEnvKeyPrefix),
 		})
 	}
 	return views, nil

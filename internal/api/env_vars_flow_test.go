@@ -27,8 +27,10 @@ import (
 // agent, then walks the UI: invalid/reserved keys are rejected, a variable and
 // a placeholder-referencing variable are saved, the environment page shows
 // them with the resolved preview, the deploy job's verto-managed Secret
-// carries the variables with placeholders resolved, and deleting a variable
-// removes it from the page and the next deploy's Secret.
+// carries the variables with placeholders resolved, deleting a variable
+// removes it from the page and the next deploy's Secret, and a NEXT_PUBLIC_*
+// variable is additionally served as the generated env.js ConfigMap with the
+// runtime badge on the page.
 func TestEnvVarsFlowEndToEnd(t *testing.T) {
 	ctx := context.Background()
 
@@ -261,6 +263,45 @@ func TestEnvVarsFlowEndToEnd(t *testing.T) {
 		t.Errorf("delete without key: status %d, want 400", resp.StatusCode)
 	}
 	resp.Body.Close()
+
+	// 7. NEXT_PUBLIC_* variables are additionally served as a generated
+	// env.js ConfigMap (runtime, no rebuild); non-public keys are not.
+	resp = postForm(envPath+"/variables", url.Values{"key": {"NEXT_PUBLIC_API_URL"}, "value": {"https://api.acme.example.com"}})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save NEXT_PUBLIC_API_URL: status %d body %s", resp.StatusCode, readAll(t, resp))
+	}
+	resp.Body.Close()
+	page = readAll(t, mustDo(t, http.MethodGet, ts.URL+envPath, nil))
+	for _, want := range []string{"NEXT_PUBLIC_API_URL", `<span class="badge">runtime</span>`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("environment page missing %q", want)
+		}
+	}
+	job = deployAndPoll("varsha003")
+	var runtimeEnv string
+	for _, m := range job.Manifests {
+		if m.Name == "verto-runtime-env.yaml" {
+			runtimeEnv = m.Content
+		}
+	}
+	if runtimeEnv == "" {
+		t.Fatalf("job has no verto-runtime-env ConfigMap: %+v", job.Manifests)
+	}
+	for _, want := range []string{
+		"kind: ConfigMap",
+		"name: verto-runtime-env",
+		"env.js: |",
+		`"NEXT_PUBLIC_API_URL":"https://api.acme.example.com"`,
+	} {
+		if !strings.Contains(runtimeEnv, want) {
+			t.Errorf("runtime env manifest missing %q:\n%s", want, runtimeEnv)
+		}
+	}
+	for _, banned := range []string{"APP_DATABASE", "LOG_LEVEL"} {
+		if strings.Contains(runtimeEnv, banned) {
+			t.Errorf("runtime env manifest should not contain %q:\n%s", banned, runtimeEnv)
+		}
+	}
 }
 
 func mustDo(t *testing.T, method, rawURL string, body *strings.Reader) *http.Response {
