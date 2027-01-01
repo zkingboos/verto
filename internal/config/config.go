@@ -26,12 +26,16 @@ type Config struct {
 
 	// managed provisioning: admin endpoints configured once on the central.
 	// Empty disables the corresponding provisioner.
-	PGAdminDSN      string
-	RedisAdminURL   string
-	PGPublicHost    string
-	PGPublicPort    string
-	RedisPublicHost string
-	RedisPublicPort string
+	PGAdminDSN       string
+	RedisAdminURL    string
+	GarageAdminURL   string
+	GarageAdminToken string
+	S3Endpoint       string
+	S3Region         string
+	PGPublicHost     string
+	PGPublicPort     string
+	RedisPublicHost  string
+	RedisPublicPort  string
 
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
@@ -39,21 +43,25 @@ type Config struct {
 
 func Load() Config {
 	return Config{
-		Addr:            getenv("VERTO_ADDR", ":8080"),
-		DatabaseURL:     getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
-		CentralURL:      getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
-		Cluster:         getenv("VERTO_CLUSTER", "cluster01"),
-		AgentToken:      getenv("VERTO_AGENT_TOKEN", ""),
-		DryRun:          getenvBool("VERTO_AGENT_DRY_RUN", false),
-		KubectlContext:  getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
-		RecipeRoot:      getenv("VERTO_RECIPE_ROOT", "deploy/example"),
-		PGAdminDSN:      getenv("VERTO_PG_ADMIN_DSN", ""),
-		RedisAdminURL:   getenv("VERTO_REDIS_ADMIN_URL", ""),
-		PGPublicHost:    getenv("VERTO_PG_PUBLIC_HOST", ""),
-		PGPublicPort:    getenv("VERTO_PG_PUBLIC_PORT", ""),
-		RedisPublicHost: getenv("VERTO_REDIS_PUBLIC_HOST", ""),
-		RedisPublicPort: getenv("VERTO_REDIS_PUBLIC_PORT", ""),
-		PollHold:        25 * time.Second,
+		Addr:             getenv("VERTO_ADDR", ":8080"),
+		DatabaseURL:      getenv("VERTO_DATABASE_URL", "postgres://verto:verto@localhost:5432/verto?sslmode=disable"),
+		CentralURL:       getenv("VERTO_CENTRAL_URL", "http://localhost:8080"),
+		Cluster:          getenv("VERTO_CLUSTER", "cluster01"),
+		AgentToken:       getenv("VERTO_AGENT_TOKEN", ""),
+		DryRun:           getenvBool("VERTO_AGENT_DRY_RUN", false),
+		KubectlContext:   getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
+		RecipeRoot:       getenv("VERTO_RECIPE_ROOT", "deploy/example"),
+		PGAdminDSN:       getenv("VERTO_PG_ADMIN_DSN", ""),
+		RedisAdminURL:    getenv("VERTO_REDIS_ADMIN_URL", ""),
+		GarageAdminURL:   getenv("VERTO_GARAGE_ADMIN_URL", ""),
+		GarageAdminToken: getenv("VERTO_GARAGE_ADMIN_TOKEN", ""),
+		S3Endpoint:       getenv("VERTO_S3_ENDPOINT", ""),
+		S3Region:         getenv("VERTO_S3_REGION", ""),
+		PGPublicHost:     getenv("VERTO_PG_PUBLIC_HOST", ""),
+		PGPublicPort:     getenv("VERTO_PG_PUBLIC_PORT", ""),
+		RedisPublicHost:  getenv("VERTO_REDIS_PUBLIC_HOST", ""),
+		RedisPublicPort:  getenv("VERTO_REDIS_PUBLIC_PORT", ""),
+		PollHold:         25 * time.Second,
 	}
 }
 

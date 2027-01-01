@@ -28,12 +28,16 @@ type Server struct {
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
 	prov := provision.NewManager(q, provision.Config{
-		PGAdminDSN:      cfg.PGAdminDSN,
-		RedisAdminURL:   cfg.RedisAdminURL,
-		PGPublicHost:    cfg.PGPublicHost,
-		PGPublicPort:    cfg.PGPublicPort,
-		RedisPublicHost: cfg.RedisPublicHost,
-		RedisPublicPort: cfg.RedisPublicPort,
+		PGAdminDSN:       cfg.PGAdminDSN,
+		RedisAdminURL:    cfg.RedisAdminURL,
+		GarageAdminURL:   cfg.GarageAdminURL,
+		GarageAdminToken: cfg.GarageAdminToken,
+		S3Endpoint:       cfg.S3Endpoint,
+		S3Region:         cfg.S3Region,
+		PGPublicHost:     cfg.PGPublicHost,
+		PGPublicPort:     cfg.PGPublicPort,
+		RedisPublicHost:  cfg.RedisPublicHost,
+		RedisPublicPort:  cfg.RedisPublicPort,
 	})
 	return &Server{cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov}
 }
@@ -230,22 +234,14 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		if err != nil {
 			log.Printf("error listing managed resources for job %s: %v", deploy.UUIDString(row.ID), err)
 		} else if len(resources) > 0 {
-			var databaseURL, redisURL string
-			for _, res := range resources {
-				switch res.Kind {
-				case "postgres":
-					databaseURL = s.prov.DatabaseURL(res.Name, res.Password)
-				case "redis":
-					redisURL = s.prov.RedisURL(res.Name, res.Password)
-				}
-			}
-			if secret, err := provision.SecretManifest(row.Namespace, databaseURL, redisURL); err != nil {
+			values := s.prov.ValuesFor(resources)
+			if secret, err := provision.SecretManifest(row.Namespace, values); err != nil {
 				log.Printf("error building secret for job %s: %v", deploy.UUIDString(row.ID), err)
 			} else if secret != "" {
 				manifests = append([]deploy.Manifest{{Name: "verto-managed-secret.yaml", Content: secret}}, manifests...)
 			}
 			for i := range manifests {
-				manifests[i].Content = provision.ResolvePlaceholders(manifests[i].Content, databaseURL, redisURL)
+				manifests[i].Content = provision.ResolvePlaceholders(manifests[i].Content, values)
 			}
 		}
 	}

@@ -1,4 +1,4 @@
-# Local Postgres + Redis for Verto dev. Start with: docker compose up -d
+# Local Postgres + Redis + Garage for Verto dev. Start with: docker compose up -d
 services:
   postgres:
     image: postgres:16-alpine
@@ -23,3 +23,19 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # Garage v2 (Admin API v2) in single-node mode; the bucket/key provisioner
+  # talks to the Admin API on 3903 and apps use the S3 API on 3900.
+  garage:
+    image: dxflrs/garage:v2.6.0
+    entrypoint: ["/garage"]
+    command: ["server", "--single-node"]
+    volumes:
+      - ./deploy/garage.toml:/etc/garage.toml:ro
+      - garage-data:/var/lib/garage
+    ports:
+      - "3900:3900"
+      - "3903:3903"
+
+volumes:
+  garage-data:

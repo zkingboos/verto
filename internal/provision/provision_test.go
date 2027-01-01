@@ -3,6 +3,8 @@ package provision
 import (
 	"strings"
 	"testing"
+
+	"github.com/zkingboos/verto/internal/store"
 )
 
 func TestSanitize(t *testing.T) {
@@ -29,6 +31,22 @@ func TestResourceName(t *testing.T) {
 	long := resourceName(strings.Repeat("a", 40), strings.Repeat("b", 40), "staging")
 	if len(long) > 63 {
 		t.Errorf("resourceName too long: %d", len(long))
+	}
+}
+
+func TestBucketName(t *testing.T) {
+	got := bucketName("Company A", "backend", "staging")
+	if got != "company-a-backend-staging" {
+		t.Errorf("bucketName = %q", got)
+	}
+	long := bucketName(strings.Repeat("a", 40), strings.Repeat("b", 40), "staging")
+	if len(long) > 63 {
+		t.Errorf("bucketName too long: %d", len(long))
+	}
+	for _, r := range long {
+		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' {
+			t.Errorf("bucketName has invalid character %q: %q", r, long)
+		}
 	}
 }
 
@@ -83,9 +101,46 @@ func TestManagerTargets(t *testing.T) {
 	}
 }
 
+func TestS3Targets(t *testing.T) {
+	// default endpoint/region derive from the Garage admin URL.
+	m := NewManager(nil, Config{GarageAdminURL: "http://garage-admin.internal:3903"})
+	if !m.Enabled() {
+		t.Error("manager with Garage configured should be enabled")
+	}
+	if m.s3Endpoint != "http://garage-admin.internal:3900" {
+		t.Errorf("default s3Endpoint = %q", m.s3Endpoint)
+	}
+	if m.s3Region != "garage" {
+		t.Errorf("default s3Region = %q", m.s3Region)
+	}
+
+	// explicit overrides win and trailing slashes are trimmed.
+	m = NewManager(nil, Config{
+		GarageAdminURL: "garage-admin.internal:3903",
+		S3Endpoint:     "https://s3.example.com/",
+		S3Region:       "eu-west-1",
+	})
+	if m.s3Endpoint != "https://s3.example.com" {
+		t.Errorf("s3Endpoint = %q", m.s3Endpoint)
+	}
+	if m.s3Region != "eu-west-1" {
+		t.Errorf("s3Region = %q", m.s3Region)
+	}
+	if got := m.garage.baseURL; got != "http://garage-admin.internal:3903" {
+		t.Errorf("garage baseURL = %q", got)
+	}
+}
+
 func TestSecretManifest(t *testing.T) {
-	out, err := SecretManifest("company-a-staging",
-		"postgres://u:p@host:5432/db", "redis://u:p@host:6379/0")
+	out, err := SecretManifest("company-a-staging", Values{
+		DatabaseURL:       "postgres://u:p@host:5432/db",
+		RedisURL:          "redis://u:p@host:6379/0",
+		S3Bucket:          "company-a-backend-staging",
+		S3AccessKeyID:     "GKtest",
+		S3SecretAccessKey: "secret",
+		S3Endpoint:        "https://s3.example.com",
+		S3Region:          "garage",
+	})
 	if err != nil {
 		t.Fatalf("SecretManifest: %v", err)
 	}
@@ -95,6 +150,11 @@ func TestSecretManifest(t *testing.T) {
 		"namespace: company-a-staging",
 		"DATABASE_URL:",
 		"REDIS_URL:",
+		"S3_BUCKET: company-a-backend-staging",
+		"S3_ACCESS_KEY_ID: GKtest",
+		"S3_SECRET_ACCESS_KEY: secret",
+		"S3_ENDPOINT: https://s3.example.com",
+		"S3_REGION: garage",
 		"managed-by: verto",
 	} {
 		if !strings.Contains(out, want) {
@@ -103,24 +163,78 @@ func TestSecretManifest(t *testing.T) {
 	}
 
 	// no resources => no secret.
-	out, err = SecretManifest("ns", "", "")
+	out, err = SecretManifest("ns", Values{})
 	if err != nil || out != "" {
 		t.Errorf("empty secret = %q, %v", out, err)
 	}
 }
 
 func TestResolvePlaceholders(t *testing.T) {
-	content := "value: " + PlaceholderDatabase + "\nother: " + PlaceholderRedis + "\nplain: x"
-	got := ResolvePlaceholders(content, "postgres://db", "redis://cache")
-	if strings.Contains(got, PlaceholderDatabase) || strings.Contains(got, PlaceholderRedis) {
-		t.Errorf("placeholders not resolved:\n%s", got)
+	v := Values{
+		DatabaseURL:       "postgres://db",
+		RedisURL:          "redis://cache",
+		S3Bucket:          "acme-backend-staging",
+		S3AccessKeyID:     "GKalice",
+		S3SecretAccessKey: "s3secret",
+		S3Endpoint:        "https://s3.example.com",
+		S3Region:          "garage",
 	}
-	if !strings.Contains(got, "postgres://db") || !strings.Contains(got, "redis://cache") {
-		t.Errorf("values not injected:\n%s", got)
+	content := strings.Join([]string{
+		"a: " + PlaceholderDatabase,
+		"b: " + PlaceholderRedis,
+		"c: " + PlaceholderS3Bucket,
+		"d: " + PlaceholderS3Endpoint,
+		"e: " + PlaceholderS3Region,
+		"f: " + PlaceholderS3AccessKeyID,
+		"g: " + PlaceholderS3SecretAccessKey,
+		"plain: x",
+	}, "\n")
+	got := ResolvePlaceholders(content, v)
+	for _, token := range []string{
+		PlaceholderDatabase, PlaceholderRedis, PlaceholderS3Bucket,
+		PlaceholderS3Endpoint, PlaceholderS3Region,
+		PlaceholderS3AccessKeyID, PlaceholderS3SecretAccessKey,
+	} {
+		if strings.Contains(got, token) {
+			t.Errorf("placeholder %s not resolved:\n%s", token, got)
+		}
 	}
-	// empty URLs leave the tokens untouched.
-	got = ResolvePlaceholders(content, "", "")
-	if got != content {
-		t.Errorf("content changed with empty URLs")
+	for _, want := range []string{
+		"postgres://db", "redis://cache", "acme-backend-staging",
+		"https://s3.example.com", "garage", "GKalice", "s3secret", "plain: x",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("value %q not injected:\n%s", want, got)
+		}
+	}
+	// empty values leave the tokens untouched.
+	if got := ResolvePlaceholders(content, Values{}); got != content {
+		t.Errorf("content changed with empty values")
+	}
+}
+
+func TestValuesFor(t *testing.T) {
+	m := NewManager(nil, Config{
+		PGAdminDSN:     "postgres://admin:pw@pg-admin:5432/postgres",
+		RedisAdminURL:  "redis-admin:6380",
+		GarageAdminURL: "http://garage-admin:3903",
+		S3Region:       "garage",
+	})
+	resources := []store.ManagedResource{
+		{Kind: "postgres", Name: "app_db", Secret: "pgpw"},
+		{Kind: "redis", Name: "app_user", Secret: "redispw"},
+		{Kind: "s3", Name: "app-bucket", AccessKeyID: "GKkey", Secret: "s3secret"},
+	}
+	v := m.ValuesFor(resources)
+	if v.DatabaseURL != "postgres://app_db:pgpw@pg-admin:5432/app_db?sslmode=disable" {
+		t.Errorf("DatabaseURL = %q", v.DatabaseURL)
+	}
+	if v.RedisURL != "redis://app_user:redispw@redis-admin:6380/0" {
+		t.Errorf("RedisURL = %q", v.RedisURL)
+	}
+	if v.S3Bucket != "app-bucket" || v.S3AccessKeyID != "GKkey" ||
+		v.S3SecretAccessKey != "s3secret" || v.S3Endpoint != "http://garage-admin:3900" ||
+		v.S3Region != "garage" {
+		t.Errorf("s3 values = %+v", v)
 	}
 }

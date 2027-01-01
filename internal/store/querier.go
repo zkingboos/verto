@@ -43,6 +43,7 @@ type Querier interface {
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
+	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
 }
 

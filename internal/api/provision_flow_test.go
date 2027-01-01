@@ -84,7 +84,7 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(recipeRoot, "deploy", "deployment.yaml"),
-		[]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\ndata:\n  DATABASE_URL: "+provision.PlaceholderDatabase+"\n  REDIS_URL: "+provision.PlaceholderRedis+"\n"), 0o644); err != nil {
+		[]byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cfg\ndata:\n  DATABASE_URL: "+provision.PlaceholderDatabase+"\n  REDIS_URL: "+provision.PlaceholderRedis+"\n  S3_BUCKET: "+provision.PlaceholderS3Bucket+"\n  S3_ENDPOINT: "+provision.PlaceholderS3Endpoint+"\n  S3_ACCESS_KEY_ID: "+provision.PlaceholderS3AccessKeyID+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -120,36 +120,49 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 		t.Fatalf("seed agent: %v", err)
 	}
 
+	// fake Garage Admin API (real bucket/key/grant logic lives in Garage).
+	garage := newFakeGarage("garage-admin-token")
+	garageSrv := httptest.NewServer(garage)
+	t.Cleanup(garageSrv.Close)
+
 	cfg := config.Config{
-		Addr:          ":0",
-		DatabaseURL:   connStr,
-		Cluster:       "prov-cluster",
-		AgentToken:    "vt_prov_agent",
-		DryRun:        true,
-		RecipeRoot:    recipeRoot,
-		PollHold:      2 * time.Second,
-		PGAdminDSN:    connStr, // verto superuser can CREATE ROLE/DATABASE
-		RedisAdminURL: redisURL,
+		Addr:             ":0",
+		DatabaseURL:      connStr,
+		Cluster:          "prov-cluster",
+		AgentToken:       "vt_prov_agent",
+		DryRun:           true,
+		RecipeRoot:       recipeRoot,
+		PollHold:         2 * time.Second,
+		PGAdminDSN:       connStr, // verto superuser can CREATE ROLE/DATABASE
+		RedisAdminURL:    redisURL,
+		GarageAdminURL:   garageSrv.URL,
+		GarageAdminToken: "garage-admin-token",
+		S3Endpoint:       "https://s3.example.com",
+		S3Region:         "garage",
 	}
 
 	// provision the environment against the real services.
 	prov := provision.NewManager(q, provision.Config{
-		PGAdminDSN:    cfg.PGAdminDSN,
-		RedisAdminURL: cfg.RedisAdminURL,
+		PGAdminDSN:       cfg.PGAdminDSN,
+		RedisAdminURL:    cfg.RedisAdminURL,
+		GarageAdminURL:   cfg.GarageAdminURL,
+		GarageAdminToken: cfg.GarageAdminToken,
+		S3Endpoint:       cfg.S3Endpoint,
+		S3Region:         cfg.S3Region,
 	})
 	resources, err := prov.Ensure(ctx, env.ID, "acme-prov", "backend", "staging")
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
-	if len(resources) != 2 {
-		t.Fatalf("expected 2 resources (postgres+redis), got %d", len(resources))
+	if len(resources) != 3 {
+		t.Fatalf("expected 3 resources (postgres+redis+s3), got %d", len(resources))
 	}
 
 	// the postgres role really works: connect as the created user.
 	var pgName, pgPassword string
 	for _, res := range resources {
 		if res.Kind == "postgres" {
-			pgName, pgPassword = res.Name, res.Password
+			pgName, pgPassword = res.Name, res.Secret
 		}
 	}
 	pgHost := dsnHost(t, connStr)
@@ -168,7 +181,7 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 	var redisName, redisPassword string
 	for _, res := range resources {
 		if res.Kind == "redis" {
-			redisName, redisPassword = res.Name, res.Password
+			redisName, redisPassword = res.Name, res.Secret
 		}
 	}
 	redisAddr := strings.TrimPrefix(redisURL, "redis://")
@@ -185,10 +198,49 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 		t.Error("redis ACL user wrote outside its prefix (should be rejected)")
 	}
 
-	// idempotent re-provision.
-	if _, err := prov.Ensure(ctx, env.ID, "acme-prov", "backend", "staging"); err != nil {
+	// the s3 bucket and scoped key exist in Garage and the key is granted
+	// read/write on that bucket only.
+	var s3Bucket, s3KeyID, s3Secret string
+	for _, res := range resources {
+		if res.Kind == "s3" {
+			s3Bucket, s3KeyID, s3Secret = res.Name, res.AccessKeyID, res.Secret
+		}
+	}
+	if s3Bucket != "acme-prov-backend-staging" {
+		t.Fatalf("s3 bucket = %q", s3Bucket)
+	}
+	if s3KeyID == "" || s3Secret == "" {
+		t.Fatalf("s3 key credentials missing: %q/%q", s3KeyID, s3Secret)
+	}
+	garage.mu.Lock()
+	bucketID, bucketOK := garage.buckets[s3Bucket]
+	_, keyOK := garage.keys[s3KeyID]
+	grantOK := garage.grants[s3KeyID][bucketID]
+	bucketCount, keyCount := len(garage.buckets), len(garage.keys)
+	garage.mu.Unlock()
+	if !bucketOK || !keyOK || !grantOK {
+		t.Fatalf("garage state bucket=%v key=%v grant=%v", bucketOK, keyOK, grantOK)
+	}
+
+	// idempotent re-provision: no new bucket, key or credential.
+	again, err := prov.Ensure(ctx, env.ID, "acme-prov", "backend", "staging")
+	if err != nil {
 		t.Fatalf("re-provision: %v", err)
 	}
+	if len(again) != 3 {
+		t.Fatalf("re-provision resources = %d, want 3", len(again))
+	}
+	for _, res := range again {
+		if res.Kind == "s3" && (res.AccessKeyID != s3KeyID || res.Secret != s3Secret) {
+			t.Errorf("s3 credentials changed on re-provision")
+		}
+	}
+	garage.mu.Lock()
+	if len(garage.buckets) != bucketCount || len(garage.keys) != keyCount {
+		t.Errorf("garage grew on re-provision: buckets %d->%d keys %d->%d",
+			bucketCount, len(garage.buckets), keyCount, len(garage.keys))
+	}
+	garage.mu.Unlock()
 
 	// central with provisioning enabled.
 	svc := deploy.NewService(q)
@@ -241,8 +293,17 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 		!strings.Contains(secret.Content, "namespace: acme-prov-staging") {
 		t.Errorf("secret manifest malformed:\n%s", secret.Content)
 	}
-	if !strings.Contains(secret.Content, "DATABASE_URL:") || !strings.Contains(secret.Content, "REDIS_URL:") {
-		t.Errorf("secret missing connection strings:\n%s", secret.Content)
+	for _, want := range []string{
+		"DATABASE_URL:", "REDIS_URL:",
+		"S3_BUCKET: acme-prov-backend-staging",
+		"S3_ACCESS_KEY_ID: " + s3KeyID,
+		"S3_SECRET_ACCESS_KEY: " + s3Secret,
+		"S3_ENDPOINT: https://s3.example.com",
+		"S3_REGION: garage",
+	} {
+		if !strings.Contains(secret.Content, want) {
+			t.Errorf("secret missing %q:\n%s", want, secret.Content)
+		}
 	}
 
 	// placeholders resolved in the recipe manifest.
@@ -252,11 +313,22 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 			cfgMap = m.Content
 		}
 	}
-	if strings.Contains(cfgMap, provision.PlaceholderDatabase) || strings.Contains(cfgMap, provision.PlaceholderRedis) {
-		t.Errorf("placeholders not resolved:\n%s", cfgMap)
+	for _, token := range []string{
+		provision.PlaceholderDatabase, provision.PlaceholderRedis,
+		provision.PlaceholderS3Bucket, provision.PlaceholderS3Endpoint,
+		provision.PlaceholderS3AccessKeyID,
+	} {
+		if strings.Contains(cfgMap, token) {
+			t.Errorf("placeholder %s not resolved:\n%s", token, cfgMap)
+		}
 	}
-	if !strings.Contains(cfgMap, "postgres://") || !strings.Contains(cfgMap, "redis://") {
-		t.Errorf("connection strings not injected:\n%s", cfgMap)
+	for _, want := range []string{
+		"postgres://", "redis://", "acme-prov-backend-staging",
+		"https://s3.example.com", s3KeyID,
+	} {
+		if !strings.Contains(cfgMap, want) {
+			t.Errorf("value %q not injected:\n%s", want, cfgMap)
+		}
 	}
 }
 

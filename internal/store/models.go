@@ -71,7 +71,8 @@ type ManagedResource struct {
 	EnvironmentID pgtype.UUID
 	Kind          string
 	Name          string
-	Password      string
+	AccessKeyID   string
+	Secret        string
 	Ref           string
 	CreatedAt     pgtype.Timestamptz
 }

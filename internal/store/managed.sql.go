@@ -12,16 +12,17 @@ import (
 )
 
 const createManagedResource = `-- name: CreateManagedResource :one
-INSERT INTO managed_resources (environment_id, kind, name, password, ref)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, environment_id, kind, name, password, ref, created_at
+INSERT INTO managed_resources (environment_id, kind, name, access_key_id, secret, ref)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, environment_id, kind, name, access_key_id, secret, ref, created_at
 `
 
 type CreateManagedResourceParams struct {
 	EnvironmentID pgtype.UUID
 	Kind          string
 	Name          string
-	Password      string
+	AccessKeyID   string
+	Secret        string
 	Ref           string
 }
 
@@ -30,7 +31,8 @@ func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedRe
 		arg.EnvironmentID,
 		arg.Kind,
 		arg.Name,
-		arg.Password,
+		arg.AccessKeyID,
+		arg.Secret,
 		arg.Ref,
 	)
 	var i ManagedResource
@@ -39,7 +41,8 @@ func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedRe
 		&i.EnvironmentID,
 		&i.Kind,
 		&i.Name,
-		&i.Password,
+		&i.AccessKeyID,
+		&i.Secret,
 		&i.Ref,
 		&i.CreatedAt,
 	)
@@ -56,7 +59,7 @@ func (q *Queries) DeleteManagedResource(ctx context.Context, id pgtype.UUID) err
 }
 
 const listManagedResourcesForEnvironment = `-- name: ListManagedResourcesForEnvironment :many
-SELECT id, environment_id, kind, name, password, ref, created_at
+SELECT id, environment_id, kind, name, access_key_id, secret, ref, created_at
 FROM managed_resources
 WHERE environment_id = $1
 ORDER BY kind
@@ -76,7 +79,8 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 			&i.EnvironmentID,
 			&i.Kind,
 			&i.Name,
-			&i.Password,
+			&i.AccessKeyID,
+			&i.Secret,
 			&i.Ref,
 			&i.CreatedAt,
 		); err != nil {
@@ -88,4 +92,33 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateManagedResourceCredentials = `-- name: UpdateManagedResourceCredentials :one
+UPDATE managed_resources
+SET access_key_id = $2, secret = $3
+WHERE id = $1
+RETURNING id, environment_id, kind, name, access_key_id, secret, ref, created_at
+`
+
+type UpdateManagedResourceCredentialsParams struct {
+	ID          pgtype.UUID
+	AccessKeyID string
+	Secret      string
+}
+
+func (q *Queries) UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error) {
+	row := q.db.QueryRow(ctx, updateManagedResourceCredentials, arg.ID, arg.AccessKeyID, arg.Secret)
+	var i ManagedResource
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.Kind,
+		&i.Name,
+		&i.AccessKeyID,
+		&i.Secret,
+		&i.Ref,
+		&i.CreatedAt,
+	)
+	return i, err
 }
