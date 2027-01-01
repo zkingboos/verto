@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -122,6 +123,20 @@ type RemoveEnvironmentView struct {
 	Integrations []IntegrationView
 }
 
+type SecretView struct {
+	Kind string
+	Name string
+	Keys string
+}
+
+type SecretsView struct {
+	Items        []SecretView
+	InjectedKeys []string
+	Repo         string
+	CommitURL    string
+	Error        string
+}
+
 type VariableView struct {
 	Key      string
 	Value    string
@@ -208,6 +223,10 @@ func orDash(s *string) string {
 		return "—"
 	}
 	return *s
+}
+
+func joinStrings(items []string) string {
+	return strings.Join(items, ", ")
 }
 
 // navClass highlights the active sidebar entry.

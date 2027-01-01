@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 11 (environment removal + teardown).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 12 (secrets inventory).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -298,6 +298,19 @@ and resumes where it left off. `TestEnvironmentRemovalFlowEndToEnd` exercises
 the whole flow against real Postgres/Redis and fake Garage/Cloudflare/GlitchTip
 (including the pg_dump backup file and the wrong-confirmation rejection).
 
+### Secrets inventory
+
+The environment panel has a **Secrets** card built from the recipe manifests:
+every `Secret` and `SealedSecret` is listed with its **name and key names
+only** (multiple documents with the same kind+name are merged and keys sorted).
+Values are never read, stored or displayed — app secrets stay as
+SealedSecrets in git, and `kubeseal`/SealedSecrets remain the source of truth.
+The card also shows the keys Verto injects at deploy time into the
+`verto-managed` Secret (provisioned credentials, `SENTRY_DSN` and the
+environment variables), and links to the latest deployed commit on GitHub.
+`TestSecretsInventoryFlowEndToEnd` asserts the keys are rendered and the
+manifest secret values never appear in the page.
+
 ## Code layout
 
 ```
@@ -311,7 +324,7 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (domains/access/integrations/variables/metrics/removal), clusters, deploys
+  web/              templ UI: layout, workspaces, apps, environments (domains/access/integrations/variables/secrets/metrics/removal), clusters, deploys
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -332,8 +345,9 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–11 (the original roadmap plus environment variables, domains +
-Ingress, and environment removal with data teardown) are implemented.
-Remaining design features being built next: secrets inventory, health/logs via
-the agent, clusters/Browsers views and RLS. GitHub Actions CI runs
+Phases 0–12 (the original roadmap plus environment variables, domains +
+Ingress, environment removal with data teardown, and secrets inventory) are
+implemented. Remaining design features being built next: health/logs via the
+agent, clusters/Browsers views, dependency map, expandable metric charts and
+RLS. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

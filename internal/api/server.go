@@ -96,7 +96,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/oauth/callback", s.oauthCallback)
 	r.Post("/logout", s.logout)
 	// Browser UI (behind the session middleware when auth is configured).
-	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics)
+	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes)
 	ui := chi.NewRouter()
 	ui.Use(s.uiAuth)
 	wh.Mount(ui)

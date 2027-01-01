@@ -7,6 +7,8 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/a-h/templ"
@@ -25,16 +27,17 @@ type Handler struct {
 	prov    *provision.Manager
 	integ   *integrations.Service
 	metrics *metrics.Client
+	recipes deploy.RecipeSource
 }
 
-func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client) *Handler {
+func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource) *Handler {
 	if integ == nil {
 		integ = integrations.NewService(q, integrations.Config{})
 	}
 	if m == nil {
 		m = metrics.New("")
 	}
-	return &Handler{q: q, prov: prov, integ: integ, metrics: m}
+	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes}
 }
 
 // Mount registers the UI routes on the given router.
@@ -232,7 +235,70 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, domainViews, variableViews, metricViews, rows))
+	secretsView := h.environmentSecrets(ctx, app, deploys, resourceViews, variableViews, integrationViews)
+	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, domainViews, variableViews, secretsView, metricViews, rows))
+}
+
+// environmentSecrets inventories the recipe's Secret/SealedSecret names and
+// keys (never values) plus the keys Verto injects into verto-managed, and
+// links the latest deployed commit. A recipe load failure is reported in the
+// card instead of breaking the environment page.
+func (h *Handler) environmentSecrets(ctx context.Context, app store.App, deploys []store.Deploy, resources []ResourceView, variables []VariableView, integrations []IntegrationView) SecretsView {
+	view := SecretsView{Repo: app.Repo}
+	injected := map[string]bool{}
+	for _, r := range resources {
+		switch r.Kind {
+		case "postgres":
+			injected["DATABASE_URL"] = true
+		case "redis":
+			injected["REDIS_URL"] = true
+		case "s3":
+			injected["S3_BUCKET"] = true
+			injected["S3_ACCESS_KEY_ID"] = true
+			injected["S3_SECRET_ACCESS_KEY"] = true
+			injected["S3_ENDPOINT"] = true
+			injected["S3_REGION"] = true
+		}
+	}
+	for _, v := range variables {
+		injected[v.Key] = true
+	}
+	for _, in := range integrations {
+		if in.Kind == "glitchtip" {
+			injected["SENTRY_DSN"] = true
+		}
+	}
+	keys := make([]string, 0, len(injected))
+	for k := range injected {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	view.InjectedKeys = keys
+
+	ref := ""
+	if len(deploys) > 0 {
+		ref = deploys[0].Sha
+		view.CommitURL = "https://github.com/" + app.Repo + "/commit/" + ref
+	}
+	if h.recipes == nil {
+		return view
+	}
+	recipe, err := h.recipes.Load(ctx, app.Repo, app.RecipePath, ref)
+	if err != nil {
+		view.Error = "recipe unavailable: " + err.Error()
+		return view
+	}
+	for _, sec := range deploy.SecretInventory(recipe.Manifests) {
+		if sec.Kind == "Secret" && sec.Name == provision.SecretName {
+			continue // Verto's injected Secret is listed separately
+		}
+		view.Items = append(view.Items, SecretView{
+			Kind: sec.Kind,
+			Name: sec.Name,
+			Keys: strings.Join(sec.Keys, ", "),
+		})
+	}
+	return view
 }
 
 // environmentVariables loads the environment's plain variables and resolves

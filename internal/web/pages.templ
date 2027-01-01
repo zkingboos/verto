@@ -122,7 +122,7 @@ templ AppPage(chrome Chrome, wsName string, appName string, repo string, envs []
 	}
 }
 
-templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, domains []DomainView, variables []VariableView, metricViews []MetricView, deploys []DeployRow) {
+templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resources []ResourceView, access AccessView, integrations []IntegrationView, domains []DomainView, variables []VariableView, secrets SecretsView, metricViews []MetricView, deploys []DeployRow) {
 	@Layout(appName+" · "+env.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href={ "/workspaces/" + wsName + "/apps/" + appName }>‹ { appName }</a> / <b>{ env.Name }</b>
@@ -250,6 +250,41 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 				</div>
 			</form>
 			<div class="sub" style="margin-top:8px">Variables are injected into the <code>verto-managed</code> Secret at deploy time. <code>%VERTO_*%</code> placeholders are resolved. Keys starting with <code>VERTO_</code> and keys managed by the Secret are reserved.</div>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Secrets</h3>
+			if secrets.Error != "" {
+				<div class="sub">{ secrets.Error }</div>
+			} else {
+				<div class="tscroll">
+					<table>
+						<tr><th>kind</th><th>name</th><th>keys</th></tr>
+						for _, sec := range secrets.Items {
+							<tr>
+								<td>{ sec.Kind }</td>
+								<td><code>{ sec.Name }</code></td>
+								<td><code>{ sec.Keys }</code></td>
+							</tr>
+						}
+						if len(secrets.InjectedKeys) > 0 {
+							<tr>
+								<td>Secret <span class="badge">verto-managed</span></td>
+								<td><code>verto-managed</code></td>
+								<td><code>{ joinStrings(secrets.InjectedKeys) }</code></td>
+							</tr>
+						}
+					</table>
+				</div>
+				if len(secrets.Items) == 0 && len(secrets.InjectedKeys) == 0 {
+					<div class="empty">No Secrets declared in the recipe manifests yet.</div>
+				}
+			}
+			if secrets.CommitURL != "" {
+				<div class="sub" style="margin-top:8px">Inventoried from recipe <code>{ appName }</code> at <a href={ secrets.CommitURL }>latest deployed commit</a>.</div>
+			} else if secrets.Repo != "" {
+				<div class="sub" style="margin-top:8px">Inventoried from recipe <code>{ secrets.Repo }</code> (no deploy yet).</div>
+			}
+			<div class="sub" style="margin-top:8px">Verto never stores or shows values. App secrets stay as SealedSecrets in git; <code>verto-managed</code> keys are injected at deploy time.</div>
 		</div>
 		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:10px">Metrics</h3>
