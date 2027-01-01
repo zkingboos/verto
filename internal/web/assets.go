@@ -94,8 +94,9 @@ td code{font:11.5px var(--mono);background:#f4f5f6;border:1px solid var(--line);
 
 .field{margin-bottom:12px}
 .field label{display:block;font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:4px}
-.field input,.field select{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13.5px system-ui,sans-serif;padding:8px 10px}
-.field input:focus,.field select:focus{outline:2px solid var(--orange);outline-offset:-1px;border-color:var(--orange)}
+.field input,.field select,.field textarea{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;color:var(--ink);font:13.5px system-ui,sans-serif;padding:8px 10px}
+.field textarea{font:12.5px/1.45 var(--mono);resize:vertical}
+.field input:focus,.field select:focus,.field textarea:focus{outline:2px solid var(--orange);outline-offset:-1px;border-color:var(--orange)}
 .field small{display:block;color:var(--faint);font-size:11.5px;margin-top:3px}
 .code-block{background:#16181d;border-radius:8px;padding:12px 14px;overflow-x:auto}
 .code-block code{font:13px var(--mono);color:#d7dce3;word-break:break-all}

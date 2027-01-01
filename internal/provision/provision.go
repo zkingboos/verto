@@ -286,6 +286,12 @@ func (m *Manager) Ensure(ctx context.Context, envID pgtype.UUID, workspace, app,
 	return out, nil
 }
 
+// S3Endpoint returns the app-facing S3 endpoint configured for the central.
+func (m *Manager) S3Endpoint() string { return m.s3Endpoint }
+
+// S3Region returns the S3 region configured for the central.
+func (m *Manager) S3Region() string { return m.s3Region }
+
 // DatabaseURL builds the connection string apps use for the environment's
 // Postgres database.
 func (m *Manager) DatabaseURL(name, secret string) string {

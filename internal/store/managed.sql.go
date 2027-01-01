@@ -94,6 +94,61 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 	return items, nil
 }
 
+const listManagedResourcesForWorkspace = `-- name: ListManagedResourcesForWorkspace :many
+SELECT mr.id, mr.environment_id, mr.kind, mr.name, mr.access_key_id, mr.secret, mr.ref, mr.created_at,
+       a.name AS app_name, e.name AS env_name
+FROM managed_resources mr
+JOIN environments e ON e.id = mr.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE w.name = $1
+ORDER BY a.name, e.name, mr.kind
+`
+
+type ListManagedResourcesForWorkspaceRow struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Kind          string
+	Name          string
+	AccessKeyID   string
+	Secret        string
+	Ref           string
+	CreatedAt     pgtype.Timestamptz
+	AppName       string
+	EnvName       string
+}
+
+func (q *Queries) ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error) {
+	rows, err := q.db.Query(ctx, listManagedResourcesForWorkspace, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListManagedResourcesForWorkspaceRow{}
+	for rows.Next() {
+		var i ListManagedResourcesForWorkspaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.Kind,
+			&i.Name,
+			&i.AccessKeyID,
+			&i.Secret,
+			&i.Ref,
+			&i.CreatedAt,
+			&i.AppName,
+			&i.EnvName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateManagedResourceCredentials = `-- name: UpdateManagedResourceCredentials :one
 UPDATE managed_resources
 SET access_key_id = $2, secret = $3

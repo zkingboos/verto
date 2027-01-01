@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 13 (agent RPC: health, logs, clusters).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status: Phase 14 (browsers + shared services).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -344,6 +344,35 @@ claim endpoint; `internal/agent/commands_test.go` tests the kubectl JSON
 parsing and log argument handling with a fake `kubectl` script. Failed
 commands are kept with `status = 'error'` and their error shown in the panel.
 
+### Built-in browsers and shared services
+
+Provisioned resources can be inspected straight from the UI; every browser
+connects with the environment's own credentials (never the admin endpoint) and
+is only available when the matching resource was provisioned:
+
+- **PostgreSQL** (`/workspaces/{w}/apps/{a}/environments/{e}/browse/postgres`):
+  a SQL console that runs statements as the environment's role on its own
+  database, rendering columns, up to 200 rows, and the command tag. Errors
+  (for example syntax errors) are shown inline.
+- **Redis** (`.../browse/redis`): SCAN (cursor-paged) with pattern match,
+  type and TTL per key, plus a value viewer for strings, hashes, lists, sets,
+  sorted sets and streams (values truncated at 4 KiB). The environment's ACL
+  user restricts it to the `<prefix>:*` namespace.
+- **S3** (`.../browse/s3`): lists objects by prefix and previews an object
+  (text up to 64 KiB, or a hex preview for binary objects) using a
+  standard-library AWS Signature V4 (path-style) request with the
+  environment's scoped key.
+- **Shared services** (`/workspaces/{w}/shared`): catalog of every managed
+  PostgreSQL/Redis/S3 resource across the workspace's apps and environments,
+  linking to the environment page and each browser.
+
+The environment page's **Provisioned data** table links each resource to its
+browser. `TestBrowserFlowEndToEnd` provisions real Postgres/Redis and a fake
+S3 endpoint, then drives all three browsers and the shared catalog through the
+UI, asserting the Postgres role is the environment's (not admin), Redis never
+sees keys outside its prefix, and S3 requests carry SigV4 credentials;
+`internal/browser/s3_test.go` covers the listing/preview/signing unit paths.
+
 ## Code layout
 
 ```
@@ -357,8 +386,9 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (health/domains/access/integrations/variables/secrets/metrics/removal/pods), clusters, deploys
+  web/              templ UI: layout, workspaces, apps, environments (health/domains/access/integrations/variables/secrets/metrics/removal/pods/browsers), clusters, deploy, shared services
   agentrpc/         agent command types + central queue/result helpers
+  browser/          built-in PostgreSQL SQL console, Redis key/value and S3 object browsers
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
 db/
   schema.sql        canonical schema (read by sqlc)
@@ -379,9 +409,9 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–13 (the original roadmap plus environment variables, domains +
-Ingress, environment removal with data teardown, secrets inventory, and agent
-RPC health/logs/clusters) are implemented. Remaining design features being
-built next: Browsers (PostgreSQL/Redis/S3), dependency map, expandable metric
-charts and RLS. GitHub Actions CI runs
+Phases 0–14 (the original roadmap plus environment variables, domains +
+Ingress, environment removal with data teardown, secrets inventory, agent RPC
+health/logs/clusters, and built-in browsers + shared services) are
+implemented. Remaining design features being built next: dependency map,
+expandable metric charts and RLS. GitHub Actions CI runs
 fmt/vet/generated-drift/tests on every push and PR.

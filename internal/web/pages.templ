@@ -129,6 +129,9 @@ templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) {
 		<div class="crumb">
 			<a href="/">‹ Workspaces</a> / <b>{ ws.Name }</b> <span class="badge">{ ws.Cluster }</span>
 		</div>
+		<div class="actions" style="margin-bottom:12px">
+			<a class="btn sm" href={ "/workspaces/" + ws.Name + "/shared" }>Shared services</a>
+		</div>
 		if len(apps) == 0 {
 			<div class="empty">No apps in this workspace yet.</div>
 		}
@@ -204,12 +207,17 @@ templ EnvironmentPage(chrome Chrome, wsName, appName string, env EnvView, resour
 			}
 			<div class="tscroll">
 				<table>
-					<tr><th>resource</th><th>name</th><th>ref</th></tr>
+					<tr><th>resource</th><th>name</th><th>ref</th><th></th></tr>
 					for _, res := range resources {
 						<tr>
 							<td>{ res.Kind }</td>
 							<td><code>{ res.Name }</code></td>
 							<td>{ res.Ref }</td>
+							<td>
+								if res.BrowseURL != "" {
+									<a href={ res.BrowseURL }>browse ›</a>
+								}
+							</td>
 						</tr>
 					}
 				</table>
@@ -591,5 +599,217 @@ templ PodPage(chrome Chrome, wsName, appName, envName string, p PodPageView) {
 			}
 			<div class="sub" style="margin-top:8px">Logs are collected by the agent with <code>kubectl logs</code> (tail 200, current or previous container); follow refreshes the page every 5s.</div>
 		</div>
+	}
+}
+
+templ SharedServicesPage(chrome Chrome, v SharedServicesView) {
+	@Layout("Shared services · "+v.Workspace, "workspaces", AgentCensus{}, false, chrome) {
+		<div class="crumb">
+			<a href="/">‹ Workspaces</a> / <a href={ "/workspaces/" + v.Workspace }>{ v.Workspace }</a> / <b>Shared services</b>
+			<span class="badge">{ v.Cluster }</span>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:10px">Shared services</h3>
+			<div class="sub" style="margin-bottom:8px">Provisioned PostgreSQL, Redis and S3 resources across this workspace's apps and environments. Browsers connect with each environment's own scoped credentials.</div>
+			if len(v.Services) == 0 {
+				<div class="empty">No shared services provisioned in this workspace yet.</div>
+			} else {
+				<div class="tscroll">
+					<table>
+						<tr><th>app</th><th>env</th><th>kind</th><th>name</th><th>ref</th><th></th></tr>
+						for _, svc := range v.Services {
+							<tr>
+								<td><a href={ svc.EnvURL }>{ svc.App } · { svc.Env }</a></td>
+								<td>{ svc.Env }</td>
+								<td>{ svc.Kind }</td>
+								<td><code>{ svc.Name }</code></td>
+								<td>{ svc.Ref }</td>
+								<td>
+									if svc.BrowseURL != "" {
+										<a href={ svc.BrowseURL }>browse ›</a>
+									}
+								</td>
+							</tr>
+						}
+					</table>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ SQLBrowsePage(chrome Chrome, v SQLBrowseView) {
+	@Layout("PostgreSQL · "+v.Resource, "workspaces", AgentCensus{}, false, chrome) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + v.Workspace }>‹ { v.Workspace }</a> /
+			<a href={ "/workspaces/" + v.Workspace + "/apps/" + v.App }>{ v.App }</a> /
+			<a href={ "/workspaces/" + v.Workspace + "/apps/" + v.App + "/environments/" + v.Env }>{ v.Env }</a> /
+			<b>PostgreSQL · { v.Resource }</b>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3>PostgreSQL console <span class="badge">role { v.Resource }</span></h3>
+			<div class="sub">Runs as this environment's own role and database, never the admin user.</div>
+			<form method="post" action={ v.BrowseBase } style="margin-top:10px">
+				<div class="field">
+					<label for="query">SQL</label>
+					<textarea id="query" name="query" rows="8" spellcheck="false">{ v.Query }</textarea>
+				</div>
+				<button type="submit" class="btn primary sm">Run query</button>
+			</form>
+		</div>
+		if v.Error != "" {
+			<div class="banner err" style="margin-bottom:14px">{ v.Error }</div>
+		}
+		if v.Executed && v.Error == "" {
+			<div class="card">
+				<h3>Result <span class="badge">{ v.CommandTag }</span></h3>
+				if len(v.Columns) == 0 {
+					<div class="sub" style="margin-top:8px">Statement executed; no result rows.</div>
+				} else {
+					<div class="tscroll" style="margin-top:8px">
+						<table>
+							<tr>
+								for _, col := range v.Columns {
+									<th>{ col }</th>
+								}
+							</tr>
+							for _, row := range v.Rows {
+								<tr>
+									for _, cell := range row {
+										<td>{ cell }</td>
+									}
+								</tr>
+							}
+						</table>
+					</div>
+					if v.Truncated {
+						<div class="sub" style="margin-top:6px">Showing the first 200 rows.</div>
+					}
+				}
+			</div>
+		}
+	}
+}
+
+templ RedisBrowsePage(chrome Chrome, v RedisBrowseView) {
+	@Layout("Redis · "+v.Resource, "workspaces", AgentCensus{}, false, chrome) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + v.Workspace }>‹ { v.Workspace }</a> /
+			<a href={ "/workspaces/" + v.Workspace + "/apps/" + v.App }>{ v.App }</a> /
+			<a href={ "/workspaces/" + v.Workspace + "/apps/" + v.App + "/environments/" + v.Env }>{ v.Env }</a> /
+			<b>Redis · { v.Resource }</b>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3>Redis keys <span class="badge">user { v.Resource }</span></h3>
+			<div class="sub">Scans only keys inside this environment's ACL prefix.</div>
+			<form method="get" action={ v.BrowseBase } style="margin-top:10px; display:flex; gap:8px; align-items:flex-end">
+				<div class="field" style="flex:1; margin-bottom:0">
+					<label for="pattern">Match pattern</label>
+					<input id="pattern" name="pattern" value={ v.Pattern }/>
+				</div>
+				<button type="submit" class="btn sm">Scan</button>
+			</form>
+			if v.Error != "" {
+				<div class="banner err" style="margin-top:10px">{ v.Error }</div>
+			}
+			if len(v.Keys) > 0 {
+				<div class="tscroll" style="margin-top:10px">
+					<table>
+						<tr><th>key</th><th>type</th><th>ttl</th></tr>
+						for _, k := range v.Keys {
+							<tr>
+								<td><a href={ k.URL }><code>{ k.Key }</code></a></td>
+								<td>{ k.Type }</td>
+								<td>{ k.TTL }</td>
+							</tr>
+						}
+					</table>
+				</div>
+			} else if v.Error == "" {
+				<div class="sub" style="margin-top:8px">no keys matched</div>
+			}
+			if v.HasNext {
+				<div class="actions">
+					<a class="btn sm" href={ v.NextURL }>Next page (cursor { v.NextCursor }) ›</a>
+				</div>
+			}
+		</div>
+		if v.Selected != "" {
+			<div class="card">
+				<h3>Key <code>{ v.Selected }</code> <span class="badge">{ v.ValueType }</span> <span class="badge">ttl { v.ValueTTL }</span></h3>
+				if v.ValueError != "" {
+					<div class="banner err" style="margin-top:10px">{ v.ValueError }</div>
+				} else {
+					<div class="tscroll" style="margin-top:8px">
+						<table>
+							<tr><th>field</th><th>value</th></tr>
+							for _, e := range v.Entries {
+								<tr>
+									<td>{ e.Field }</td>
+									<td><code>{ e.Value }</code></td>
+								</tr>
+							}
+						</table>
+					</div>
+				}
+			</div>
+		}
+	}
+}
+
+templ S3BrowsePage(chrome Chrome, v S3BrowseView) {
+	@Layout("S3 · "+v.Bucket, "workspaces", AgentCensus{}, false, chrome) {
+		<div class="crumb">
+			<a href={ "/workspaces/" + v.Workspace }>‹ { v.Workspace }</a> /
+			<a href={ "/workspaces/" + v.Workspace + "/apps/" + v.App }>{ v.App }</a> /
+			<a href={ "/workspaces/" + v.Workspace + "/apps/" + v.App + "/environments/" + v.Env }>{ v.Env }</a> /
+			<b>S3 · { v.Bucket }</b>
+		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3>Bucket objects <span class="badge">bucket { v.Bucket }</span></h3>
+			<div class="sub">Lists objects with this environment's scoped S3 key.</div>
+			<form method="get" action={ v.BrowseBase } style="margin-top:10px; display:flex; gap:8px; align-items:flex-end">
+				<div class="field" style="flex:1; margin-bottom:0">
+					<label for="prefix">Prefix</label>
+					<input id="prefix" name="prefix" value={ v.Prefix }/>
+				</div>
+				<button type="submit" class="btn sm">List</button>
+			</form>
+			if v.Error != "" {
+				<div class="banner err" style="margin-top:10px">{ v.Error }</div>
+			}
+			if len(v.Objects) > 0 {
+				<div class="tscroll" style="margin-top:10px">
+					<table>
+						<tr><th>key</th><th>size</th><th>modified</th></tr>
+						for _, o := range v.Objects {
+							<tr>
+								<td><a href={ o.URL }><code>{ o.Key }</code></a></td>
+								<td>{ o.Size }</td>
+								<td>{ o.LastModified }</td>
+							</tr>
+						}
+					</table>
+				</div>
+			} else if v.Error == "" {
+				<div class="sub" style="margin-top:8px">no objects matched</div>
+			}
+		</div>
+		if v.Key != "" {
+			<div class="card">
+				<h3>Object <code>{ v.Key }</code> <span class="badge">{ v.ContentType }</span> <span class="badge">{ v.Size }</span></h3>
+				if v.PreviewError != "" {
+					<div class="banner err" style="margin-top:10px">{ v.PreviewError }</div>
+				} else if v.HasPreview {
+					if v.Binary {
+						<div class="sub" style="margin-top:8px">Binary object — showing a hex preview.</div>
+					}
+					<div class="logs" style="margin-top:8px">{ v.Preview }</div>
+					if v.Truncated {
+						<div class="sub" style="margin-top:6px">Preview truncated to 64 KiB.</div>
+					}
+				}
+			</div>
+		}
 	}
 }

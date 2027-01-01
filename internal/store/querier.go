@@ -56,6 +56,7 @@ type Querier interface {
 	ListEnvironmentVariablesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentVariable, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
+	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
 	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
 	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).

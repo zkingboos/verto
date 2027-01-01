@@ -155,9 +155,10 @@ type Chrome struct {
 }
 
 type ResourceView struct {
-	Kind string
-	Name string
-	Ref  string
+	Kind      string
+	Name      string
+	Ref       string
+	BrowseURL string
 }
 
 type AccessView struct {
@@ -412,4 +413,93 @@ func stageClass(stage string, isLast bool) string {
 	default:
 		return "stage"
 	}
+}
+
+type SharedServiceView struct {
+	App       string
+	Env       string
+	Kind      string
+	Name      string
+	Ref       string
+	EnvURL    string
+	BrowseURL string
+}
+
+type SharedServicesView struct {
+	Workspace string
+	Cluster   string
+	Services  []SharedServiceView
+}
+
+type SQLBrowseView struct {
+	Workspace  string
+	App        string
+	Env        string
+	Resource   string
+	Query      string
+	Columns    []string
+	Rows       [][]string
+	CommandTag string
+	Truncated  bool
+	Error      string
+	Executed   bool
+	BrowseBase string
+}
+
+type RedisKeyView struct {
+	Key  string
+	Type string
+	TTL  string
+	URL  string
+}
+
+type RedisEntryView struct {
+	Field string
+	Value string
+}
+
+type RedisBrowseView struct {
+	Workspace  string
+	App        string
+	Env        string
+	Resource   string
+	Pattern    string
+	Cursor     string
+	NextCursor string
+	NextURL    string
+	HasNext    bool
+	Keys       []RedisKeyView
+	Selected   string
+	ValueType  string
+	ValueTTL   string
+	Entries    []RedisEntryView
+	ValueError string
+	Error      string
+	BrowseBase string
+}
+
+type S3ObjectView struct {
+	Key          string
+	Size         string
+	LastModified string
+	URL          string
+}
+
+type S3BrowseView struct {
+	Workspace    string
+	App          string
+	Env          string
+	Bucket       string
+	Prefix       string
+	Objects      []S3ObjectView
+	Key          string
+	ContentType  string
+	Size         string
+	Preview      string
+	Binary       bool
+	Truncated    bool
+	HasPreview   bool
+	PreviewError string
+	Error        string
+	BrowseBase   string
 }

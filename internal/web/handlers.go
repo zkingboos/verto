@@ -55,6 +55,12 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/health/refresh", h.refreshHealth)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/secrets/refresh", h.refreshSecrets)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/pods/{pod}", h.podPage)
+	// built-in browsers + workspace shared services catalog
+	r.Get("/workspaces/{workspace}/shared", h.sharedServices)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/redis", h.browseRedis)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/s3", h.browseS3)
 	r.Handle("/assets/app.css", http.HandlerFunc(serveCSS))
 }
 
@@ -225,9 +231,10 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	resourceViews := make([]ResourceView, 0, len(resources))
 	for _, res := range resources {
 		resourceViews = append(resourceViews, ResourceView{
-			Kind: res.Kind,
-			Name: res.Name,
-			Ref:  orDash(&res.Ref),
+			Kind:      res.Kind,
+			Name:      res.Name,
+			Ref:       orDash(&res.Ref),
+			BrowseURL: browseURL(wsName, appName, envName, res.Kind),
 		})
 	}
 	ctx := r.Context()
@@ -358,6 +365,16 @@ func (h *Handler) environmentVariables(ctx context.Context, envID pgtype.UUID, r
 		})
 	}
 	return views, nil
+}
+
+// browseURL returns the built-in browser route for a resource kind, or an
+// empty string when the kind has no browser.
+func browseURL(wsName, appName, envName, kind string) string {
+	switch kind {
+	case "postgres", "redis", "s3":
+		return "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/browse/" + kind
+	}
+	return ""
 }
 
 // envHostname derives the environment's public hostname from the workspace
