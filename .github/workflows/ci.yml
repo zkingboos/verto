@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Generated code is up to date (sqlc + templ)
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.32.0
+          go install github.com/a-h/templ/cmd/templ@v0.3.1118
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          sqlc generate
+          templ generate
+          git diff --exit-code --stat
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        # Integration tests use testcontainers (Docker is available on the runner).
+        run: go test ./... -count=1 -timeout 300s

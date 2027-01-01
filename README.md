@@ -148,6 +148,6 @@ docs/               design + UI mock
 
 1. S3/Garage provisioning (bucket + scoped keys) — the third managed resource.
 2. Cloudflare Access per environment, metrics (VictoriaMetrics), GlitchTip.
-3. CI + broader integration tests (testcontainers) — end-to-end flow, onboarding and provisioning tests already exist.
+3. Broader integration tests (testcontainers) — end-to-end flow, onboarding and provisioning tests already exist; GitHub Actions CI runs fmt/vet/generated-drift/tests on every push and PR.
 4. Recipe via the GitHub Contents API (today it is `file://` in dev).
 5. GitHub OAuth login for the UI (today it has no auth — put it behind Cloudflare Access first).
