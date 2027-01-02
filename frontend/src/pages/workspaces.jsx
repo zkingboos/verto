@@ -143,11 +143,11 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
       </PageBreadcrumb>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 max-w-full items-center gap-3">
           <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="lg" />
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">{ws.Name}</h2>
-            <p className="text-xs text-muted-foreground">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{ws.Name}</h2>
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {ws.Cluster} · {ws.BaseDomain}
             </p>
           </div>

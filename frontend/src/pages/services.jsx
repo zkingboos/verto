@@ -637,7 +637,7 @@ export function ServicesPage({
             an in-cluster service backed by a Kubernetes Secret.
           </Empty>
         ) : (
-          <Table className="min-w-[56rem]">
+          <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>name</TableHead>

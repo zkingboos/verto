@@ -114,7 +114,7 @@ export function AppPage({ wsName, appName, repo, envs = [] }) {
                       </Badge>
                     ) : null}
                   </CardTitle>
-                  <CardDescription className="font-mono text-xs">
+                  <CardDescription className="font-mono text-xs [overflow-wrap:anywhere]">
                     ns {env.Namespace}
                   </CardDescription>
                 </CardHeader>

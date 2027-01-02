@@ -12,7 +12,7 @@ function Table({
     >
       <table
         data-slot="table"
-        className={cn("w-full caption-bottom text-sm", className)}
+        className={cn("w-full caption-bottom text-sm [&:has(thead_th:nth-child(4))]:min-w-[36rem] [&:has(thead_th:nth-child(6))]:min-w-[48rem]", className)}
         {...props}
       />
     </div>

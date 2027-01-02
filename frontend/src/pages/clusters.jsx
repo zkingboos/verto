@@ -259,7 +259,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 
               {nodes.length > 0 ? (
                 <div className="space-y-1.5">
-                  <Table className="min-w-[44rem]">
+                  <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>node</TableHead>
@@ -314,7 +314,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 
               {workloads.length > 0 ? (
                 <div className="space-y-1.5">
-                  <Table className="min-w-[32rem]">
+                  <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>workload</TableHead>
@@ -350,7 +350,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 
               {events.length > 0 ? (
                 <div className="space-y-1.5">
-                  <Table className="min-w-[48rem]">
+                  <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>event</TableHead>
@@ -430,7 +430,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
                 central env vars if configured).
               </Sub>
             ) : (
-              <Table className="min-w-[40rem]">
+              <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>service</TableHead>

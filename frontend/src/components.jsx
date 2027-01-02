@@ -539,10 +539,10 @@ export function ButtonLink({ href, children, external, ...props }) {
 export function PageBreadcrumb({ items = [], current, children, className }) {
   return (
     <Breadcrumb className={cn("mb-4", className)}>
-      <BreadcrumbList>
+      <BreadcrumbList className="min-w-0">
         {items.map((item, i) => (
           <Fragment key={i}>
-            <BreadcrumbItem>
+            <BreadcrumbItem className="max-w-full min-w-0 [overflow-wrap:anywhere]">
               {item.href ? (
                 <BreadcrumbLink asChild>
                   <Link href={item.href}>{item.label}</Link>
@@ -555,7 +555,7 @@ export function PageBreadcrumb({ items = [], current, children, className }) {
           </Fragment>
         ))}
         {current !== undefined && current !== null && current !== "" ? (
-          <BreadcrumbItem className="max-w-full flex-wrap gap-2">
+          <BreadcrumbItem className="max-w-full min-w-0 flex-wrap gap-2 [overflow-wrap:anywhere]">
             <BreadcrumbPage className="font-medium text-foreground">{current}</BreadcrumbPage>
             {children}
           </BreadcrumbItem>

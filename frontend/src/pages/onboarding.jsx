@@ -407,7 +407,7 @@ export function OnboardingPage({
         <StepRail step={step === "unlock" ? "welcome" : step} />
       </aside>
       <main className="flex justify-center bg-grid p-4 py-8 md:items-start md:p-10 lg:pt-20">
-        <div className="grid w-full max-w-2xl grid-cols-1 content-start gap-6 rounded-2xl bg-card p-6 shadow-lg ring-1 ring-border/80 md:p-8">
+        <div className="grid w-full min-w-0 max-w-2xl content-start gap-6 rounded-2xl bg-card p-6 shadow-lg ring-1 ring-border/80 md:p-8">
           {errorMessage ? <ErrBanner>{errorMessage}</ErrBanner> : null}
           {saved ? <OkBanner>GitHub settings saved.</OkBanner> : null}
           {step === "unlock" ? <UnlockStep /> : null}
