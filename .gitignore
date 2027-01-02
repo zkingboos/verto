@@ -7,3 +7,7 @@
 
 # OS
 .DS_Store
+
+# local secrets (OAuth client secret, auth secret) — never commit
+verto-oauth.env
+*.env.local
