@@ -11,6 +11,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
@@ -313,5 +314,56 @@ func TestRedisACLReconcileHardensExistingUsers(t *testing.T) {
 	_, err = prov.ReconcileRedisACLs(ctx)
 	if err == nil || strings.Contains(err.Error(), leakedPW) {
 		t.Fatalf("reconcile with bad admin URL leaked password or succeeded: %v", err)
+	}
+
+	// In-cluster Redis provider: a deterministic per-environment refusal on an
+	// alphabetically-earlier environment (aaa-bad named "default") must be
+	// reported without skipping later healthy environments on the same cluster.
+	icWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "icws", Cluster: "c-ic", BaseDomain: "*.ic.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	icApp, err := q.CreateApp(ctx, store.CreateAppParams{WorkspaceID: icWS.ID, Name: "api", Repo: "ic/api", RecipePath: "d.yaml", Image: "img"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	icProv, err := q.CreateServiceProvider(ctx, store.CreateServiceProviderParams{
+		Name: "incluster-redis", Kind: services.KindRedis, Scope: services.ScopeInCluster, ClusterName: "c-ic",
+		TargetMode: services.TargetOnly, TargetClusters: []string{"c-ic"},
+		Endpoint: "redis.default.svc:6379", Column9: []byte(`{}`), Column10: []byte(`{}`), Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ envName, userName string }{
+		{"aaa-bad", "default"},
+		{"zzz-good", "icws_api_zzz_good"},
+	} {
+		e, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{
+			AppID: icApp.ID, Name: tc.envName, Namespace: "ic-" + tc.envName, Mode: "auto",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+			EnvironmentID: e.ID, Kind: "redis", Name: tc.userName, Secret: "pw-ic", Ref: tc.userName + ":*",
+			ProviderID: icProv.ID, ProviderScope: services.ScopeInCluster, ProviderName: icProv.Name,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	icProvMgr := provision.NewManager(q, provision.Config{RedisAdminURL: adminURL}).
+		WithAgentRPC(agentrpc.New(q)).
+		WithRPCTimeout(150 * time.Millisecond)
+	_, err = icProvMgr.ReconcileRedisACLs(ctx)
+	if err == nil || !strings.Contains(err.Error(), "aaa-bad") || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("in-cluster reconcile: err=%v, want reserved refusal for aaa-bad", err)
+	}
+	var cmdCount int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM agent_commands WHERE cluster = $1", "c-ic").Scan(&cmdCount); err != nil {
+		t.Fatal(err)
+	}
+	if cmdCount != 1 {
+		t.Fatalf("in-cluster reconcile enqueued %d agent commands for c-ic, want 1 (zzz-good must still be attempted)", cmdCount)
 	}
 }

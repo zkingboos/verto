@@ -519,6 +519,10 @@ func TestRedisRefusesReservedAndUnownedUsers(t *testing.T) {
 		if !errors.Is(err, ErrRedisUserNotOwned) || !IsRedisUserConflict(err) {
 			t.Errorf("Ensure(%s): got %v, want ErrRedisUserNotOwned", user, err)
 		}
+		err = DropRedisDirect(ctx, redisAdminURL(addr), user)
+		if !errors.Is(err, ErrRedisUserNotOwned) || !IsRedisUserConflict(err) {
+			t.Errorf("Drop(%s): got %v, want ErrRedisUserNotOwned", user, err)
+		}
 		after, err := admin.Do(ctx, "ACL", "GETUSER", user).Result()
 		if err != nil {
 			t.Fatalf("%s vanished: %v", user, err)
@@ -528,6 +532,40 @@ func TestRedisRefusesReservedAndUnownedUsers(t *testing.T) {
 		}
 		if err := redisAs(addr, user, "op-pw").Ping(ctx).Err(); err != nil {
 			t.Errorf("%s original password stopped working: %v", user, err)
+		}
+	}
+
+	// A Verto-owned user can still be dropped, and dropping a missing user is idempotent.
+	if err := EnsureRedisDirect(ctx, redisAdminURL(addr), "verto_owned_drop", "owned-pw", "verto_owned_drop:"); err != nil {
+		t.Fatalf("Ensure(verto_owned_drop): %v", err)
+	}
+	if err := DropRedisDirect(ctx, redisAdminURL(addr), "verto_owned_drop"); err != nil {
+		t.Fatalf("Drop(verto_owned_drop): %v", err)
+	}
+	if err := DropRedisDirect(ctx, redisAdminURL(addr), "verto_owned_drop"); err != nil {
+		t.Fatalf("Drop(missing): %v", err)
+	}
+}
+
+func TestShouldSkipClusterOnReconcileError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"nil", nil, false},
+		{"reserved user", fmt.Errorf("%w: default", ErrRedisReservedUser), false},
+		{"unowned user", fmt.Errorf("%w: op_allkeys", ErrRedisUserNotOwned), false},
+		{"shared name", errors.New(`redis user "shared" is shared by 1 other environment(s)`), false},
+		{"validation", errors.New("invalid redis acl name"), false},
+		{"agent timeout", errors.New("in-cluster redis provision timed out waiting for agent on c1"), true},
+		{"wait error", errors.New("wait in-cluster redis provision on c1: boom"), true},
+		{"deadline exceeded", context.DeadlineExceeded, true},
+		{"default user open", ErrRedisDefaultUserOpen, true},
+		{"connect redis admin", errors.New("connect redis admin: dial tcp refused"), true},
+	} {
+		if got := shouldSkipClusterOnReconcileError(tc.err); got != tc.want {
+			t.Errorf("%s: shouldSkipClusterOnReconcileError(%v) = %v, want %v", tc.name, tc.err, got, tc.want)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/services"
@@ -74,7 +75,7 @@ func (m *Manager) ReconcileRedisACLs(ctx context.Context) (int, error) {
 				}
 			}
 			if _, err := m.ensureViaProvider(ctx, r.EnvironmentID, r.Cluster, r.WorkspaceName, r.AppName, r.EnvName, r.Name, "redis", prov, existing, true); err != nil {
-				if key != "" {
+				if key != "" && shouldSkipClusterOnReconcileError(err) {
 					skipped[key] = true
 				}
 				errs = append(errs, fmt.Errorf("%s: %w", label, err))
@@ -102,4 +103,21 @@ func (m *Manager) ReconcileRedisACLs(ctx context.Context) (int, error) {
 		log.Printf("redis ACL reconcile: re-applied %d of %d users, %d failed", applied, len(rows), len(errs))
 	}
 	return applied, errors.Join(errs...)
+}
+
+// shouldSkipClusterOnReconcileError reports whether a failed in-cluster
+// reconcile indicates the cluster agent or Redis server itself is unavailable
+// (so remaining environments on that cluster should be skipped for this pass),
+// rather than a per-environment refusal (reserved, unowned, colliding, or
+// invalid user) that must not block healthy environments.
+func shouldSkipClusterOnReconcileError(err error) bool {
+	if err == nil || IsRedisUserConflict(err) {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "timed out waiting for agent") ||
+		strings.Contains(msg, "wait in-cluster ") ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		IsRedisDefaultUserOpen(err) ||
+		strings.Contains(msg, "connect redis admin")
 }

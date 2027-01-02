@@ -136,6 +136,9 @@ func DropRedisDirect(ctx context.Context, adminAddr, name string) error {
 	if err := client.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("connect redis admin: %w", err)
 	}
+	if err := redisUserOwnedByVerto(ctx, client, name, name+":"); err != nil {
+		return err
+	}
 	if err := client.ACLDelUser(ctx, name).Err(); err != nil {
 		return fmt.Errorf("acl deluser %q: %w", name, err)
 	}
