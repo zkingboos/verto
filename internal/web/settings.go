@@ -35,25 +35,20 @@ func (h *Handler) domainsPage(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	clusters, err := h.q.ListRegisteredClusters(r.Context())
-	if err != nil {
-		serverError(w, err)
-		return
-	}
 	views := make([]ManagedDomainView, 0, len(domains))
 	for _, d := range domains {
 		views = append(views, ManagedDomainView{
 			ID:       deploy.UUIDString(d.ID),
 			Host:     d.Host,
-			Cluster:  d.Cluster,
 			Provider: d.Provider,
 			Added:    timeAgo(d.CreatedAt),
 		})
 	}
-	render(r, w, DomainsPage(h.chrome(r), views, clusters))
+	render(r, w, DomainsPage(h.chrome(r), views))
 }
 
-// createManagedDomain registers a base domain for workspace creation.
+// createManagedDomain registers a base domain for workspace creation. A
+// domain is not bound to a cluster and can be used by any workspace.
 func (h *Handler) createManagedDomain(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		badRequest(w, "invalid form")
@@ -64,25 +59,16 @@ func (h *Handler) createManagedDomain(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	cluster := strings.TrimSpace(r.FormValue("cluster"))
 	provider := strings.TrimSpace(r.FormValue("provider"))
 	if provider == "" {
 		provider = "manual"
-	}
-	if cluster == "" {
-		badRequest(w, "cluster is required")
-		return
 	}
 	if provider != "manual" && provider != "cloudflare" {
 		badRequest(w, "provider must be manual or cloudflare")
 		return
 	}
-	if _, err := h.q.GetAgentByCluster(r.Context(), cluster); err != nil {
-		badRequest(w, "cluster "+cluster+" has no registered agent; register one under Clusters first")
-		return
-	}
 	if _, err := h.q.CreateManagedDomain(r.Context(), store.CreateManagedDomainParams{
-		Host: host, Cluster: cluster, Provider: provider,
+		Host: host, Provider: provider,
 	}); err != nil {
 		if isUniqueViolation(err) {
 			badRequest(w, "domain "+host+" is already registered")

@@ -124,7 +124,7 @@ templ ClustersPage(chrome Chrome, agents []AgentView, census AgentCensus) {
 	}
 }
 
-templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView, domainOptions []DomainOption) {
+templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView, domainOptions []string) {
 	@Layout(ws.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href="/">‹ Workspaces</a> / <b>{ ws.Name }</b> <span class="badge">{ ws.Cluster }</span>
@@ -136,17 +136,17 @@ templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView, domainOptio
 		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:4px">Default domain</h3>
 			<div class="sub" style="margin-bottom:10px">
-				Automatic hostnames use <code>{ ws.BaseDomain }</code> (<code>&lt;project&gt;-&lt;environment&gt;.{ ws.BaseDomain }</code>).
-				Change it to another registry domain bound to cluster <b>{ ws.Cluster }</b>; the new host is picked up on the next deploy.
+				Automatic hostnames use <code>{ ws.BaseDomain }</code> (<code>&lt;project&gt;-&lt;environment&gt;-&lt;cluster&gt;.{ ws.BaseDomain }</code>).
+				Change it to another registry domain (domains are shared across clusters); the new host is picked up on the next deploy.
 			</div>
 			<form method="post" action={ "/workspaces/" + ws.Name + "/domain" } class="actions" style="gap:10px;flex-wrap:wrap">
 				<select name="base_domain" required autocomplete="off" style="min-width:260px">
 					<option value="">Select a registered domain…</option>
 					for _, d := range domainOptions {
-						if d.Host == ws.BaseDomain {
-							<option value={ d.Host } selected>{ d.Host + "  (current)" }</option>
+						if d == ws.BaseDomain {
+							<option value={ d } selected>{ d + "  (current)" }</option>
 						} else {
-							<option value={ d.Host }>{ d.Host }</option>
+							<option value={ d }>{ d }</option>
 						}
 					}
 				</select>

@@ -11,15 +11,28 @@ import (
 )
 
 // EnvHostname derives the environment's automatic public hostname from the
-// workspace base domain (wildcard prefixes such as "*." are dropped).
-func EnvHostname(baseDomain, appName, envName string) string {
+// workspace base domain (wildcard prefixes such as "*." are dropped):
+// <app>-<env>-<cluster>.<base domain>. The cluster is part of the name so a
+// shared base domain can route to workspaces on any cluster without hostname
+// collisions.
+func EnvHostname(baseDomain, appName, envName, cluster string) string {
 	d := strings.TrimSpace(baseDomain)
 	d = strings.TrimPrefix(d, "*.")
 	d = strings.TrimPrefix(d, ".")
-	if d == "" {
-		return appName + "-" + envName
+	name := hostLabel(appName + "-" + envName)
+	if c := hostLabel(cluster); c != "" {
+		name += "-" + c
 	}
-	return appName + "-" + envName + "." + d
+	if d == "" {
+		return name
+	}
+	return name + "." + d
+}
+
+// hostLabel lowercases a hostname label and collapses invalid characters into
+// single hyphens (e.g. cluster "Cluster A" -> "cluster-a").
+func hostLabel(s string) string {
+	return strings.Trim(dnsNameChars.ReplaceAllString(strings.ToLower(strings.TrimSpace(s)), "-"), "-")
 }
 
 // ServiceTarget finds the first Kubernetes Service in the recipe manifests and

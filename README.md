@@ -109,21 +109,24 @@ Workspaces can only be created with **pre-existing values**:
   (`ListRegisteredClusters`). Unregistered clusters are rejected server-side.
 - **Base domain**: a drop-down of the **domains registry**
   (`managed_domains` table, UI at **Domains**). Register a wildcard/bare host
-  (`*.a.example.com`) bound to a cluster after pointing its DNS record —
-  manual or Cloudflare (`provider` field, ready for future automation) — at
-  the cluster's ingress. Workspace creation validates the pair server-side:
-  the cluster must have an agent and the domain must be registered **for that
-  cluster**.
+  (`*.a.example.com`) after pointing its DNS record — manual or Cloudflare
+  (`provider` field, ready for future automation) — at the ingress. A domain
+  is **not bound to a cluster**: the same registered domain can be used by
+  workspaces in any cluster, and the automatic hostname carries the cluster
+  (`<project>-<environment>-<cluster>.<domain>`) so hosts stay unique across
+  clusters. Workspace creation validates server-side: the cluster must have
+  an agent and the domain must be registered.
 
 `TestOnboardingFlowEndToEnd` covers the registry round-trip (add/remove via
-the UI, drop-down options on the workspace form) and both rejections
-(unregistered domain, agent-less cluster).
+the UI, drop-down options on the workspace form), both rejections
+(unregistered domain, agent-less cluster) and the same domain being accepted
+for a second cluster.
 
 **Workspace default domain.** The root registry holds the **default domains
 pool**. Each workspace picks one as its default (the automatic
-`<project>-<environment>.<domain>` hostnames); inside the workspace the
-**Default domain** card can switch it to any other registry domain bound to
-the same cluster — the new host is picked up on the next deploy. Projects are
+`<project>-<environment>-<cluster>.<domain>` hostnames); inside the workspace
+the **Default domain** card can switch it to any other registry domain — the
+new host is picked up on the next deploy. Projects are
 the grouping level inside workspaces (`Workspaces → projects → environments`),
 and one project environment covers the whole stack (multiple pods) from the
 recipe manifests.
@@ -131,7 +134,7 @@ recipe manifests.
 ### Cloudflare DNS SaaS (planned)
 
 Not implemented yet — the `provider` column (`manual` / `cloudflare`) in the
-domains registry is the hook. Plan, so external projects (e.g. BarberGrid) can
+domains registry is the hook. Plan, so external projects can
 migrate their DNS flow onto Verto:
 
 - **OAuth2 with Cloudflare**: authorization-code flow against
@@ -139,11 +142,11 @@ migrate their DNS flow onto Verto:
   (scopes `zone:read zone:edit`), the same session-cookie pattern as the
   GitHub login. The operator's token lets Verto list their zones and find the
   zone that matches each registered domain.
-- **Automatic wildcard records**: registering `*.a.example.com` for cluster X
-  would create/patch the wildcard record (A/CNAME) pointing at cluster X's
-  ingress IP through the Cloudflare API, and remove it when the registry entry
-  is deleted — the "add domain" flow stays exactly the same in the UI, only
-  the DNS step becomes automatic.
+- **Automatic wildcard records**: registering `*.a.example.com` would
+  create/patch the wildcard record (A/CNAME) pointing at the cluster's ingress
+  IP through the Cloudflare API, and remove it when the registry entry is
+  deleted — the "add domain" flow stays exactly the same in the UI, only the
+  DNS step becomes automatic.
 - **Fallback semantics**: workspaces without their own default domain fall
   back to the registry's defaults, so a new workspace is reachable as soon as
   its record exists.
@@ -237,7 +240,7 @@ By default it waits until the deploy reaches `done` (failing the step on
 `failed`/`superseded` or timeout); `wait: false` fires the deploy and returns.
 Outputs: `deploy-id`, `state`, `url` (central UI page) and
 `environment-url` (the automatic public hostname
-`<project>-<environment>.<base domain>`). Extras: `sha`, `actor`,
+`<project>-<environment>-<cluster>.<base domain>`). Extras: `sha`, `actor`,
 `timeout-seconds`, `poll-seconds`. The entrypoint
 (`scripts/action-deploy.sh`, bash + curl only) is covered by CI
 (`internal/action`) against fake centrals: success, failed state, timeout,
@@ -279,8 +282,8 @@ URL); an unset group simply disables that card in the UI.
   deletes the Access app), `otp` (Cloudflare one-time PIN), `github` or
   `google` (requires the matching `VERTO_CF_IDP_*` id). The allow list takes
   comma-separated emails and domains (`alice@example.com, @example.org`). The
-  hostname is derived as `<app>-<env>.<workspace base domain>` (wildcard
-  prefix stripped). The Cloudflare app id, AUD and policy id are stored on
+  hostname is derived as `<app>-<env>-<cluster>.<workspace base domain>`
+  (wildcard prefix stripped). The Cloudflare app id, AUD and policy id are stored on
   `access_policies` and reused on later changes.
 - **GlitchTip**: when an environment is created (and lazily when its page is
   opened), the central creates a project named `<workspace>-<app>-<env>` under
@@ -365,8 +368,8 @@ value) editable from the environment page:
 
 ### Environment domains and Ingress
 
-Every environment answers automatically on `<app>-<env>.<workspace base domain>`
-(wildcard prefix dropped). Custom domains add a host and optional path prefix:
+Every environment answers automatically on
+`<app>-<env>-<cluster>.<workspace base domain>` (wildcard prefix dropped). Custom domains add a host and optional path prefix:
 
 - Environment page **Domains** card lists the automatic host and custom
   entries; **Add domain** → preview → confirm creates one, and **remove** goes

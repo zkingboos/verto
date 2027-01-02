@@ -180,18 +180,16 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 			EnvCount: len(envs),
 		})
 	}
-	// default-domain switcher: only registry domains bound to this workspace's
-	// cluster are offered (the root registry holds the default domains pool).
+	// default-domain switcher: any registry domain can be used (domains are
+	// shared across clusters; the cluster is part of the automatic hostname).
 	allDomains, err := h.q.ListManagedDomains(r.Context())
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	domainOptions := make([]DomainOption, 0, len(allDomains))
+	domainOptions := make([]string, 0, len(allDomains))
 	for _, d := range allDomains {
-		if d.Cluster == ws.Cluster {
-			domainOptions = append(domainOptions, DomainOption{Host: d.Host, Cluster: d.Cluster})
-		}
+		domainOptions = append(domainOptions, d.Host)
 	}
 	render(r, w, WorkspacePage(h.chrome(r), WorkspaceView{
 		Name:       ws.Name,
@@ -202,7 +200,7 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 }
 
 // updateWorkspaceDomain switches the workspace's default (automatic-hostname)
-// domain to another registry entry bound to the same cluster.
+// domain to another registry entry (domains are shared across clusters).
 func (h *Handler) updateWorkspaceDomain(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "workspace")
 	ws, err := h.q.GetWorkspaceByName(r.Context(), name)
@@ -219,7 +217,7 @@ func (h *Handler) updateWorkspaceDomain(w http.ResponseWriter, r *http.Request) 
 		badRequest(w, "base domain is required")
 		return
 	}
-	if msg := h.validateWorkspaceClusterDomain(r.Context(), ws.Cluster, domain); msg != "" {
+	if msg := h.validateWorkspaceDomain(r.Context(), ws.Cluster, domain); msg != "" {
 		badRequest(w, msg)
 		return
 	}
@@ -456,8 +454,8 @@ func browseURL(wsName, appName, envName, kind string) string {
 
 // envHostname derives the environment's public hostname from the workspace
 // base domain (wildcard prefixes such as "*." are dropped).
-func envHostname(baseDomain, appName, envName string) string {
-	return deploy.EnvHostname(baseDomain, appName, envName)
+func envHostname(baseDomain, appName, envName, cluster string) string {
+	return deploy.EnvHostname(baseDomain, appName, envName, cluster)
 }
 
 // environmentDomains loads the custom domains configured for the environment.
@@ -481,7 +479,7 @@ func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName s
 	if err != nil {
 		log.Printf("access view: load workspace %s: %v", wsName, err)
 	}
-	hostname := envHostname(wsBaseDomain(ws), appName, env.Name)
+	hostname := envHostname(wsBaseDomain(ws), appName, env.Name, ws.Cluster)
 	if h.integ != nil && h.integ.GlitchTipEnabled(ctx) {
 		if _, err := h.integ.EnsureGlitchTip(ctx, env.ID, wsName, appName, env.Name); err != nil {
 			log.Printf("glitchtip provisioning %s/%s/%s: %v", wsName, appName, env.Name, err)

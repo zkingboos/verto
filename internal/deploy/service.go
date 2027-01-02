@@ -48,8 +48,9 @@ type CreateResult struct {
 	AppName  string
 	EnvName  string
 	// BaseDomain is the workspace's default domain; the automatic public
-	// hostname is <project>-<environment>.<base domain>.
+	// hostname is <app>-<env>-<cluster>.<base domain>.
 	BaseDomain string
+	Cluster    string
 	State      string
 }
 
@@ -97,6 +98,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		AppName:    tok.AppName,
 		EnvName:    env.Name,
 		BaseDomain: env.BaseDomain,
+		Cluster:    env.Cluster,
 		State:      row.State,
 	}, nil
 }

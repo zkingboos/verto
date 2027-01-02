@@ -87,7 +87,7 @@ jobs:
           VERTO_AGENT_TOKEN="$agent_token" VERTO_AGENT_DRY_RUN=true \
           setsid nohup ./bin/verto agent > /tmp/verto-smoke-agent.log 2>&1 < /dev/null &
           curl -s -o /dev/null -X POST localhost:18080/settings/domains \
-            -d 'host=*.smoke.test&cluster=smoke-cluster&provider=manual'
+            -d 'host=*.smoke.test&provider=manual'
           curl -s -o /dev/null -X POST localhost:18080/workspaces \
             -d 'name=smoke&cluster=smoke-cluster&base_domain=*.smoke.test'
           curl -s -o /dev/null -X POST localhost:18080/workspaces/smoke/apps \

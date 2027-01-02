@@ -1,24 +1,24 @@
 package web
 
 // Domains registry: pre-registered workspace base domains (DNS/Cloudflare →
-// cluster ingress). Workspace creation only accepts these hosts.
+// cluster ingress). Workspace creation only accepts these hosts; a domain is
+// shared across clusters (the automatic hostname includes the cluster).
 
-templ DomainsPage(chrome Chrome, domains []ManagedDomainView, clusters []string) {
+templ DomainsPage(chrome Chrome, domains []ManagedDomainView) {
 	@Layout("Domains", "domains", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/">‹ Workspaces</a> / <b>Domains</b></div>
 		<div class="card" style="margin-bottom:14px">
 			<h3 style="margin-bottom:4px">Registered base domains</h3>
-			<div class="sub" style="margin-bottom:10px">Wildcard (or bare) hosts pointed at a cluster's ingress — new workspaces can only use these.</div>
+			<div class="sub" style="margin-bottom:10px">Wildcard (or bare) hosts pointed at a cluster's ingress — new workspaces can only use these. The same domain can serve any cluster (automatic hostnames include the cluster).</div>
 			if len(domains) == 0 {
 				<div class="empty">No domains registered yet.</div>
 			} else {
 				<div class="tscroll">
 					<table>
-						<tr><th>host</th><th>cluster</th><th>dns</th><th>added</th><th></th></tr>
+						<tr><th>host</th><th>dns</th><th>added</th><th></th></tr>
 						for _, d := range domains {
 							<tr>
 								<td><code>{ d.Host }</code></td>
-								<td><span class="badge">{ d.Cluster }</span></td>
 								<td>{ d.Provider }</td>
 								<td>{ d.Added }</td>
 								<td>
@@ -35,23 +35,11 @@ templ DomainsPage(chrome Chrome, domains []ManagedDomainView, clusters []string)
 		</div>
 		<div class="card">
 			<h3 style="margin-bottom:4px">Register a domain</h3>
-			<div class="sub" style="margin-bottom:10px">Create the DNS record first (e.g. a wildcard <code>*.a.example.com</code> A/CNAME in Cloudflare pointing at the cluster's ingress), then register it here.</div>
-			if len(clusters) == 0 {
-				<div class="sub">No registered clusters yet — start an agent first (<a href="/clusters">Clusters</a>).</div>
-			}
+			<div class="sub" style="margin-bottom:10px">Create the DNS record first (e.g. a wildcard <code>*.a.example.com</code> A/CNAME pointing at the ingress), then register it here.</div>
 			<form method="post" action="/settings/domains" class="actions" style="align-items:flex-end;gap:10px;flex-wrap:wrap">
 				<div class="field" style="margin:0;min-width:240px;flex:1">
 					<label for="host">Host</label>
 					<input id="host" name="host" required placeholder="*.a.example.com" autocomplete="off">
-				</div>
-				<div class="field" style="margin:0;min-width:180px">
-					<label for="reg-cluster">Cluster</label>
-					<select id="reg-cluster" name="cluster" required autocomplete="off">
-						<option value="">Select…</option>
-						for _, c := range clusters {
-							<option value={ c }>{ c }</option>
-						}
-					</select>
 				</div>
 				<div class="field" style="margin:0;min-width:150px">
 					<label for="provider">DNS provider</label>

@@ -77,9 +77,9 @@ func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	options := make([]DomainOption, 0, len(domains))
+	options := make([]string, 0, len(domains))
 	for _, d := range domains {
-		options = append(options, DomainOption{Host: d.Host, Cluster: d.Cluster})
+		options = append(options, d.Host)
 	}
 	render(r, w, NewWorkspaceForm(h.chrome(r), clusters, options))
 }
@@ -96,27 +96,25 @@ func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "name, cluster and base domain are required")
 		return
 	}
-	if msg := h.validateWorkspaceClusterDomain(r.Context(), cluster, domain); msg != "" {
+	if msg := h.validateWorkspaceDomain(r.Context(), cluster, domain); msg != "" {
 		badRequest(w, msg)
 		return
 	}
 	render(r, w, ConfirmWorkspace(h.chrome(r), name, cluster, domain))
 }
 
-// validateWorkspaceClusterDomain enforces pre-existing values: the cluster
-// must have a registered agent and the base domain must be registered in the
-// domains registry (DNS/Cloudflare pointing at that cluster's ingress).
+// validateWorkspaceDomain enforces pre-existing values: the cluster must have
+// a registered agent and the base domain must be registered in the domains
+// registry. Domains are not bound to a cluster: the automatic hostname carries
+// the cluster (<app>-<env>-<cluster>.<domain>), so the same domain works on
+// any cluster without collisions.
 // Returns an empty string when valid, a user-facing message otherwise.
-func (h *Handler) validateWorkspaceClusterDomain(ctx context.Context, cluster, domain string) string {
+func (h *Handler) validateWorkspaceDomain(ctx context.Context, cluster, domain string) string {
 	if _, err := h.q.GetAgentByCluster(ctx, cluster); err != nil {
 		return "cluster " + cluster + " has no registered agent; register one under Clusters first"
 	}
-	md, err := h.q.GetManagedDomainByHost(ctx, domain)
-	if err != nil {
+	if _, err := h.q.GetManagedDomainByHost(ctx, domain); err != nil {
 		return "base domain " + domain + " is not registered; add it under Domains first"
-	}
-	if md.Cluster != cluster {
-		return "base domain " + domain + " is registered for cluster " + md.Cluster
 	}
 	return ""
 }
@@ -133,7 +131,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "name, cluster and base domain are required")
 		return
 	}
-	if msg := h.validateWorkspaceClusterDomain(r.Context(), cluster, domain); msg != "" {
+	if msg := h.validateWorkspaceDomain(r.Context(), cluster, domain); msg != "" {
 		badRequest(w, msg)
 		return
 	}
@@ -506,7 +504,7 @@ func (h *Handler) domainForm(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, DomainForm(h.chrome(r), wsName, appName, envName, envHostname(ws.BaseDomain, app.Name, env.Name)))
+	render(r, w, DomainForm(h.chrome(r), wsName, appName, envName, envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)))
 }
 
 func (h *Handler) previewDomain(w http.ResponseWriter, r *http.Request) {
@@ -522,7 +520,7 @@ func (h *Handler) previewDomain(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "invalid form")
 		return
 	}
-	autoHost := envHostname(ws.BaseDomain, app.Name, env.Name)
+	autoHost := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
 	host, path, err := h.validateDomainForEnv(r, env, r.FormValue("host"), r.FormValue("path"), autoHost)
 	if err != nil {
 		badRequest(w, err.Error())
@@ -544,7 +542,7 @@ func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "invalid form")
 		return
 	}
-	autoHost := envHostname(ws.BaseDomain, app.Name, env.Name)
+	autoHost := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
 	host, path, err := h.validateDomainForEnv(r, env, r.FormValue("host"), r.FormValue("path"), autoHost)
 	if err != nil {
 		badRequest(w, err.Error())
@@ -632,7 +630,7 @@ func (h *Handler) requireEnvironment(r *http.Request, wsName, appName, envName s
 func (h *Handler) currentAccessView(ctx context.Context, ws store.Workspace, app store.App, env store.Environment) AccessView {
 	access := AccessView{
 		Provider:          "public",
-		Hostname:          envHostname(ws.BaseDomain, app.Name, env.Name),
+		Hostname:          envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster),
 		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(ctx),
 	}
 	if h.integ != nil {
@@ -677,7 +675,7 @@ func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	hostname := envHostname(ws.BaseDomain, app.Name, env.Name)
+	hostname := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
 	canonical := ""
 	if provider != "public" {
 		_, canonical, _ = integrations.ParseAllowList(emails)
@@ -704,7 +702,7 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	hostname := envHostname(ws.BaseDomain, app.Name, env.Name)
+	hostname := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
 	if _, err := h.integ.ApplyAccess(r.Context(), env.ID, appName+" "+envName, hostname, provider, emails); err != nil {
 		if errors.Is(err, integrations.ErrInvalidProvider) ||
 			errors.Is(err, integrations.ErrNoAllowedEmails) ||

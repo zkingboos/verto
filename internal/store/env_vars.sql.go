@@ -27,7 +27,7 @@ func (q *Queries) DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvir
 }
 
 const getEnvironmentByNameWithDomain = `-- name: GetEnvironmentByNameWithDomain :one
-SELECT e.id, e.app_id, e.name, e.namespace, e.mode, w.base_domain
+SELECT e.id, e.app_id, e.name, e.namespace, e.mode, w.base_domain, w.cluster
 FROM environments e
 JOIN apps a ON a.id = e.app_id
 JOIN workspaces w ON w.id = a.workspace_id
@@ -46,10 +46,12 @@ type GetEnvironmentByNameWithDomainRow struct {
 	Namespace  string
 	Mode       string
 	BaseDomain string
+	Cluster    string
 }
 
-// Environment lookup that also carries the workspace base domain (the
-// automatic public hostname <project>-<environment>.<base domain>).
+// Environment lookup that also carries the workspace base domain and cluster
+// (the automatic public hostname is
+// <app>-<env>-<cluster>.<base domain>).
 func (q *Queries) GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error) {
 	row := q.db.QueryRow(ctx, getEnvironmentByNameWithDomain, arg.AppID, arg.Name)
 	var i GetEnvironmentByNameWithDomainRow
@@ -60,6 +62,7 @@ func (q *Queries) GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnv
 		&i.Namespace,
 		&i.Mode,
 		&i.BaseDomain,
+		&i.Cluster,
 	)
 	return i, err
 }

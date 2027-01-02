@@ -52,7 +52,7 @@ outputs:
   url:
     description: 'Central UI page for the deploy'
   environment-url:
-    description: 'The environment public URL (<project>-<environment>.<base domain>)'
+    description: 'The environment public URL (<project>-<environment>-<cluster>.<base domain>)'
 
 runs:
   using: composite

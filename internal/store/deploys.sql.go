@@ -162,7 +162,7 @@ func (q *Queries) GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 
 const getDeployDetail = `-- name: GetDeployDetail :one
 SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.created_at, d.updated_at,
-       a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name, w.base_domain
+       a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name, w.base_domain, w.cluster
 FROM deploys d
 JOIN environments e ON e.id = d.environment_id
 JOIN apps a ON a.id = e.app_id
@@ -184,6 +184,7 @@ type GetDeployDetailRow struct {
 	Namespace     string
 	WorkspaceName string
 	BaseDomain    string
+	Cluster       string
 }
 
 // Full deploy row with app/environment/workspace names, for the UI detail page.
@@ -204,6 +205,7 @@ func (q *Queries) GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeplo
 		&i.Namespace,
 		&i.WorkspaceName,
 		&i.BaseDomain,
+		&i.Cluster,
 	)
 	return i, err
 }

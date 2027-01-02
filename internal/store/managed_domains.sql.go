@@ -12,24 +12,29 @@ import (
 )
 
 const createManagedDomain = `-- name: CreateManagedDomain :one
-INSERT INTO managed_domains (host, cluster, provider)
-VALUES ($1, $2, $3)
-RETURNING id, host, cluster, provider, created_at
+INSERT INTO managed_domains (host, provider)
+VALUES ($1, $2)
+RETURNING id, host, provider, created_at
 `
 
 type CreateManagedDomainParams struct {
 	Host     string
-	Cluster  string
 	Provider string
 }
 
-func (q *Queries) CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (ManagedDomain, error) {
-	row := q.db.QueryRow(ctx, createManagedDomain, arg.Host, arg.Cluster, arg.Provider)
-	var i ManagedDomain
+type CreateManagedDomainRow struct {
+	ID        pgtype.UUID
+	Host      string
+	Provider  string
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error) {
+	row := q.db.QueryRow(ctx, createManagedDomain, arg.Host, arg.Provider)
+	var i CreateManagedDomainRow
 	err := row.Scan(
 		&i.ID,
 		&i.Host,
-		&i.Cluster,
 		&i.Provider,
 		&i.CreatedAt,
 	)
@@ -46,17 +51,23 @@ func (q *Queries) DeleteManagedDomain(ctx context.Context, id pgtype.UUID) error
 }
 
 const getManagedDomainByHost = `-- name: GetManagedDomainByHost :one
-SELECT id, host, cluster, provider, created_at
+SELECT id, host, provider, created_at
 FROM managed_domains WHERE host = $1
 `
 
-func (q *Queries) GetManagedDomainByHost(ctx context.Context, host string) (ManagedDomain, error) {
+type GetManagedDomainByHostRow struct {
+	ID        pgtype.UUID
+	Host      string
+	Provider  string
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error) {
 	row := q.db.QueryRow(ctx, getManagedDomainByHost, host)
-	var i ManagedDomain
+	var i GetManagedDomainByHostRow
 	err := row.Scan(
 		&i.ID,
 		&i.Host,
-		&i.Cluster,
 		&i.Provider,
 		&i.CreatedAt,
 	)
@@ -65,26 +76,33 @@ func (q *Queries) GetManagedDomainByHost(ctx context.Context, host string) (Mana
 
 const listManagedDomains = `-- name: ListManagedDomains :many
 
-SELECT id, host, cluster, provider, created_at
+SELECT id, host, provider, created_at
 FROM managed_domains
 ORDER BY created_at
 `
 
+type ListManagedDomainsRow struct {
+	ID        pgtype.UUID
+	Host      string
+	Provider  string
+	CreatedAt pgtype.Timestamptz
+}
+
 // Pre-registered workspace base domains (operator-managed DNS/Cloudflare
-// pointing at a cluster's ingress). Workspace creation only accepts these.
-func (q *Queries) ListManagedDomains(ctx context.Context) ([]ManagedDomain, error) {
+// pointing at a cluster's ingress). Workspace creation only accepts these;
+// a domain is not bound to a cluster and can serve workspaces on any cluster.
+func (q *Queries) ListManagedDomains(ctx context.Context) ([]ListManagedDomainsRow, error) {
 	rows, err := q.db.Query(ctx, listManagedDomains)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ManagedDomain{}
+	items := []ListManagedDomainsRow{}
 	for rows.Next() {
-		var i ManagedDomain
+		var i ListManagedDomainsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Host,
-			&i.Cluster,
 			&i.Provider,
 			&i.CreatedAt,
 		); err != nil {

@@ -159,16 +159,8 @@ type Chrome struct {
 type ManagedDomainView struct {
 	ID       string
 	Host     string
-	Cluster  string
 	Provider string
 	Added    string
-}
-
-// DomainOption is a registered base domain offered in the workspace form's
-// drop-down (host with its target cluster).
-type DomainOption struct {
-	Host    string
-	Cluster string
 }
 
 type ResourceView struct {

@@ -176,7 +176,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		"app":             res.AppName,
 		"env":             res.EnvName,
 		"state":           res.State,
-		"environment_url": "http://" + deploy.EnvHostname(res.BaseDomain, res.AppName, res.EnvName),
+		"environment_url": "http://" + deploy.EnvHostname(res.BaseDomain, res.AppName, res.EnvName, res.Cluster),
 	})
 }
 
@@ -225,7 +225,7 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 		"sha":             dep.Sha,
 		"image":           dep.Image,
 		"state":           dep.State,
-		"environment_url": "http://" + deploy.EnvHostname(dep.BaseDomain, dep.AppName, dep.EnvName),
+		"environment_url": "http://" + deploy.EnvHostname(dep.BaseDomain, dep.AppName, dep.EnvName, dep.Cluster),
 		"events":          eventViews,
 	})
 }
@@ -344,7 +344,7 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 			log.Printf("error listing domains for job %s: %v", deploy.UUIDString(row.ID), err)
 		}
 		hostEntries := []deploy.IngressHost{{
-			Host:  deploy.EnvHostname(row.BaseDomain, row.AppName, row.EnvName),
+			Host:  deploy.EnvHostname(row.BaseDomain, row.AppName, row.EnvName, row.Cluster),
 			Paths: []string{"/"},
 		}}
 		for _, d := range domains {

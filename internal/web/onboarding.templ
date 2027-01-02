@@ -1,6 +1,6 @@
 package web
 
-templ NewWorkspaceForm(chrome Chrome, clusters []string, domains []DomainOption) {
+templ NewWorkspaceForm(chrome Chrome, clusters []string, domains []string) {
 	@Layout("New workspace", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/">‹ Workspaces</a> / <b>New workspace</b></div>
 		<form method="post" action="/workspaces/preview" class="card" style="max-width:480px">
@@ -26,10 +26,10 @@ templ NewWorkspaceForm(chrome Chrome, clusters []string, domains []DomainOption)
 				<select id="base_domain" name="base_domain" required autocomplete="off">
 					<option value="">Select a registered domain…</option>
 					for _, d := range domains {
-						<option value={ d.Host } data-cluster={ d.Cluster }>{ d.Host + "  →  " + d.Cluster }</option>
+						<option value={ d }>{ d }</option>
 					}
 				</select>
-				<small>Only domains pre-registered under <a href="/settings/domains">Domains</a> appear here (DNS/Cloudflare → cluster ingress).</small>
+				<small>Only domains pre-registered under <a href="/settings/domains">Domains</a> appear here; any registered domain works on any cluster.</small>
 			</div>
 			if len(clusters) == 0 || len(domains) == 0 {
 				<div class="sub" style="margin-bottom:10px">
@@ -49,21 +49,6 @@ templ NewWorkspaceForm(chrome Chrome, clusters []string, domains []DomainOption)
 					dl.appendChild(opt);
 				}
 			}).catch(function () {});
-			var clusterSel = document.getElementById('cluster');
-			var domainSel = document.getElementById('base_domain');
-			function filterDomains() {
-				var current = clusterSel.value;
-				var options = domainSel.options;
-				for (var i = options.length - 1; i > 0; i--) {
-					var opt = options[i];
-					opt.hidden = current !== '' && opt.getAttribute('data-cluster') !== current;
-				}
-				if (domainSel.selectedOptions[0] && domainSel.selectedOptions[0].hidden) {
-					domainSel.value = '';
-				}
-			}
-			clusterSel.addEventListener('change', filterDomains);
-			filterDomains();
 		</script>
 	}
 }
