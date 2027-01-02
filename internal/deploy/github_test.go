@@ -23,6 +23,49 @@ import (
 	"github.com/zkingboos/verto/internal/config"
 )
 
+func TestGitHubSourceManifestsDirectory(t *testing.T) {
+	aBody := "kind: A\n"
+	bBody := "kind: B\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/acme/backend/contents/k8s":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]map[string]string{
+				{"name": "b.yaml", "path": "k8s/b.yaml", "type": "file"},
+				{"name": "a.yaml", "path": "k8s/a.yaml", "type": "file"},
+				{"name": "sub", "path": "k8s/sub", "type": "dir"},
+			})
+		case "/repos/acme/backend/contents/k8s/a.yaml":
+			w.Header().Set("Content-Type", "application/vnd.github.raw")
+			_, _ = w.Write([]byte(aBody))
+		case "/repos/acme/backend/contents/k8s/b.yaml":
+			w.Header().Set("Content-Type", "application/vnd.github.raw")
+			_, _ = w.Write([]byte(bBody))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	src := NewGitHubSource(srv.URL, StaticTokenSource{TokenValue: "test-token"})
+	// with and without the trailing slash, both mean "manifests directory".
+	for _, recipePath := range []string{"k8s", "k8s/"} {
+		r, err := src.Load(context.Background(), "acme/backend", recipePath, "")
+		if err != nil {
+			t.Fatalf("Load(%q): %v", recipePath, err)
+		}
+		if r.App != "" || r.Image != "" {
+			t.Errorf("directory recipe should carry no metadata: %+v", r)
+		}
+		if len(r.Manifests) != 2 || r.Manifests[0].Name != "a.yaml" || r.Manifests[1].Name != "b.yaml" {
+			t.Fatalf("wrong manifests: %+v", r.Manifests)
+		}
+		if r.Manifests[0].Content != aBody {
+			t.Errorf("wrong content: %q", r.Manifests[0].Content)
+		}
+	}
+}
+
 func TestGitHubSourceLoadWithETag(t *testing.T) {
 	var mu sync.Mutex
 	recipeBody := "app: backend\nimage: registry.example.com/acme/backend\nmanifests: deploy/\n"

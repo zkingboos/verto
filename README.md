@@ -205,6 +205,18 @@ with them. `TestGitHubSourceLoadWithETag` and `TestGitHubAppTokenSource` cover
 the Contents API round trip, ETag/304 revalidation and the JWT/token exchange
 against an `httptest` server.
 
+**Recipe path = manifests folder or recipe file.** The project form's recipe
+path accepts both:
+
+- a **plain Kubernetes manifests directory** (`deploy/`, `k8s/` — the default
+  in the form): every `.yaml`/`.yml` file in it is applied, no `deploy.yaml`
+  needed (name/image come from the project row);
+- a **recipe file** (`deploy.yaml`) with `app`/`image`/`manifests`/optional
+  `depends_on`, whose manifests directory is resolved relative to it.
+
+Both work with the disk source and the GitHub source
+(`TestFileSourceManifestsDirectory`, `TestGitHubSourceManifestsDirectory`).
+
 ### Per-environment integrations
 
 All integrations are configured once on the central; an unset variable simply

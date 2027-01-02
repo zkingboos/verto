@@ -270,6 +270,17 @@ func (g *GitHubSource) Load(ctx context.Context, repo, recipePath, ref string) (
 	if cleanRecipe == "" || cleanRecipe == "." {
 		return nil, errors.New("recipe path is required")
 	}
+	// A path ending in "/" or without a .yaml/.yml extension is a plain
+	// Kubernetes manifests directory: every .yaml/.yml file inside it is a
+	// manifest, no deploy.yaml recipe file needed.
+	if strings.HasSuffix(recipePath, "/") ||
+		!(strings.HasSuffix(cleanRecipe, ".yaml") || strings.HasSuffix(cleanRecipe, ".yml")) {
+		manifests, err := g.loadManifestsDir(ctx, repo, cleanRecipe, ref)
+		if err != nil {
+			return nil, fmt.Errorf("read manifests %s/%s: %w", repo, cleanRecipe, err)
+		}
+		return &Recipe{Manifests: manifests}, nil
+	}
 	data, err := g.getFile(ctx, repo, cleanRecipe, ref)
 	if err != nil {
 		return nil, fmt.Errorf("read recipe %s/%s: %w", repo, cleanRecipe, err)
@@ -287,9 +298,20 @@ func (g *GitHubSource) Load(ctx context.Context, repo, recipePath, ref string) (
 	if manifestDir == "." {
 		manifestDir = ""
 	}
-	entries, err := g.listDir(ctx, repo, manifestDir, ref)
+	manifests, err := g.loadManifestsDir(ctx, repo, manifestDir, ref)
 	if err != nil {
 		return nil, fmt.Errorf("list manifests %s/%s: %w", repo, manifestDir, err)
+	}
+	return &Recipe{App: rf.App, Image: rf.Image, DependsOn: rf.DependsOn, Manifests: manifests}, nil
+}
+
+// loadManifestsDir lists a repository directory and fetches every .yaml/.yml
+// file in it (sorted by name) as a manifest.
+func (g *GitHubSource) loadManifestsDir(ctx context.Context, repo, dir, ref string) ([]Manifest, error) {
+	dir = strings.TrimPrefix(dir, "/")
+	entries, err := g.listDir(ctx, repo, dir, ref)
+	if err != nil {
+		return nil, err
 	}
 	var names []string
 	for _, e := range entries {
@@ -302,17 +324,17 @@ func (g *GitHubSource) Load(ctx context.Context, repo, recipePath, ref string) (
 	}
 	sort.Strings(names)
 
-	recipe := &Recipe{App: rf.App, Image: rf.Image, DependsOn: rf.DependsOn, Manifests: []Manifest{}}
+	manifests := []Manifest{}
 	for _, name := range names {
-		filePath := path.Join(manifestDir, name)
+		filePath := path.Join(dir, name)
 		filePath = strings.TrimPrefix(filePath, "/")
 		content, err := g.getFile(ctx, repo, filePath, ref)
 		if err != nil {
 			return nil, fmt.Errorf("read manifest %s: %w", filePath, err)
 		}
-		recipe.Manifests = append(recipe.Manifests, Manifest{Name: name, Content: string(content)})
+		manifests = append(manifests, Manifest{Name: name, Content: string(content)})
 	}
-	return recipe, nil
+	return manifests, nil
 }
 
 func (g *GitHubSource) authHeader(ctx context.Context, repo string) (string, error) {

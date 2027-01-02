@@ -42,11 +42,20 @@ type recipeFile struct {
 }
 
 // FileSource reads recipes from disk. Root is the base; recipe_path is
-// relative to it and the manifests directory is relative to the recipe file.
+// relative to it. It accepts either a recipe file (deploy.yaml, whose
+// manifests directory is relative to it) or a plain Kubernetes manifests
+// directory (deploy/, k8s/) — every .yaml/.yml file inside it is a manifest.
 type FileSource struct{ Root string }
 
 func (f FileSource) Load(_ context.Context, _, path, _ string) (*Recipe, error) {
 	recipePath := filepath.Join(f.Root, path)
+	if info, err := os.Stat(recipePath); err == nil && info.IsDir() {
+		manifests, err := loadManifestsDir(recipePath)
+		if err != nil {
+			return nil, fmt.Errorf("read manifests directory %s: %w", recipePath, err)
+		}
+		return &Recipe{Manifests: manifests}, nil
+	}
 	data, err := os.ReadFile(recipePath)
 	if err != nil {
 		return nil, fmt.Errorf("read recipe %s: %w", recipePath, err)
@@ -57,9 +66,19 @@ func (f FileSource) Load(_ context.Context, _, path, _ string) (*Recipe, error) 
 	}
 
 	manifestDir := filepath.Join(filepath.Dir(recipePath), rf.Manifests)
-	entries, err := os.ReadDir(manifestDir)
+	manifests, err := loadManifestsDir(manifestDir)
 	if err != nil {
 		return nil, fmt.Errorf("read manifests directory %s: %w", manifestDir, err)
+	}
+	return &Recipe{App: rf.App, Image: rf.Image, DependsOn: rf.DependsOn, Manifests: manifests}, nil
+}
+
+// loadManifestsDir reads every .yaml/.yml file in a directory (sorted by
+// name) as a plain-kubectl manifest.
+func loadManifestsDir(dir string) ([]Manifest, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	var names []string
@@ -73,13 +92,13 @@ func (f FileSource) Load(_ context.Context, _, path, _ string) (*Recipe, error) 
 	}
 	sort.Strings(names)
 
-	recipe := &Recipe{App: rf.App, Image: rf.Image, DependsOn: rf.DependsOn, Manifests: []Manifest{}}
+	manifests := []Manifest{}
 	for _, n := range names {
-		content, err := os.ReadFile(filepath.Join(manifestDir, n))
+		content, err := os.ReadFile(filepath.Join(dir, n))
 		if err != nil {
 			return nil, fmt.Errorf("read manifest %s: %w", n, err)
 		}
-		recipe.Manifests = append(recipe.Manifests, Manifest{Name: n, Content: string(content)})
+		manifests = append(manifests, Manifest{Name: n, Content: string(content)})
 	}
-	return recipe, nil
+	return manifests, nil
 }
