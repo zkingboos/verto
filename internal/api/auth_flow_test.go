@@ -25,9 +25,20 @@ import (
 // fakeGitHub serves the OAuth token exchange and the user/orgs API used by
 // the login flow. orgs can be switched between allowed and disallowed to
 // exercise the org allow list.
+type fakeRepo struct {
+	FullName      string `json:"full_name"`
+	Name          string `json:"name"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
+	Owner         struct {
+		Login string `json:"login"`
+	} `json:"owner"`
+}
+
 type fakeGitHub struct {
 	mu            sync.Mutex
 	orgs          []string
+	repos         []fakeRepo
 	userID        int64
 	login         string
 	lastTokenForm url.Values
@@ -67,6 +78,17 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = append(out, org{Login: o})
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	case "/user/repos":
+		if r.Header.Get("Authorization") != "Bearer gho_test_token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Query().Get("per_page") != "100" ||
+			!strings.Contains(r.URL.RawQuery, "affiliation=owner,collaborator,organization_member") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(f.repos)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -112,6 +134,18 @@ func TestAuthFlowEndToEnd(t *testing.T) {
 	q := store.New(pool)
 
 	gh := &fakeGitHub{orgs: []string{"acme"}, userID: 123, login: "alice"}
+	var backendRepo fakeRepo
+	backendRepo.FullName = "acme/backend"
+	backendRepo.Name = "backend"
+	backendRepo.DefaultBranch = "main"
+	backendRepo.Owner.Login = "acme"
+	var frontendRepo fakeRepo
+	frontendRepo.FullName = "acme/web"
+	frontendRepo.Name = "web"
+	frontendRepo.Private = true
+	frontendRepo.DefaultBranch = "develop"
+	frontendRepo.Owner.Login = "acme"
+	gh.repos = []fakeRepo{backendRepo, frontendRepo}
 	ghSrv := httptest.NewServer(gh)
 	t.Cleanup(ghSrv.Close)
 
@@ -288,6 +322,56 @@ func TestAuthFlowEndToEnd(t *testing.T) {
 			t.Errorf("authenticated page missing %q", want)
 		}
 	}
+
+	// 6.5 GitHub-driven onboarding: the session carries the operator's token,
+	// which lists their realms (login + orgs) and repositories for the
+	// workspace/app creation forms.
+	repoReq := mustReq(t, http.MethodGet, ts.URL+"/github/repos", nil)
+	repoReq.AddCookie(sessionCookie)
+	resp = do(repoReq)
+	reposBody := readAll(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET /github/repos: status %d body %s", resp.StatusCode, reposBody)
+	}
+	for _, want := range []string{`"full_name":"acme/backend"`, `"owner":"acme"`, `"default_branch":"main"`, `"private":true`} {
+		if !strings.Contains(reposBody, want) {
+			t.Errorf("/github/repos body missing %q: %s", want, reposBody)
+		}
+	}
+	ownersReq := mustReq(t, http.MethodGet, ts.URL+"/github/owners", nil)
+	ownersReq.AddCookie(sessionCookie)
+	resp = do(ownersReq)
+	ownersBody := readAll(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET /github/owners: status %d body %s", resp.StatusCode, ownersBody)
+	}
+	for _, want := range []string{`"login":"alice"`, `"type":"user"`, `"login":"acme"`, `"type":"org"`} {
+		if !strings.Contains(ownersBody, want) {
+			t.Errorf("/github/owners body missing %q: %s", want, ownersBody)
+		}
+	}
+	// the app creation form carries the GitHub picker section.
+	appFormReq := mustReq(t, http.MethodGet, ts.URL+"/workspaces/acme-auth/apps/new", nil)
+	appFormReq.AddCookie(sessionCookie)
+	resp = do(appFormReq)
+	formBody := readAll(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(formBody, "From GitHub") || !strings.Contains(formBody, "/github/repos") {
+		t.Errorf("app form missing GitHub picker: status %d", resp.StatusCode)
+	}
+	// a valid session without a stored token gets a 401 JSON (not a redirect).
+	tokenless := auth.NewService(auth.Config{
+		ClientID: "client-id", ClientSecret: "client-secret", Secret: "auth-secret",
+	})
+	sessionNoToken := tokenless.SignSession(auth.User{GitHubID: 123, Login: "alice"}, time.Now())
+	resp = do(func() *http.Request {
+		req := mustReq(t, http.MethodGet, ts.URL+"/github/repos", nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: sessionNoToken})
+		return req
+	}())
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /github/repos with tokenless session: status %d, want 401", resp.StatusCode)
+	}
+	resp.Body.Close()
 
 	// 7. tampered session cookie is rejected and redirected to /login.
 	tampered := *sessionCookie

@@ -234,6 +234,25 @@ VERTO_GITHUB_ALLOWED_ORGS=acme,partner       # comma-separated org logins; empty
   logout, open-redirect fallback, dev open mode) against a fake GitHub
   server.
 
+### GitHub-driven onboarding (realms + repositories)
+
+The operator's OAuth access token is kept inside the signed `verto_session`
+cookie, so the central can drive onboarding from their GitHub account:
+
+- **Realms from GitHub** (`GET /github/owners`): the account's login plus its
+  organizations. The new-workspace form suggests them (datalist) as the
+  workspace name — a workspace maps to a GitHub realm.
+- **Repositories from GitHub** (`GET /github/repos`): the account's repos
+  (owned, collaborator, organization member; latest pushed first, single page
+  of 100). The new-app form shows a **From GitHub** picker that fills the
+  name, `owner/repo` and recipe path fields.
+- Without a GitHub session (open UI / local demo) the endpoints answer `401`
+  JSON and the forms fall back to manual entry — `file://` recipes keep
+  working, and connecting a real repo later is only a matter of logging in or
+  setting the recipe-source tokens.
+- `TestAuthFlowEndToEnd` also asserts both endpoints (JSON shape, picker
+  markup, 401 for a tokenless session) against the fake GitHub server.
+
 ### Environment variables
 
 Each environment has a plain variable table (`environment_variables`, key +

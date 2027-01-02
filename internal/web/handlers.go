@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/agentrpc"
+	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/metrics"
@@ -30,22 +31,29 @@ type Handler struct {
 	metrics *metrics.Client
 	recipes deploy.RecipeSource
 	cmds    *agentrpc.Service
+	auth    *auth.Service
 }
 
-func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource) *Handler {
+func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource, a *auth.Service) *Handler {
 	if integ == nil {
 		integ = integrations.NewService(q, integrations.Config{})
 	}
 	if m == nil {
 		m = metrics.New("")
 	}
-	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes, cmds: agentrpc.New(q)}
+	if a == nil {
+		a = auth.NewService(auth.Config{})
+	}
+	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes, cmds: agentrpc.New(q), auth: a}
 }
 
 // Mount registers the UI routes on the given router.
 func (h *Handler) Mount(r chi.Router) {
 	r.Get("/", h.workspaces)
 	r.Get("/clusters", h.clusters)
+	// GitHub-driven onboarding: realms (login + orgs) and account repositories.
+	r.Get("/github/owners", h.githubOwners)
+	r.Get("/github/repos", h.githubRepos)
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)

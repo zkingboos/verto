@@ -7,8 +7,10 @@ templ NewWorkspaceForm(chrome Chrome) {
 			<h3 style="margin-bottom:10px">Create workspace</h3>
 			<div class="field">
 				<label for="name">Name</label>
-				<input id="name" name="name" required placeholder="company-a" autocomplete="off">
+				<input id="name" name="name" required placeholder="company-a" autocomplete="off" list="gh-owners">
+				<small>Your GitHub realms (login + organizations) are suggested as the workspace name.</small>
 			</div>
+			<datalist id="gh-owners"></datalist>
 			<div class="field">
 				<label for="cluster">Cluster</label>
 				<input id="cluster" name="cluster" required placeholder="dev-a" autocomplete="off">
@@ -20,6 +22,17 @@ templ NewWorkspaceForm(chrome Chrome) {
 			</div>
 			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
 		</form>
+		<script>
+			fetch('/github/owners').then(function (r) { return r.ok ? r.json() : []; }).then(function (owners) {
+				var dl = document.getElementById('gh-owners');
+				for (var i = 0; i < owners.length; i++) {
+					var opt = document.createElement('option');
+					opt.value = owners[i].login;
+					opt.label = owners[i].type === 'org' ? 'organization' : 'user';
+					dl.appendChild(opt);
+				}
+			}).catch(function () {});
+		</script>
 	}
 }
 
@@ -54,6 +67,13 @@ templ NewAppForm(chrome Chrome, wsName string) {
 		</div>
 		<form method="post" action={ "/workspaces/" + wsName + "/apps/preview" } class="card" style="max-width:480px">
 			<h3 style="margin-bottom:10px">Create app</h3>
+			<div class="field" id="gh-repo-field" style="display:none">
+				<label for="gh-repo">From GitHub</label>
+				<select id="gh-repo" autocomplete="off">
+					<option value="">Pick one of your repositories…</option>
+				</select>
+				<small>Loaded from your GitHub account; picking one fills the fields below.</small>
+			</div>
 			<div class="field">
 				<label for="name">Name</label>
 				<input id="name" name="name" required placeholder="backend" autocomplete="off">
@@ -72,6 +92,30 @@ templ NewAppForm(chrome Chrome, wsName string) {
 			</div>
 			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
 		</form>
+		<script>
+			fetch('/github/repos').then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (repos) {
+				if (!repos.length) { return; }
+				var wrap = document.getElementById('gh-repo-field');
+				var sel = document.getElementById('gh-repo');
+				for (var i = 0; i < repos.length; i++) {
+					var opt = document.createElement('option');
+					opt.value = repos[i].full_name;
+					opt.textContent = repos[i].full_name + (repos[i].private ? ' (private)' : '');
+					sel.appendChild(opt);
+				}
+				wrap.style.display = '';
+				sel.addEventListener('change', function () {
+					for (var j = 0; j < repos.length; j++) {
+						if (repos[j].full_name !== sel.value) { continue; }
+						document.getElementById('name').value = repos[j].name;
+						document.getElementById('repo').value = repos[j].full_name;
+						var rp = document.getElementById('recipe_path');
+						if (!rp.value) { rp.value = 'deploy.yaml'; }
+						break;
+					}
+				});
+			}).catch(function () {});
+		</script>
 	}
 }
 

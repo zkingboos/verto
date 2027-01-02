@@ -141,6 +141,9 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=oauth_failed", http.StatusSeeOther)
 		return
 	}
+	// Keep the operator's token inside the signed session so onboarding can
+	// list their realms and repositories.
+	ghUser.Token = token
 	orgs, err := s.auth.UserOrgs(ctx, token)
 	if err != nil {
 		log.Printf("github oauth orgs: %v", err)

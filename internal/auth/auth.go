@@ -47,6 +47,10 @@ type Config struct {
 type User struct {
 	GitHubID int64  `json:"id"`
 	Login    string `json:"login"`
+	// Token is the operator's GitHub OAuth access token, kept inside the
+	// signed HttpOnly session cookie so the central can list the account's
+	// realms and repositories on their behalf during onboarding.
+	Token string `json:"token,omitempty"`
 }
 
 // Service talks to GitHub OAuth/API and signs session/state cookies.
@@ -202,6 +206,71 @@ func (s *Service) UserOrgs(ctx context.Context, token string) ([]string, error) 
 	return orgs, nil
 }
 
+// Owner is a GitHub realm candidate: the operator's own login or an
+// organization it belongs to. Workspaces map to these realms.
+type Owner struct {
+	Login string `json:"login"`
+	Type  string `json:"type"` // "user" or "org"
+}
+
+// Repo is a GitHub repository of the operator's account, offered in the app
+// creation picker.
+type Repo struct {
+	FullName      string `json:"full_name"`
+	Name          string `json:"name"`
+	Owner         string `json:"owner"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
+}
+
+// ListOwners returns the realms the account can deploy from: its own login
+// plus the organizations it belongs to.
+func (s *Service) ListOwners(ctx context.Context, token string) ([]Owner, error) {
+	u, err := s.FetchUser(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	owners := []Owner{{Login: u.Login, Type: "user"}}
+	orgs, err := s.UserOrgs(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orgs {
+		owners = append(owners, Owner{Login: o, Type: "org"})
+	}
+	return owners, nil
+}
+
+// ListRepos returns the account's repositories (owned, collaborator and
+// organization member), most recently pushed first. Single page of 100 —
+// plenty for the onboarding picker.
+func (s *Service) ListRepos(ctx context.Context, token string) ([]Repo, error) {
+	var out []struct {
+		FullName      string `json:"full_name"`
+		Name          string `json:"name"`
+		Private       bool   `json:"private"`
+		DefaultBranch string `json:"default_branch"`
+		Owner         struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+	}
+	if err := s.apiGet(ctx, token,
+		"/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member", &out); err != nil {
+		return nil, err
+	}
+	repos := make([]Repo, 0, len(out))
+	for _, r := range out {
+		if r.FullName == "" || r.Owner.Login == "" {
+			continue
+		}
+		repos = append(repos, Repo{
+			FullName: r.FullName, Name: r.Name, Owner: r.Owner.Login,
+			Private: r.Private, DefaultBranch: r.DefaultBranch,
+		})
+	}
+	return repos, nil
+}
+
 // Allowed reports whether the GitHub user may access the UI. With no
 // configured allowed orgs, any authenticated GitHub user is allowed.
 func (s *Service) Allowed(login string, orgs []string) bool {
@@ -222,6 +291,7 @@ type sessionPayload struct {
 	GitHubID int64  `json:"id"`
 	Login    string `json:"login"`
 	Exp      int64  `json:"exp"`
+	Token    string `json:"token,omitempty"`
 }
 
 // StatePayload is the signed OAuth state: a random nonce plus the post-login
@@ -271,7 +341,7 @@ func (s *Service) verify(value string) ([]byte, bool) {
 
 // SignSession returns a signed session cookie value for the user.
 func (s *Service) SignSession(u User, now time.Time) string {
-	b, _ := json.Marshal(sessionPayload{GitHubID: u.GitHubID, Login: u.Login, Exp: now.Add(SessionTTL).Unix()})
+	b, _ := json.Marshal(sessionPayload{GitHubID: u.GitHubID, Login: u.Login, Token: u.Token, Exp: now.Add(SessionTTL).Unix()})
 	return s.sign(b)
 }
 
@@ -291,7 +361,7 @@ func (s *Service) ParseSession(value string, now time.Time) (User, bool) {
 	if p.GitHubID == 0 || p.Login == "" || p.Exp <= now.Unix() {
 		return User{}, false
 	}
-	return User{GitHubID: p.GitHubID, Login: p.Login}, true
+	return User{GitHubID: p.GitHubID, Login: p.Login, Token: p.Token}, true
 }
 
 // SignState returns a signed OAuth state value carrying nonce + redirect.
