@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	AcceptInvitation(ctx context.Context, arg AcceptInvitationParams) error
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
+	AddSealedSecretRepo(ctx context.Context, arg AddSealedSecretRepoParams) error
 	ClaimNextAgentCommand(ctx context.Context, cluster string) (AgentCommand, error)
 	// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
@@ -33,6 +34,7 @@ type Querier interface {
 	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateOIDCTrustPolicy(ctx context.Context, arg CreateOIDCTrustPolicyParams) (OidcTrustPolicy, error)
+	CreateSealedSecretChange(ctx context.Context, arg CreateSealedSecretChangeParams) (SealedSecretChange, error)
 	CreateServiceProvider(ctx context.Context, arg CreateServiceProviderParams) (ServiceProvider, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
 	CurrentWorkspaceScope(ctx context.Context) (string, error)
@@ -47,6 +49,7 @@ type Querier interface {
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	// Keep the history table bounded: rows without a stored object expire.
 	DeleteOldBackupRuns(ctx context.Context) error
+	DeleteSealedSecretRepo(ctx context.Context, arg DeleteSealedSecretRepoParams) error
 	DeleteServiceProvider(ctx context.Context, id pgtype.UUID) error
 	DeleteSetting(ctx context.Context, key string) error
 	// Only called while holding the backup lock: nothing else can be running, so a
@@ -92,6 +95,7 @@ type Querier interface {
 	// or the last one failed and the retry delay has passed. Uses the database
 	// clock so replicas with skewed clocks agree.
 	GetScheduledBackupDue(ctx context.Context, arg GetScheduledBackupDueParams) (bool, error)
+	GetSealedSecretChange(ctx context.Context, arg GetSealedSecretChangeParams) (SealedSecretChange, error)
 	GetServiceProvider(ctx context.Context, id pgtype.UUID) (ServiceProvider, error)
 	GetServiceProviderByName(ctx context.Context, name string) (ServiceProvider, error)
 	// Central-wide integration settings (interactive UI configuration). Keys are
@@ -158,6 +162,8 @@ type Querier interface {
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
 	// Every workspace and project, for the permission editor's scope picker.
 	ListScopeTargets(ctx context.Context) ([]ListScopeTargetsRow, error)
+	ListSealedSecretChangesForEnvironment(ctx context.Context, arg ListSealedSecretChangesForEnvironmentParams) ([]SealedSecretChange, error)
+	ListSealedSecretRepos(ctx context.Context, environmentID pgtype.UUID) ([]ListSealedSecretReposRow, error)
 	ListServiceProviders(ctx context.Context) ([]ServiceProvider, error)
 	ListServiceProvidersByKind(ctx context.Context, kind string) ([]ServiceProvider, error)
 	ListSettings(ctx context.Context) ([]CentralSetting, error)
@@ -169,6 +175,7 @@ type Querier interface {
 	// every central replica until the surrounding transaction ends.
 	LockUserAdministration(ctx context.Context) error
 	MarkBackupRunPruned(ctx context.Context, id pgtype.UUID) error
+	MarkSealedSecretChangeApplied(ctx context.Context, id pgtype.UUID) error
 	// Returns 0 rows when the ticket was already redeemed.
 	RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error)
 	ReleaseBackupLock(ctx context.Context, key int64) (bool, error)
@@ -198,6 +205,7 @@ type Querier interface {
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateEnvironmentBinding(ctx context.Context, arg UpdateEnvironmentBindingParams) (Environment, error)
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
+	UpdateSealedSecretChangeState(ctx context.Context, arg UpdateSealedSecretChangeStateParams) (SealedSecretChange, error)
 	UpdateServiceProvider(ctx context.Context, arg UpdateServiceProviderParams) (ServiceProvider, error)
 	UpdateWorkspaceAvatar(ctx context.Context, arg UpdateWorkspaceAvatarParams) error
 	UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error

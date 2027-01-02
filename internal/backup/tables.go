@@ -27,6 +27,8 @@ var Tables = []string{
 	"environment_integrations",
 	"environment_variables",
 	"environment_domains",
+	"sealed_secret_repos",
+	"sealed_secret_changes",
 	"deploys",
 	"deploy_events",
 }

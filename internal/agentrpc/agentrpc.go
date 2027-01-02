@@ -23,6 +23,8 @@ const (
 	KindProvision          = "provision"
 	KindDeprovision        = "deprovision"
 	KindSyncRegistrySecret = "sync_registry_secret"
+	KindSealedSecrets      = "sealedsecrets"
+	KindRestartWorkloads   = "restart_workloads"
 )
 
 // Command statuses.
@@ -112,6 +114,61 @@ type SyncRegistrySecretResult struct {
 	SecretName  string `json:"secret_name"`
 	RegistryURL string `json:"registry_url"`
 	Synced      bool   `json:"synced"`
+}
+
+// SealedSecretsPayload asks the agent to read the SealedSecrets of a
+// namespace and, optionally, the sealing certificate of the controller.
+// Everything returned is public (ciphertexts and a certificate): the agent
+// never reads a Secret or the controller's private key for this.
+type SealedSecretsPayload struct {
+	Namespace   string `json:"namespace"`
+	IncludeCert bool   `json:"include_cert,omitempty"`
+}
+
+// SealedSecretsResult is the live state of a namespace's SealedSecrets.
+type SealedSecretsResult struct {
+	// Available is false when the cluster has no SealedSecret resource.
+	Available bool               `json:"available"`
+	Secrets   []SealedSecretInfo `json:"secrets"`
+	// Cert is the controller's current sealing certificate (PEM), when asked
+	// for; CertError says why it could not be read.
+	Cert      string `json:"cert,omitempty"`
+	CertError string `json:"cert_error,omitempty"`
+}
+
+// SealedSecretInfo is one live SealedSecret.
+type SealedSecretInfo struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+	// Annotations holds only the sealedsecrets.bitnami.com/* ones, which
+	// decide the sealing scope.
+	Annotations map[string]string `json:"annotations,omitempty"`
+	// TemplateLabels are the labels of the Secret it produces.
+	TemplateLabels map[string]string `json:"template_labels,omitempty"`
+	// EncryptedData maps each key to its ciphertext.
+	EncryptedData map[string]string `json:"encrypted_data"`
+	// LegacyData is set for the deprecated single-blob spec.data format,
+	// which cannot be changed per key.
+	LegacyData bool `json:"legacy_data,omitempty"`
+	// Synced is the controller's Synced condition: "True", "False" or
+	// "Unknown" (no status yet); Message explains a failure.
+	Synced             string `json:"synced"`
+	Message            string `json:"message,omitempty"`
+	Generation         int64  `json:"generation"`
+	ObservedGeneration int64  `json:"observed_generation"`
+	CreatedAt          string `json:"created_at,omitempty"`
+}
+
+// RestartWorkloadsPayload asks the agent to restart the workloads of a
+// namespace that use a Secret (environment variable, envFrom or volume).
+type RestartWorkloadsPayload struct {
+	Namespace string `json:"namespace"`
+	Secret    string `json:"secret"`
+}
+
+// RestartWorkloadsResult lists what was restarted ("deployment/api").
+type RestartWorkloadsResult struct {
+	Restarted []string `json:"restarted"`
 }
 
 // HealthResult is what the agent returns for a health command.

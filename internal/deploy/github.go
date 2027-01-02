@@ -323,6 +323,12 @@ func NewGitHubSource(apiBase string, tokens TokenSource) *GitHubSource {
 	}
 }
 
+// APIBase returns the GitHub API base URL this source talks to.
+func (g *GitHubSource) APIBase() string { return g.apiBase }
+
+// TokenSource returns the token source used for GitHub API requests.
+func (g *GitHubSource) TokenSource() TokenSource { return g.tokens }
+
 type githubEntry struct {
 	Name string `json:"name"`
 	Path string `json:"path"`

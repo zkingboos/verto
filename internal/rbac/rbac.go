@@ -28,8 +28,9 @@ const (
 	ProjectUpdate        = "project:update"
 	ProjectDelete        = "project:delete"
 	ProjectDeployTrigger = "project:deploy_trigger"
-	ProjectEnvVarsRead   = "project:env_vars_read"
-	ProjectEnvVarsWrite  = "project:env_vars_write"
+	ProjectEnvVarsRead       = "project:env_vars_read"
+	ProjectEnvVarsWrite      = "project:env_vars_write"
+	ProjectSealedSecretsEdit = "project:sealed_secrets_edit"
 	ProjectDomainsManage = "project:domains_manage"
 	ProjectTokensManage  = "project:tokens_manage"
 	ProjectPodsRead      = "project:pods_read"
@@ -91,6 +92,7 @@ var catalog = []Permission{
 	{ProjectDeployTrigger, Project, "Trigger deploys", "Start deploys from the UI", anyScope},
 	{ProjectEnvVarsRead, Project, "Read variables", "See variables, secret names and injected values", anyScope},
 	{ProjectEnvVarsWrite, Project, "Write variables", "Set and delete variables", anyScope},
+	{ProjectSealedSecretsEdit, Project, "Edit sealed secrets", "Open pull requests to update or add SealedSecret keys", anyScope},
 	{ProjectDomainsManage, Project, "Manage domains", "Add and remove custom domains", anyScope},
 	{ProjectTokensManage, Project, "Manage deploy auth", "Create and revoke deploy tokens and OIDC policies", anyScope},
 	{ProjectPodsRead, Project, "View pods", "See pod health, deployments and events", anyScope},
