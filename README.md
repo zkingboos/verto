@@ -4,7 +4,10 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status: Phase 21 (deploy straight from the Kubernetes manifests folder).** The central→queue→agent→apply flow is proven against **two real k3d clusters**, onboarding happens entirely through the UI, **managed provisioning** creates a real Postgres database+role, a Redis ACL user and a Garage S3 bucket with a scoped key per environment (credentials injected as the native `verto-managed` Secret, `%VERTO_*%` placeholders resolved in recipes), recipes/manifests can be read straight from the app repo via the **GitHub Contents API** (GitHub App ephemeral tokens, ETag/304 caching), each environment gets **Cloudflare Access** protection (configurable in the UI), a **GlitchTip** project with its DSN injected into deploys, a **VictoriaMetrics** panel, per-environment **variables** saved from the UI and injected into the `verto-managed` Secret (with `%VERTO_*%` resolution), **custom domains** with an automatically generated/patched **Ingress** (automatic wildcard hostname + host/path rules, preview/confirm), **environment removal** with typed confirmation and full teardown (Postgres `pg_dump` backup then drop db/role, Redis ACL user, Garage bucket+key, Cloudflare Access app, GlitchTip project), each environment panel also inventories the **Secrets** declared in the recipe (names + keys only, never values) with a link to the latest deployed commit alongside the keys Verto injects into `verto-managed`, **agent RPC** (outbound-only command queue) serves environment health (pods, restarts, deployments, events), container logs (current/previous/follow), live cluster secret names/keys, and read-only cluster snapshots (nodes/workloads/events), **built-in browsers** (PostgreSQL SQL console, Redis keys/values, S3 objects) use each environment's own scoped credentials, the workspace **Shared services** catalog links them, the workspace **Health** tab shows the **dependency map** plus tenant deployments/events, **per-metric expandable charts** open at `/metrics/{key}`, the database enforces **row-level security per workspace** (denormalized `workspace_id` + `workspace_isolation` policies that fail closed, proven by `TestRLSWorkspaceIsolation` against a real restricted role), `NEXT_PUBLIC_*` variables leave the build pipeline as a **generated env.js** (`window.__ENV`) served at runtime from the `verto-runtime-env` ConfigMap — no rebuild on variable change or rollback — onboarding is **GitHub-driven** (the operator's OAuth token lists their realms — login + organizations — and repositories, suggested on the workspace form and picked on the project form), the root **domains registry** holds the default domains and workspace creation only accepts pre-existing values (clusters with a registered agent, domains registered for that cluster — strict drop-downs, validated server-side), each workspace has a switchable **default domain** card, projects are the grouping level inside workspaces (`Workspaces → projects → environments`, one environment covering the whole stack from the recipe manifests), a project deploys **straight from the Kubernetes manifests folder** (`deploy/`, `k8s/` — no recipe file needed) or from a `deploy.yaml` recipe, and the UI is protected by **GitHub OAuth login** with an optional organization allow list. **Planned (documented, not implemented):** Cloudflare DNS SaaS via OAuth2 — automatic wildcard record management for the registry. Full design in [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
+> **Status:** Phases 0–21 implemented — history and current state live in
+> [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap issue](https://github.com/zkingboos/verto/issues/27);
+> changes land through reviewed pull requests. Full design in
+> [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
 
 ## How a deploy runs
 
@@ -601,14 +604,9 @@ docs/               design + UI mock
 
 ## Next phases
 
-Phases 0–21 are implemented (the original roadmap plus environment variables,
-domains + Ingress, environment removal with data teardown, secrets inventory,
-agent RPC health/logs/clusters, built-in browsers + shared services,
-dependency map + tenant Health tab, expandable per-metric charts,
-row-level security per workspace, runtime env.js for `NEXT_PUBLIC_*`,
-GitHub-driven onboarding with realms/repositories, the domains registry with
-strict pre-registered drop-downs + workspace default-domain switcher, and
-deploying straight from the Kubernetes manifests folder). The documented next
-step is the Cloudflare DNS SaaS automation. GitHub Actions CI runs
-fmt/vet/generated-drift/tests on every push and PR; changes land through
-reviewed pull requests.
+Every phase of the roadmap (0–21) is implemented — the per-phase history is
+in [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap
+issue](https://github.com/zkingboos/verto/issues/27) tracks what is open:
+Cloudflare DNS SaaS via OAuth2, RLS per-request scoping, and tagging `v1` for
+the deploy action. GitHub Actions CI runs fmt/vet/generated-drift/tests on
+every push and PR; changes land through reviewed pull requests.
