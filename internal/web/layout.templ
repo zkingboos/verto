@@ -22,6 +22,7 @@ templ Layout(title string, active string, agents AgentCensus, refresh bool, chro
 					<nav>
 						<a href="/" class={ navClass(active, "workspaces") }>Workspaces</a>
 						<a href="/clusters" class={ navClass(active, "clusters") }>Clusters</a>
+						<a href="/settings/domains" class={ navClass(active, "domains") }>Domains</a>
 					</nav>
 					<div class="bottom">
 						if chrome.AuthEnabled {

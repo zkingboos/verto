@@ -72,7 +72,8 @@ rollout; the real kubectl path lives in `internal/agent/agent.go`.
 
 With the central running (`verto serve`), everything is created in the browser:
 
-1. **Workspaces** → ＋ Add workspace (name, cluster, wildcard domain) — with a
+1. **Workspaces** → ＋ Add workspace (name, cluster and base domain chosen
+   from drop-downs of **pre-registered values** — see below) — with a
    confirmation step.
 2. Inside the workspace → ＋ Add app (name, repo, recipe path, image).
 3. Inside the app → ＋ Add environment (name, auto/manual mode; namespace
@@ -86,6 +87,24 @@ With the central running (`verto serve`), everything is created in the browser:
 `TestOnboardingFlowEndToEnd` proves this whole path through the HTTP forms
 only (no fixture seeding): create everything, deploy with the UI-generated
 token, then revoke it and confirm the POST starts returning 401.
+
+### Domains registry (pre-registered base domains)
+
+Workspaces can only be created with **pre-existing values**:
+
+- **Cluster**: a drop-down of clusters that have a registered agent
+  (`ListRegisteredClusters`). Unregistered clusters are rejected server-side.
+- **Base domain**: a drop-down of the **domains registry**
+  (`managed_domains` table, UI at **Domains**). Register a wildcard/bare host
+  (`*.a.example.com`) bound to a cluster after pointing its DNS record —
+  manual or Cloudflare (`provider` field, ready for future automation) — at
+  the cluster's ingress. Workspace creation validates the pair server-side:
+  the cluster must have an agent and the domain must be registered **for that
+  cluster**.
+
+`TestOnboardingFlowEndToEnd` covers the registry round-trip (add/remove via
+the UI, drop-down options on the workspace form) and both rejections
+(unregistered domain, agent-less cluster).
 
 ### Managed provisioning
 

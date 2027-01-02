@@ -67,7 +67,21 @@ func redirect(w http.ResponseWriter, r *http.Request, url string) {
 // ---- workspace ----
 
 func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
-	render(r, w, NewWorkspaceForm(h.chrome(r)))
+	clusters, err := h.q.ListRegisteredClusters(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	domains, err := h.q.ListManagedDomains(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	options := make([]DomainOption, 0, len(domains))
+	for _, d := range domains {
+		options = append(options, DomainOption{Host: d.Host, Cluster: d.Cluster})
+	}
+	render(r, w, NewWorkspaceForm(h.chrome(r), clusters, options))
 }
 
 func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +96,29 @@ func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "name, cluster and base domain are required")
 		return
 	}
+	if msg := h.validateWorkspaceClusterDomain(r.Context(), cluster, domain); msg != "" {
+		badRequest(w, msg)
+		return
+	}
 	render(r, w, ConfirmWorkspace(h.chrome(r), name, cluster, domain))
+}
+
+// validateWorkspaceClusterDomain enforces pre-existing values: the cluster
+// must have a registered agent and the base domain must be registered in the
+// domains registry (DNS/Cloudflare pointing at that cluster's ingress).
+// Returns an empty string when valid, a user-facing message otherwise.
+func (h *Handler) validateWorkspaceClusterDomain(ctx context.Context, cluster, domain string) string {
+	if _, err := h.q.GetAgentByCluster(ctx, cluster); err != nil {
+		return "cluster " + cluster + " has no registered agent; register one under Clusters first"
+	}
+	md, err := h.q.GetManagedDomainByHost(ctx, domain)
+	if err != nil {
+		return "base domain " + domain + " is not registered; add it under Domains first"
+	}
+	if md.Cluster != cluster {
+		return "base domain " + domain + " is registered for cluster " + md.Cluster
+	}
+	return ""
 }
 
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +131,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	domain := strings.TrimSpace(r.FormValue("base_domain"))
 	if name == "" || cluster == "" || domain == "" {
 		badRequest(w, "name, cluster and base domain are required")
+		return
+	}
+	if msg := h.validateWorkspaceClusterDomain(r.Context(), cluster, domain); msg != "" {
+		badRequest(w, msg)
 		return
 	}
 	_, err := h.q.CreateWorkspace(r.Context(), store.CreateWorkspaceParams{

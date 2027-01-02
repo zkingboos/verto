@@ -22,3 +22,6 @@ ORDER BY cluster;
 -- name: GetAgentByCluster :one
 SELECT id, cluster, agent_token_hash, version, last_seen, created_at
 FROM agents WHERE cluster = $1;
+
+-- name: ListRegisteredClusters :many
+SELECT DISTINCT cluster FROM agents ORDER BY cluster;

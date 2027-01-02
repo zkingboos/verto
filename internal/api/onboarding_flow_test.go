@@ -30,6 +30,15 @@ func readAll(t *testing.T, resp *http.Response) string {
 	return string(b)
 }
 
+// domainIDByHost finds a registered base domain id by host.
+func domainIDByHost(ctx context.Context, q *store.Queries, host string) (pgtype.UUID, error) {
+	d, err := q.GetManagedDomainByHost(ctx, host)
+	if err != nil {
+		return pgtype.UUID{}, err
+	}
+	return d.ID, nil
+}
+
 // TestOnboardingFlowEndToEnd proves the whole onboarding path through the UI
 // forms only — no psql/fixture seeding: create workspace -> app -> environment
 // -> agent registration (token shown once) -> deploy token -> POST /api/deploy
@@ -82,7 +91,58 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	t.Cleanup(ts.Close)
 	cfg.CentralURL = ts.URL
 
-	// 1. workspace: form -> preview/confirm -> create
+	// 1. prerequisites first — workspaces can only use pre-registered values:
+	// register the cluster's agent and the base domains (DNS/Cloudflare →
+	// cluster ingress) through the UI.
+	postForm(t, ts.URL, "/clusters/preview", url.Values{"cluster": {"onboard-cluster"}}, "Confirm")
+	agentSecret := postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"onboard-cluster"}}, "vt_")
+	agentToken := extractSecret(t, agentSecret)
+	cfg.AgentToken = agentToken
+	checkUIPage(t, ts.URL, "/clusters", "onboard-cluster")
+	postForm(t, ts.URL, "/settings/domains", url.Values{
+		"host": {"*.ui.example.com"}, "cluster": {"onboard-cluster"}, "provider": {"cloudflare"},
+	}, "")
+	checkUIPage(t, ts.URL, "/settings/domains", "*.ui.example.com")
+
+	// the workspace form offers only registered clusters/domains as drop-downs.
+	formResp, err := http.Get(ts.URL + "/workspaces/new")
+	if err != nil {
+		t.Fatalf("GET /workspaces/new: %v", err)
+	}
+	formBody := readAll(t, formResp)
+	for _, want := range []string{
+		`<option value="onboard-cluster"`,
+		`<option value="*.ui.example.com" data-cluster="onboard-cluster"`,
+	} {
+		if !strings.Contains(formBody, want) {
+			t.Errorf("workspace form missing drop-down option %q", want)
+		}
+	}
+
+	// unregistered domain / unknown cluster are rejected with a hint.
+	noRedirect := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	postNegative := func(form url.Values, want string) {
+		t.Helper()
+		resp, err := noRedirect.Post(ts.URL+"/workspaces/preview", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+		if err != nil {
+			t.Fatalf("POST /workspaces/preview: %v", err)
+		}
+		defer resp.Body.Close()
+		body := readAll(t, resp)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, want) {
+			t.Errorf("workspace preview: status %d body %s, want 400 %q", resp.StatusCode, body, want)
+		}
+	}
+	postNegative(url.Values{
+		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.other.example.com"},
+	}, "not registered")
+	postNegative(url.Values{
+		"name": {"acme-ui"}, "cluster": {"ghost-cluster"}, "base_domain": {"*.ui.example.com"},
+	}, "no registered agent")
+
+	// 2. workspace: form -> preview/confirm -> create (registered values only).
 	postForm(t, ts.URL, "/workspaces/preview", url.Values{
 		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.ui.example.com"},
 	}, "Confirm creation")
@@ -90,6 +150,25 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.ui.example.com"},
 	}, "")
 	checkUIPage(t, ts.URL, "/workspaces/acme-ui", "onboard-cluster")
+
+	// domains registry round-trip: register a second domain, then remove it.
+	postForm(t, ts.URL, "/settings/domains", url.Values{
+		"host": {"*.old.example.com"}, "cluster": {"onboard-cluster"},
+	}, "")
+	checkUIPage(t, ts.URL, "/settings/domains", "*.old.example.com")
+	oldID, err := domainIDByHost(ctx, q, "*.old.example.com")
+	if err != nil {
+		t.Fatalf("find registered domain: %v", err)
+	}
+	postForm(t, ts.URL, "/settings/domains/delete", url.Values{"id": {deploy.UUIDString(oldID)}}, "")
+	pageResp, err := http.Get(ts.URL + "/settings/domains")
+	if err != nil {
+		t.Fatalf("GET /settings/domains: %v", err)
+	}
+	pageBody := readAll(t, pageResp)
+	if strings.Contains(pageBody, "*.old.example.com") {
+		t.Error("removed domain still listed in the registry")
+	}
 
 	// 2. app
 	postForm(t, ts.URL, "/workspaces/acme-ui/apps/preview", url.Values{
@@ -111,14 +190,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	}, "")
 	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend", "acme-ui-staging")
 
-	// 4. agent registration — token shown exactly once
-	postForm(t, ts.URL, "/clusters/preview", url.Values{"cluster": {"onboard-cluster"}}, "Confirm")
-	agentSecret := postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"onboard-cluster"}}, "vt_")
-	agentToken := extractSecret(t, agentSecret)
-	cfg.AgentToken = agentToken
-	checkUIPage(t, ts.URL, "/clusters", "onboard-cluster")
-
-	// 5. deploy token scoped to all environments — shown once
+	// 4. deploy token scoped to all environments — shown once
 	deploySecret := postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens", url.Values{
 		"environment_id": {""},
 	}, "vt_")

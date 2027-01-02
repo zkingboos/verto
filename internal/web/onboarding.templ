@@ -1,6 +1,6 @@
 package web
 
-templ NewWorkspaceForm(chrome Chrome) {
+templ NewWorkspaceForm(chrome Chrome, clusters []string, domains []DomainOption) {
 	@Layout("New workspace", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb"><a href="/">‹ Workspaces</a> / <b>New workspace</b></div>
 		<form method="post" action="/workspaces/preview" class="card" style="max-width:480px">
@@ -13,13 +13,30 @@ templ NewWorkspaceForm(chrome Chrome) {
 			<datalist id="gh-owners"></datalist>
 			<div class="field">
 				<label for="cluster">Cluster</label>
-				<input id="cluster" name="cluster" required placeholder="dev-a" autocomplete="off">
-				<small>The cluster this workspace is bound to (one cluster per workspace).</small>
+				<select id="cluster" name="cluster" required autocomplete="off">
+					<option value="">Select a registered cluster…</option>
+					for _, c := range clusters {
+						<option value={ c }>{ c }</option>
+					}
+				</select>
+				<small>Only clusters with a registered agent appear here (see <a href="/clusters">Clusters</a>).</small>
 			</div>
 			<div class="field">
-				<label for="base_domain">Base domain (wildcard)</label>
-				<input id="base_domain" name="base_domain" required placeholder="*.a.example.com" autocomplete="off">
+				<label for="base_domain">Base domain</label>
+				<select id="base_domain" name="base_domain" required autocomplete="off">
+					<option value="">Select a registered domain…</option>
+					for _, d := range domains {
+						<option value={ d.Host } data-cluster={ d.Cluster }>{ d.Host + "  →  " + d.Cluster }</option>
+					}
+				</select>
+				<small>Only domains pre-registered under <a href="/settings/domains">Domains</a> appear here (DNS/Cloudflare → cluster ingress).</small>
 			</div>
+			if len(clusters) == 0 || len(domains) == 0 {
+				<div class="sub" style="margin-bottom:10px">
+					⚠ Register an agent (Clusters) and add a base domain (<a href="/settings/domains">Domains</a>) first —
+					workspaces can only use pre-registered values.
+				</div>
+			}
 			<div class="actions"><button type="submit" class="btn primary">Review</button></div>
 		</form>
 		<script>
@@ -32,6 +49,21 @@ templ NewWorkspaceForm(chrome Chrome) {
 					dl.appendChild(opt);
 				}
 			}).catch(function () {});
+			var clusterSel = document.getElementById('cluster');
+			var domainSel = document.getElementById('base_domain');
+			function filterDomains() {
+				var current = clusterSel.value;
+				var options = domainSel.options;
+				for (var i = options.length - 1; i > 0; i--) {
+					var opt = options[i];
+					opt.hidden = current !== '' && opt.getAttribute('data-cluster') !== current;
+				}
+				if (domainSel.selectedOptions[0] && domainSel.selectedOptions[0].hidden) {
+					domainSel.value = '';
+				}
+			}
+			clusterSel.addEventListener('change', filterDomains);
+			filterDomains();
 		</script>
 	}
 }

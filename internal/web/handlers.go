@@ -54,6 +54,10 @@ func (h *Handler) Mount(r chi.Router) {
 	// GitHub-driven onboarding: realms (login + orgs) and account repositories.
 	r.Get("/github/owners", h.githubOwners)
 	r.Get("/github/repos", h.githubRepos)
+	// domains registry: pre-registered workspace base domains (DNS/Cloudflare).
+	r.Get("/settings/domains", h.domainsPage)
+	r.Post("/settings/domains", h.createManagedDomain)
+	r.Post("/settings/domains/delete", h.deleteManagedDomain)
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
