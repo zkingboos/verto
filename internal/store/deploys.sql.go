@@ -34,7 +34,7 @@ SELECT
     cl.id, cl.app_id, cl.environment_id, cl.sha, cl.image, cl.state, cl.created_at,
     a.name AS app_name, a.repo, a.recipe_path, a.image AS app_image,
     e.name AS env_name, e.namespace, e.mode,
-    w.name AS workspace_name, w.cluster, w.base_domain
+    w.id AS workspace_id, w.name AS workspace_name, w.cluster, w.base_domain
 FROM claimed cl
 JOIN environments e ON e.id = cl.environment_id
 JOIN apps a ON a.id = e.app_id
@@ -56,6 +56,7 @@ type ClaimNextDeployForClusterRow struct {
 	EnvName       string
 	Namespace     string
 	Mode          string
+	WorkspaceID   pgtype.UUID
 	WorkspaceName string
 	Cluster       string
 	BaseDomain    string
@@ -80,6 +81,7 @@ func (q *Queries) ClaimNextDeployForCluster(ctx context.Context, cluster string)
 		&i.EnvName,
 		&i.Namespace,
 		&i.Mode,
+		&i.WorkspaceID,
 		&i.WorkspaceName,
 		&i.Cluster,
 		&i.BaseDomain,

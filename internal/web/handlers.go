@@ -472,19 +472,22 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	health := h.healthViewFor(r, ws.Cluster, env.Namespace)
+	nsConflict, nsConflicts := h.namespaceConflictViews(ctx, ws, env)
 	h.renderPage(r, w, "EnvironmentPage", appName+" · "+envName, "workspaces", false, httpx.Props{
-		"wsName":       wsName,
-		"appName":      appName,
-		"env":          h.envView(ctx, env),
-		"resources":    resourceViews,
-		"access":       access,
-		"integrations": integrationViews,
-		"domains":      domainViews,
-		"variables":    variableViews,
-		"secrets":      secretsView,
-		"health":       health,
-		"metricViews":  metricViews,
-		"deploys":      rows,
+		"namespaceConflict":  nsConflict,
+		"namespaceConflicts": nsConflicts,
+		"wsName":             wsName,
+		"appName":            appName,
+		"env":                h.envView(ctx, env),
+		"resources":          resourceViews,
+		"access":             access,
+		"integrations":       integrationViews,
+		"domains":            domainViews,
+		"variables":          variableViews,
+		"secrets":            secretsView,
+		"health":             health,
+		"metricViews":        metricViews,
+		"deploys":            rows,
 	})
 }
 
@@ -798,4 +801,30 @@ func ptrOrNil(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// namespaceConflictViews explains pre-existing namespace sharing (from before
+// ownership was enforced). For an environment whose namespace belongs to
+// another workspace it returns a warning (its deploys are refused); for the
+// owning workspace it lists the other environments still sharing the
+// namespace so they can be moved.
+func (h *Handler) namespaceConflictViews(ctx context.Context, ws store.Workspace, env store.Environment) (string, []string) {
+	conflicts, err := h.q.ListNamespaceConflicts(ctx)
+	if err != nil {
+		log.Printf("namespace conflicts: %v", err)
+		return "", []string{}
+	}
+	list := []string{}
+	for _, c := range conflicts {
+		if c.Cluster != ws.Cluster || c.Namespace != env.Namespace {
+			continue
+		}
+		if c.EnvironmentID == env.ID {
+			return "Namespace " + env.Namespace + " belongs to another workspace on this cluster, so deploys of this environment are refused. Move it to a different namespace.", list
+		}
+		if c.OwnerWorkspaceName == ws.Name {
+			list = append(list, c.WorkspaceName+"/"+c.AppName+"/"+c.EnvironmentName)
+		}
+	}
+	return "", list
 }

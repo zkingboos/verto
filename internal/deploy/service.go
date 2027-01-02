@@ -26,6 +26,7 @@ var (
 	ErrInvalidInput     = errors.New("invalid deploy input")
 	ErrTokenScope       = errors.New("token does not cover this environment")
 	ErrNoJob            = errors.New("no pending job")
+	ErrNamespaceOwned   = store.ErrNamespaceOwned
 )
 
 // Deploy states (mirror the database CHECK constraint).
@@ -150,6 +151,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 
+	if err := s.q.EnsureNamespaceOwnership(ctx, env.ID); err != nil {
+		return CreateResult{}, err
+	}
 	if err := s.q.SupersedePendingForEnvironment(ctx, env.ID); err != nil {
 		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
 	}
@@ -338,6 +342,9 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 
+	if err := s.q.EnsureNamespaceOwnership(ctx, target.envID); err != nil {
+		return CreateResult{}, err
+	}
 	if err := s.q.SupersedePendingForEnvironment(ctx, target.envID); err != nil {
 		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
 	}
@@ -438,6 +445,9 @@ func (s *Service) CreateDirect(ctx context.Context, in CreateDirectInput) (Creat
 		actor = "ui"
 	}
 
+	if err := s.q.EnsureNamespaceOwnership(ctx, in.EnvironmentID); err != nil {
+		return CreateResult{}, err
+	}
 	if err := s.q.SupersedePendingForEnvironment(ctx, in.EnvironmentID); err != nil {
 		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
 	}
@@ -509,4 +519,11 @@ func optString(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// CheckNamespaceOwnership is the claim-time re-check: a deploy enqueued before
+// ownership was enforced (or by a forged/stale request) must not reach an
+// agent when its namespace belongs to another workspace.
+func (s *Service) CheckNamespaceOwnership(ctx context.Context, envID pgtype.UUID) error {
+	return s.q.EnsureNamespaceOwnership(ctx, envID)
 }

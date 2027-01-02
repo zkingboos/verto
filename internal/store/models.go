@@ -219,6 +219,14 @@ type ManagedResource struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type NamespaceOwner struct {
+	ID          pgtype.UUID
+	Cluster     string
+	Namespace   string
+	WorkspaceID pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
+}
+
 type OidcTrustPolicy struct {
 	ID                pgtype.UUID
 	AppID             pgtype.UUID

@@ -400,3 +400,14 @@ CREATE TABLE backup_runs (
 );
 
 CREATE INDEX backup_runs_started_idx ON backup_runs (started_at DESC);
+
+-- Namespace ownership (migration 0022): one workspace per (cluster, namespace).
+-- Claim/release triggers on environments live in 0022_namespace_ownership.sql.
+CREATE TABLE namespace_owners (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    cluster      text NOT NULL,
+    namespace    text NOT NULL,
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (cluster, namespace)
+);

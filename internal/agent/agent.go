@@ -93,7 +93,7 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	a.report(ctx, job, deploy.StateRunning, "job received, applying manifests")
 	fullImage := resolveFullImage(job.Image, job.Sha)
 
-	if err := a.ensureNamespace(ctx, job.Namespace); err != nil {
+	if err := a.ensureNamespace(ctx, job.Namespace, job.WorkspaceID); err != nil {
 		a.report(ctx, job, deploy.StateFailed, "namespace failed: "+err.Error())
 		return err
 	}
@@ -148,20 +148,78 @@ func (a *Agent) kubectl(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, "kubectl", full...)
 }
 
-// ensureNamespace creates the job namespace when missing (idempotent).
-func (a *Agent) ensureNamespace(ctx context.Context, ns string) error {
+// ownerLabel marks the workspace that owns a namespace. The central refuses
+// cross-workspace deploys; the agent re-checks on the cluster so a stale or
+// forged job can never write into a namespace labeled for another workspace.
+const ownerLabel = "verto.dev/workspace-id"
+
+// ensureNamespace creates the job namespace when missing (idempotent), labels
+// it with the owning workspace and refuses namespaces owned by another one.
+// Namespaces that predate the label are adopted by the first job that uses
+// them.
+func (a *Agent) ensureNamespace(ctx context.Context, ns, workspaceID string) error {
 	if a.cfg.DryRun || ns == "" {
 		return nil
 	}
-	cmd := a.kubectl(ctx, "get", "namespace", "--", ns)
-	if err := cmd.Run(); err == nil {
-		return nil // already exists
+	if workspaceID == "" {
+		// not tied to a workspace (e.g. shared registry secret sync): plain
+		// idempotent create, no ownership assertion.
+		if err := a.kubectl(ctx, "get", "namespace", "--", ns).Run(); err == nil {
+			return nil
+		}
+		out, err := a.kubectl(ctx, "create", "namespace", "--", ns).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
 	}
-	out, err := a.kubectl(ctx, "create", "namespace", "--", ns).CombinedOutput()
+	owner, exists, err := a.namespaceOwner(ctx, ns)
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		return err
+	}
+	if !exists {
+		manifest := fmt.Sprintf("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n  labels:\n    %s: %q\n", ns, ownerLabel, workspaceID)
+		cmd := a.kubectl(ctx, "create", "-f", "-")
+		cmd.Stdin = strings.NewReader(manifest)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			// lost a creation race: fall through to the ownership re-check.
+			if owner, exists, err2 := a.namespaceOwner(ctx, ns); err2 != nil || !exists {
+				return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+			} else if owner != workspaceID && owner != "" {
+				return fmt.Errorf("namespace %s belongs to another workspace", ns)
+			}
+		}
+		return nil
+	}
+	if err := checkNamespaceOwner(ns, owner, workspaceID); err != nil {
+		return err
+	}
+	if owner == "" && workspaceID != "" {
+		if out, err := a.kubectl(ctx, "label", "namespace", ns, ownerLabel+"="+workspaceID).CombinedOutput(); err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		}
 	}
 	return nil
+}
+
+// checkNamespaceOwner refuses to write into a namespace labeled for another
+// workspace. An unlabeled namespace is adoptable.
+func checkNamespaceOwner(ns, owner, workspaceID string) error {
+	if owner != "" && owner != workspaceID {
+		return fmt.Errorf("namespace %s belongs to another workspace, refusing to deploy into it", ns)
+	}
+	return nil
+}
+
+func (a *Agent) namespaceOwner(ctx context.Context, ns string) (owner string, exists bool, err error) {
+	out, err := a.kubectl(ctx, "get", "namespace", "-o", `jsonpath={.metadata.labels.verto\.dev/workspace-id}`, "--", ns).CombinedOutput()
+	if err != nil {
+		if strings.Contains(string(out), "NotFound") {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), true, nil
 }
 
 func (a *Agent) applyManifest(ctx context.Context, ns, content string) error {
