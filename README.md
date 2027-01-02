@@ -48,7 +48,7 @@ provisioner, each integration) and the UI says so.
 
 ## Run the local demo
 
-Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose` in `~/go/bin` optional, only to regenerate code); Node 22+ only to rebuild the frontend (the built assets are committed and embedded in the binary). The k3d demo additionally needs `k3d` and `kubectl`.
+Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose` in `~/go/bin` optional, only to regenerate code); [Bun](https://bun.sh) 1.3+ only to rebuild the frontend (`cd frontend && bun install && bun run build`) (the built assets are committed and embedded in the binary). The k3d demo additionally needs `k3d` and `kubectl`.
 
 ```bash
 ./scripts/demo.sh
@@ -675,7 +675,7 @@ docs/               design + UI mock
 - **Zero raw SQL in Go**: every query goes through `sqlc` (`db/query/*.sql` → `sqlc generate`). Migrations via `goose`.
 - **Plain kubectl, no Helm**: the recipe is raw YAML manifests.
 - **Agent outbound only**: no inbound port on the cluster.
-- **React + Inertia + Tailwind UI**: Vite builds the client into embedded assets served by the Go binary; single binary, no Node runtime, no WASM, fetch-in-time polling.
+- **React + Inertia + Tailwind UI**: Vite builds the client into embedded assets served by the Go binary; single binary, no Node/Bun runtime, no WASM, fetch-in-time polling.
 
 ## Next phases
 
