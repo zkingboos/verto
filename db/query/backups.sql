@@ -131,6 +131,10 @@ SELECT (
     OR EXISTS (SELECT 1 FROM agents)
 )::boolean AS initialized;
 
+-- name: HasActiveSuperAdmin :one
+-- A restore must leave someone who can administer the instance.
+SELECT EXISTS (SELECT 1 FROM users WHERE is_super_admin AND status = 'active')::boolean AS has_admin;
+
 -- name: FailUnfinishedDeploys :exec
 -- A restored queue must not replay deploys that were in flight when the backup
 -- was taken.

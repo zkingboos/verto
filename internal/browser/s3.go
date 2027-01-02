@@ -85,8 +85,7 @@ func S3GetObject(ctx context.Context, endpoint, region, accessKey, secret, bucke
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return S3ObjectResult{}, fmt.Errorf("s3 GET: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		return S3ObjectResult{}, s3StatusError(http.MethodGet, resp)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
@@ -113,12 +112,13 @@ func S3GetObject(ctx context.Context, endpoint, region, accessKey, secret, bucke
 	return result, nil
 }
 
-var s3HTTP = &http.Client{Timeout: 20 * time.Second}
-
 func s3URL(endpoint, bucket, key string, query url.Values) (string, error) {
 	u, err := url.Parse(strings.TrimRight(endpoint, "/"))
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return "", fmt.Errorf("invalid s3 endpoint %q", endpoint)
+	}
+	if err := CheckS3Endpoint(endpoint); err != nil {
+		return "", err
 	}
 	base := strings.TrimRight(u.Path, "/")
 	decoded := base + "/" + bucket
@@ -248,12 +248,12 @@ func s3Do(ctx context.Context, method, rawURL, region, accessKey, secret string)
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, nil, s3StatusError(method, resp)
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, nil, fmt.Errorf("s3 %s: HTTP %d: %s", method, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return body, resp, nil
 }

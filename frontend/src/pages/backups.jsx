@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table";
 import {
   Badge,
+  ButtonLink,
   Code,
   Empty,
   ErrBanner,
@@ -572,7 +573,39 @@ function History({ runs }) {
   );
 }
 
-export function BackupsPage({ config, providers = [], runs = [], maxUploadBytes }) {
+// Without sign-in everyone who reaches Verto is an administrator.
+function SignInRequired({ canSetUp }) {
+  return (
+    <Layout>
+      <PageBreadcrumb items={[{ label: "Workspaces", href: "/" }]} current="Backups" />
+      <Empty icon={Lock} className="py-16">
+        <p className="mb-1 text-base font-semibold text-foreground">Set up sign-in to use backups</p>
+        <p className="mx-auto max-w-md">
+          This instance has no sign-in, so anyone who can reach it could download every stored
+          credential or replace everything.{" "}
+          {canSetUp ? (
+            "Connect GitHub sign-in and create the first administrator to unlock backups."
+          ) : (
+            <>
+              Remove <Code>VERTO_AUTH_MODE=open</Code>, restart Verto and sign in to unlock backups.
+            </>
+          )}
+        </p>
+        {canSetUp ? (
+          <ButtonLink href="/onboarding" size="sm" className="mt-4">
+            Set up sign-in
+          </ButtonLink>
+        ) : null}
+      </Empty>
+    </Layout>
+  );
+}
+
+export function BackupsPage({ signInRequired = false, canSetUpSignIn = false, ...props }) {
+  return signInRequired ? <SignInRequired canSetUp={canSetUpSignIn} /> : <Backups {...props} />;
+}
+
+function Backups({ config, providers = [], runs = [], maxUploadBytes }) {
   const { pending, error, run } = useRequest();
   const running = runs.some((r) => r.status === "running");
   const configured = Boolean(config.bucket) && Boolean(config.provider_id || config.has_secret_key);

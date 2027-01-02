@@ -177,6 +177,14 @@ admin_token = "` + adminToken + `"
 	}
 	// Control-plane backups sign PUT/GET/DELETE themselves: prove it against a
 	// real S3 implementation, including a key that needs escaping.
+	// A restore needs an administrator in the backup.
+	admin, err := q.UpsertUser(ctx, store.UpsertUserParams{GithubID: 1, Login: "root"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetUserSuperAdmin(ctx, store.SetUserSuperAdminParams{ID: admin.ID, IsSuperAdmin: true}); err != nil {
+		t.Fatal(err)
+	}
 	backups := backup.NewService(ctx, pool, backup.Options{})
 	if err := backups.SaveConfig(ctx, store.BackupConfig{
 		IntervalHours: 24, RetentionCount: 1, S3Endpoint: s3URL, S3Region: "garage",

@@ -18,6 +18,7 @@ import (
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/backup"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/instance"
 	"github.com/zkingboos/verto/internal/services"
 )
 
@@ -37,15 +38,36 @@ type backupHandler struct {
 }
 
 // MountBackups registers the backup routes. The routes table in permissions.go
-// limits them to super admins: a backup holds every stored credential.
+// limits them to super admins: a backup holds every stored credential. Without
+// sign-in everyone counts as one, so only the page explaining that is served.
 func (h *Handler) MountBackups(r chi.Router, svc *backup.Service) {
 	b := &backupHandler{h: h, svc: svc}
 	r.Get(backupsPath, b.page)
-	r.Post(backupsPath, b.save)
-	r.Post(backupsPath+"/run", b.runNow)
-	r.Post(backupsPath+"/restore", b.restoreUpload)
-	r.Get(backupsPath+"/runs/{id}/download", b.download)
-	r.Post(backupsPath+"/runs/{id}/restore", b.restoreRun)
+	r.Group(func(r chi.Router) {
+		r.Use(requireSignIn)
+		r.Post(backupsPath, b.save)
+		r.Post(backupsPath+"/run", b.runNow)
+		r.Post(backupsPath+"/restore", b.restoreUpload)
+		r.Get(backupsPath+"/runs/{id}/download", b.download)
+		r.Post(backupsPath+"/runs/{id}/restore", b.restoreRun)
+	})
+}
+
+// signInEnforced fails closed when the request carries no instance state.
+func signInEnforced(r *http.Request) bool {
+	st, ok := instance.StateFrom(r.Context())
+	return ok && st.Gate != instance.GateOpen
+}
+
+func requireSignIn(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !signInEnforced(r) {
+			backupFailure(w, r, http.StatusForbidden, "sign_in_required",
+				"backups are unavailable until sign-in is configured: anyone who can reach this instance could download every credential or replace everything")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // firstAccessRestore is the WithRestore handler of the backup engine. Callers
@@ -121,6 +143,14 @@ type BackupProviderView struct {
 
 func (b *backupHandler) page(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if !signInEnforced(r) {
+		// Nothing about the configuration or the history leaves the server.
+		st, _ := instance.StateFrom(ctx)
+		b.h.renderPage(r, w, "BackupsPage", "Backups", "backups", false, httpx.Props{
+			"signInRequired": true, "canSetUpSignIn": st.OnboardingOpen,
+		})
+		return
+	}
 	cfg, err := b.svc.Config(ctx)
 	if err != nil {
 		serverError(w, err)
@@ -373,7 +403,7 @@ func backupError(w http.ResponseWriter, r *http.Request, err error) {
 		status, code, msg = http.StatusUnprocessableEntity, "passphrase_required", err.Error()
 	case errors.Is(err, backup.ErrWrongPassphrase):
 		status, code, msg = http.StatusUnprocessableEntity, "wrong_passphrase", err.Error()
-	case errors.Is(err, backup.ErrInvalidArchive), errors.Is(err, backup.ErrNewerSchema):
+	case errors.Is(err, backup.ErrInvalidArchive), errors.Is(err, backup.ErrNewerSchema), errors.Is(err, backup.ErrNoAdministrator):
 		status, code, msg = http.StatusUnprocessableEntity, "invalid_backup", err.Error()
 	case errors.Is(err, backup.ErrBusy):
 		status, code, msg = http.StatusConflict, "busy", err.Error()

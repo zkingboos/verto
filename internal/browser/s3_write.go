@@ -7,16 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 )
 
 // ErrS3TooLarge is returned by S3ReadObject when the object exceeds the limit.
 var ErrS3TooLarge = errors.New("s3 object is larger than the allowed size")
-
-// s3TransferHTTP has no overall timeout: whole-object transfers are bounded by
-// the caller's context instead of the short limit used for previews.
-var s3TransferHTTP = &http.Client{Transport: http.DefaultTransport}
 
 // S3PutObject uploads body to bucket/key with a single signed PUT.
 func S3PutObject(ctx context.Context, endpoint, region, accessKey, secret, bucket, key, contentType string, body []byte) error {
@@ -83,8 +78,7 @@ func s3Transfer(ctx context.Context, method, endpoint, region, accessKey, secret
 		if method == http.MethodDelete && resp.StatusCode == http.StatusNotFound {
 			return &http.Response{Body: http.NoBody}, nil
 		}
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("s3 %s: HTTP %d: %s", method, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return nil, s3StatusError(method, resp)
 	}
 	return resp, nil
 }

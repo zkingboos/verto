@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zkingboos/verto/internal/backup"
+	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -281,5 +282,65 @@ func TestBackupsFlow(t *testing.T) {
 	}
 	if r := newVisitor(t, base).login("root", "/settings/backups"); r.location != "/settings/backups" {
 		t.Errorf("login of the restored administrator = %d %q", r.status, r.location)
+	}
+}
+
+// Without sign-in everyone is the local operator, a super admin: backups must
+// stay closed, both in open mode and on an instance from before the wizard.
+func TestBackupsNeedSignIn(t *testing.T) {
+	ctx := context.Background()
+	const s3Secret = "s3-secret-value"
+	for name, tc := range map[string]struct {
+		mode     string
+		canSetUp bool
+	}{
+		"open mode":       {config.AuthModeOpen, false},
+		"never set up":    {config.AuthModeAuto, true},
+		"embedded server": {config.AuthModeUnset, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			q, connStr := governanceDB(t)
+			pool, err := pgxpool.New(ctx, connStr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(pool.Close)
+			if _, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "legacy", Cluster: "c", BaseDomain: "*.apps.example.com"}); err != nil {
+				t.Fatal(err)
+			}
+			backups := backup.NewService(ctx, pool, backup.Options{})
+			if err := backups.SaveConfig(ctx, store.BackupConfig{
+				IntervalHours: 24, RetentionCount: 7, S3Endpoint: "https://backups.acme.example.com",
+				S3Bucket: "verto-backups", S3AccessKey: "AK", S3SecretKey: s3Secret,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			srv := NewServer(config.Config{AuthMode: tc.mode, RecipeRoot: testRecipeRoot}, nil, q, nil).WithBackups(backups)
+			v := newVisitor(t, newTestServer(t, srv))
+			if r := v.get("/settings/services"); r.status != http.StatusOK {
+				t.Fatalf("the instance is not open: HTTP %d", r.status)
+			}
+
+			const someRun = "/settings/backups/runs/00000000-0000-0000-0000-000000000001"
+			for _, route := range []string{
+				"POST /settings/backups", "POST /settings/backups/run", "POST /settings/backups/restore",
+				"GET " + someRun + "/download", "POST " + someRun + "/restore",
+			} {
+				method, path, _ := strings.Cut(route, " ")
+				req := mustReq(t, method, v.base+path, nil)
+				req.Header.Set("Accept", "application/json")
+				if r := v.do(req); r.status != http.StatusForbidden || !strings.Contains(r.body, "sign_in_required") {
+					t.Errorf("%s without sign-in: HTTP %d %s", route, r.status, truncate(r.body))
+				}
+			}
+			r := v.get("/settings/backups")
+			page := requirePage(t, r.body, "BackupsPage")
+			if page.Props["signInRequired"] != true || page.Props["canSetUpSignIn"] != tc.canSetUp {
+				t.Errorf("page does not explain the missing sign-in: %v", page.Props)
+			}
+			if page.Props["config"] != nil || page.Props["runs"] != nil || strings.Contains(r.body, "backups.acme.example.com") {
+				t.Error("page reveals the backup settings without sign-in")
+			}
+		})
 	}
 }

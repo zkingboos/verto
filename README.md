@@ -221,11 +221,16 @@ deploy history) in any S3-compatible bucket. No `pg_dump`, WAL archiving or
 sidecar is involved: the central reads every table in one repeatable-read
 transaction and writes one file. The databases *of your apps* are not included.
 
+- **Sign-in first**: without sign-in (`VERTO_AUTH_MODE=open`, or an older
+  instance that never ran the setup) everyone who reaches Verto is an
+  administrator, so backups stay locked until it is configured.
 - **Target**: an existing external `s3` service provider with an access key, or
   dedicated endpoint/region/bucket/keys. Any replica may run the schedule; a
   Postgres advisory lock keeps it to one run per interval, and a failed run is
   retried after 15 minutes. Backups beyond the retention count are deleted from
   S3 (only objects recorded in the history, never anything else in the bucket).
+  Private addresses work, for a self-hosted Garage or MinIO. Link-local and cloud
+  metadata addresses are blocked, and redirects are not followed.
 - **Deduplication**: a scheduled run uploads nothing when the content is the
   same as the newest stored backup, and the history shows it as `skipped`. The
   comparison hashes the plaintext rows, so it also works with encryption, and
@@ -239,7 +244,8 @@ transaction and writes one file. The databases *of your apps* are not included.
   encryption, and keep the passphrase somewhere other than Verto.
 - **Restore** (from S3 or by upload) verifies the whole file first and then
   replaces everything in one transaction, so a bad file changes nothing. A
-  backup from a newer schema is refused. Deploys that were in flight come back
+  backup from a newer schema is refused, and so is one without an active super
+  admin, which would leave nobody able to manage the instance. Deploys that were in flight come back
   as `failed` instead of running again. The backup settings and history belong
   to the instance and are neither stored in a backup nor changed by a restore.
   The same goes for the audit log and redeemed access tickets. The setup token

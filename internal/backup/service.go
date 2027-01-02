@@ -191,12 +191,19 @@ func (s *Service) SaveConfig(ctx context.Context, cfg store.BackupConfig) error 
 			return errors.New("prefix must not contain relative path segments")
 		}
 	}
-	if !cfg.ProviderID.Valid && cfg.S3Endpoint != "" {
+	if cfg.ProviderID.Valid {
+		// The provider's own endpoint and keys are used. Keeping unused ones
+		// would silently bring them back if the provider is deleted.
+		cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey = "", "", "", ""
+	} else if cfg.S3Endpoint != "" {
 		if err := services.ValidateServiceBaseURL(cfg.S3Endpoint); err != nil {
 			return err
 		}
 		if strings.Contains(cfg.S3Endpoint, "@") {
 			return errors.New("S3 endpoint must not embed credentials")
+		}
+		if err := browser.CheckS3Endpoint(cfg.S3Endpoint); err != nil {
+			return err
 		}
 	}
 	if cfg.EncryptionEnabled && len(cfg.EncryptionPassphrase) < 12 {

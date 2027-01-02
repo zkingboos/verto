@@ -101,6 +101,8 @@ type Querier interface {
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	GetWorkspaceAvatarByName(ctx context.Context, name string) (GetWorkspaceAvatarByNameRow, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
+	// A restore must leave someone who can administer the instance.
+	HasActiveSuperAdmin(ctx context.Context) (bool, error)
 	// Whether the instance already holds operator data (an installation that
 	// predates onboarding rather than a fresh one).
 	HasInstanceData(ctx context.Context) (bool, error)

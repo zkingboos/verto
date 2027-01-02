@@ -25,6 +25,10 @@ import (
 // ErrInitialized blocks the first-access restore.
 var ErrInitialized = errors.New("this instance already holds data, so it cannot be restored from the setup page")
 
+// ErrNoAdministrator refuses a restore after which nobody could administer the
+// instance, and nobody could claim it either.
+var ErrNoAdministrator = errors.New("this backup has no active super admin, so nobody could manage the instance after restoring it; nothing was changed")
+
 // ErrBusy is returned while another backup or restore holds the lock.
 var ErrBusy = errors.New("another backup or restore is already running")
 
@@ -219,6 +223,11 @@ func Apply(ctx context.Context, db txBeginner, a *Archive, firstAccess bool) err
 		if _, err := tx.Exec(ctx, "DELETE FROM "+quote(table)+" WHERE NOT ("+filter+")"); err != nil {
 			return fmt.Errorf("filter %s: %w", table, err)
 		}
+	}
+	if ok, err := q.HasActiveSuperAdmin(ctx); err != nil {
+		return fmt.Errorf("check restored administrators: %w", err)
+	} else if !ok {
+		return ErrNoAdministrator
 	}
 	if cfg.ProviderID.Valid {
 		if err := q.RelinkBackupProvider(ctx, cfg.ProviderID); err != nil {

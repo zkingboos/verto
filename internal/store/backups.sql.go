@@ -247,6 +247,18 @@ func (q *Queries) GetScheduledBackupDue(ctx context.Context, arg GetScheduledBac
 	return due, err
 }
 
+const hasActiveSuperAdmin = `-- name: HasActiveSuperAdmin :one
+SELECT EXISTS (SELECT 1 FROM users WHERE is_super_admin AND status = 'active')::boolean AS has_admin
+`
+
+// A restore must leave someone who can administer the instance.
+func (q *Queries) HasActiveSuperAdmin(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasActiveSuperAdmin)
+	var has_admin bool
+	err := row.Scan(&has_admin)
+	return has_admin, err
+}
+
 const isInstanceInitialized = `-- name: IsInstanceInitialized :one
 SELECT (
     EXISTS (SELECT 1 FROM users)

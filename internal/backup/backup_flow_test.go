@@ -281,6 +281,50 @@ func TestInstanceSecretsAndTrailStayLocal(t *testing.T) {
 	}
 }
 
+// A restore nobody could manage afterwards is refused as a whole.
+func TestRestoreNeedsAnActiveSuperAdmin(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, stmt := range map[string]string{
+		"no users":             "DELETE FROM users",
+		"no super admin":       "UPDATE users SET is_super_admin = false",
+		"disabled super admin": "UPDATE users SET status = 'disabled'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, srcQ := newDB(t)
+			seed(t, src, srcQ)
+			check(t, srcQ.UpsertSetting(ctx, store.UpsertSettingParams{Key: "setup_completed", Value: "true"}))
+			_, err := src.Exec(ctx, stmt)
+			check(t, err)
+			data, _, err := backup.Dump(ctx, src)
+			check(t, err)
+
+			used, usedQ := newDB(t)
+			seed(t, used, usedQ)
+			must(usedQ.CreateAgentCommand(ctx, store.CreateAgentCommandParams{Cluster: "cluster-a", Kind: "health", Column3: []byte(`{}`)}))(t)
+			want := contents(t, used)
+			svc := backup.NewService(ctx, used, backup.Options{})
+			if _, err := svc.RestoreUpload(ctx, bytes.NewReader(data), ""); !errors.Is(err, backup.ErrNoAdministrator) {
+				t.Errorf("restore: %v", err)
+			}
+			assertSame(t, want, contents(t, used))
+			var commands int
+			check(t, used.QueryRow(ctx, "SELECT count(*) FROM agent_commands").Scan(&commands))
+			if commands != 1 {
+				t.Error("the refused restore dropped agent commands")
+			}
+
+			empty, _ := newDB(t)
+			want = contents(t, empty)
+			svc = backup.NewService(ctx, empty, backup.Options{})
+			if _, err := svc.RestoreFirstAccess(ctx, bytes.NewReader(data), ""); !errors.Is(err, backup.ErrNoAdministrator) {
+				t.Errorf("first-access restore: %v", err)
+			}
+			assertSame(t, want, contents(t, empty))
+		})
+	}
+}
+
 func TestRestoreDoesNotReplayUnfinishedDeploys(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -543,19 +587,32 @@ func TestServiceProviderTargetSurvivesRestore(t *testing.T) {
 		Endpoint: s3.URL, Column9: creds, Column10: []byte(`{"region":"garage"}`), Enabled: true,
 	}))(t)
 	svc := backup.NewService(ctx, pool, backup.Options{})
-	check(t, svc.SaveConfig(ctx, store.BackupConfig{
-		Enabled: true, IntervalHours: 24, RetentionCount: 7, ProviderID: p.ID, S3Bucket: "verto-backups",
-	}))
+	check(t, svc.SaveConfig(ctx, customTarget(s3)))
+	cfg, err := svc.Config(ctx)
+	check(t, err)
+	cfg.ProviderID = p.ID
+	check(t, svc.SaveConfig(ctx, cfg))
 	run := runManual(t, svc, q)
 	if run.Status != backup.StatusSucceeded {
 		t.Fatalf("run failed: %s", run.ErrorMessage)
 	}
-	_, err := svc.RestoreRun(ctx, run.ID, "")
+	_, err = svc.RestoreRun(ctx, run.ID, "")
 	check(t, err)
-	cfg, err := svc.Config(ctx)
+	cfg, err = svc.Config(ctx)
 	check(t, err)
 	if cfg.ProviderID != p.ID {
 		t.Fatal("restore unlinked the S3 provider from the backup settings")
+	}
+
+	// The custom target saved before is gone, so deleting the provider cannot
+	// bring it back.
+	if cfg.S3Endpoint+cfg.S3Region+cfg.S3AccessKey+cfg.S3SecretKey != "" {
+		t.Errorf("stale custom S3 settings: %+v", cfg)
+	}
+	_, err = pool.Exec(ctx, "DELETE FROM service_providers WHERE id = $1", p.ID)
+	check(t, err)
+	if _, err := svc.StartManual(ctx); !errors.Is(err, backup.ErrNotConfigured) {
+		t.Errorf("backup after deleting the provider: %v", err)
 	}
 }
 
@@ -698,6 +755,7 @@ func TestSaveConfigValidation(t *testing.T) {
 		"retention":            func(c *store.BackupConfig) { c.RetentionCount = 0 },
 		"endpoint scheme":      func(c *store.BackupConfig) { c.S3Endpoint = "file:///etc" },
 		"endpoint credentials": func(c *store.BackupConfig) { c.S3Endpoint = "https://user:pw@backups.acme.example.com" },
+		"metadata endpoint":    func(c *store.BackupConfig) { c.S3Endpoint = "http://169.254.169.254" },
 		"bucket path":          func(c *store.BackupConfig) { c.S3Bucket = "a/b" },
 		"prefix traversal":     func(c *store.BackupConfig) { c.S3Prefix = "a/../b" },
 		"short passphrase":     func(c *store.BackupConfig) { c.EncryptionEnabled, c.EncryptionPassphrase = true, "short" },
