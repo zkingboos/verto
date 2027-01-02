@@ -11,7 +11,6 @@ import (
 
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
-	"github.com/zkingboos/verto/internal/store"
 )
 
 // normalizeManagedDomain validates a registry entry host: an optional "*."
@@ -37,10 +36,9 @@ func (h *Handler) domainsPage(w http.ResponseWriter, r *http.Request) {
 	views := make([]ManagedDomainView, 0, len(domains))
 	for _, d := range domains {
 		views = append(views, ManagedDomainView{
-			ID:       deploy.UUIDString(d.ID),
-			Host:     d.Host,
-			Provider: d.Provider,
-			Added:    timeAgo(d.CreatedAt),
+			ID:    deploy.UUIDString(d.ID),
+			Host:  d.Host,
+			Added: timeAgo(d.CreatedAt),
 		})
 	}
 	h.renderPage(r, w, "DomainsPage", "Domains", "domains", false, httpx.Props{"domains": views})
@@ -58,17 +56,7 @@ func (h *Handler) createManagedDomain(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	provider := strings.TrimSpace(r.FormValue("provider"))
-	if provider == "" {
-		provider = "manual"
-	}
-	if provider != "manual" && provider != "cloudflare" {
-		badRequest(w, "provider must be manual or cloudflare")
-		return
-	}
-	if _, err := h.q.CreateManagedDomain(r.Context(), store.CreateManagedDomainParams{
-		Host: host, Provider: provider,
-	}); err != nil {
+	if _, err := h.q.CreateManagedDomain(r.Context(), host); err != nil {
 		if isUniqueViolation(err) {
 			badRequest(w, "domain "+host+" is already registered")
 			return

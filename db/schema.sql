@@ -254,15 +254,12 @@ CREATE INDEX agent_commands_pending_idx ON agent_commands (cluster, created_at) 
 CREATE INDEX agent_commands_latest_idx ON agent_commands (cluster, kind, completed_at DESC);
 
 -- Pre-registered workspace base domains: hosts the operator pointed at a
--- cluster's ingress (manual DNS record or Cloudflare). Workspace creation only
+-- cluster's ingress. Workspace creation only
 -- accepts hosts from this registry.
 CREATE TABLE managed_domains (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     host       text NOT NULL UNIQUE,
-    cluster    text NOT NULL,
-    provider   text NOT NULL DEFAULT 'manual',
-    created_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT managed_domains_provider_check CHECK (provider IN ('manual', 'cloudflare'))
+    created_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- Central-wide integration settings (interactive UI configuration); values

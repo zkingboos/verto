@@ -35,7 +35,6 @@ import {
   Layout,
   PageBreadcrumb,
   Section,
-  SelectBox,
   Sub,
 } from "../components";
 import {
@@ -60,10 +59,9 @@ export function DomainsPage({ domains = [] }) {
           }
         >
           <div className="mb-4 rounded-lg border border-border/80 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
-            <strong className="font-medium text-foreground">About Cloudflare here:</strong> the DNS
-            label below is metadata only — Verto does{" "}
+            <strong className="font-medium text-foreground">About DNS here:</strong> Verto does{" "}
             <strong className="font-medium text-foreground">not</strong> manage Cloudflare Tunnels
-            or create DNS records. To protect environment URLs with SSO or Email OTP, configure{" "}
+            or create DNS records — point the host at the ingress yourself. To protect environment URLs with SSO or Email OTP, configure{" "}
             <strong className="font-medium text-foreground">Cloudflare Access (Zero Trust)</strong>{" "}
             in{" "}
             <a href="/settings/integrations" className="font-medium text-primary underline underline-offset-2">
@@ -78,7 +76,6 @@ export function DomainsPage({ domains = [] }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>host</TableHead>
-                  <TableHead>dns record label</TableHead>
                   <TableHead>added</TableHead>
                   <TableHead className="w-24" />
                 </TableRow>
@@ -88,21 +85,6 @@ export function DomainsPage({ domains = [] }) {
                   <TableRow key={d.ID}>
                     <TableCell>
                       <Code>{d.Host}</Code>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className="font-mono text-[11px]"
-                        title={
-                          d.Provider === "cloudflare"
-                            ? "Label only — Verto does not manage Cloudflare Tunnels or DNS records automatically."
-                            : "Manually managed DNS record."
-                        }
-                      >
-                        {d.Provider === "cloudflare"
-                          ? "Cloudflare DNS (label only)"
-                          : "manual DNS record"}
-                      </Badge>
                     </TableCell>
                     <TableCell className="text-muted-foreground">{d.Added}</TableCell>
                     <TableCell className="text-right">
@@ -156,17 +138,6 @@ export function DomainsPage({ domains = [] }) {
                 required
                 placeholder="*.a.example.com"
                 autoComplete="off"
-              />
-            </Field>
-            <Field label="DNS record label" htmlFor="provider" className="sm:w-56">
-              <SelectBox
-                id="provider"
-                name="provider"
-                defaultValue="manual"
-                options={[
-                  { value: "manual", label: "manual DNS record" },
-                  { value: "cloudflare", label: "Cloudflare DNS (label only)" },
-                ]}
               />
             </Field>
             <Button type="submit">Register domain</Button>

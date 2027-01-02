@@ -189,10 +189,9 @@ type Chrome struct {
 
 // ManagedDomainView is one pre-registered base domain in the registry page.
 type ManagedDomainView struct {
-	ID       string
-	Host     string
-	Provider string
-	Added    string
+	ID    string
+	Host  string
+	Added string
 }
 
 type ResourceView struct {

@@ -117,8 +117,7 @@ Workspaces can only be created with **pre-existing values**:
   (`ListRegisteredClusters`). Unregistered clusters are rejected server-side.
 - **Base domain**: a drop-down of the **domains registry**
   (`managed_domains` table, UI at **Domains**). Register a wildcard/bare host
-  (`*.a.example.com`) after pointing its DNS record — manual or Cloudflare
-  (`provider` field, ready for future automation) — at the ingress. A domain
+  (`*.a.example.com`) after pointing its DNS record at the ingress. A domain
   is **not bound to a cluster**: the same registered domain can be used by
   workspaces in any cluster, and the automatic hostname carries the cluster
   (`<project>-<environment>-<cluster>.<domain>`) so hosts stay unique across
@@ -141,8 +140,8 @@ recipe manifests.
 
 ### Cloudflare DNS SaaS (planned)
 
-Not implemented yet — the `provider` column (`manual` / `cloudflare`) in the
-domains registry is the hook. Plan, so external projects can
+Not implemented yet (the domains registry has no provider field; it would be
+added with this feature). Plan, so external projects can
 migrate their DNS flow onto Verto:
 
 - **OAuth2 with Cloudflare**: authorization-code flow against

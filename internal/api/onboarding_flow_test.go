@@ -92,7 +92,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	cfg.CentralURL = ts.URL
 
 	// 1. prerequisites first — workspaces can only use pre-registered values:
-	// register the cluster's agent and the base domains (DNS/Cloudflare →
+	// register the cluster's agent and the base domains (DNS →
 	// cluster ingress) through the UI. Domains are not bound to a cluster.
 	postForm(t, ts.URL, "/clusters/preview", url.Values{"cluster": {"onboard-cluster"}}, "Confirm")
 	agentSecret := postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"onboard-cluster"}}, "vt_")
@@ -100,7 +100,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	cfg.AgentToken = agentToken
 	checkUIPage(t, ts.URL, "/clusters", "onboard-cluster")
 	postForm(t, ts.URL, "/settings/domains", url.Values{
-		"host": {"*.ui.example.com"}, "provider": {"cloudflare"},
+		"host": {"*.ui.example.com"},
 	}, "")
 	checkUIPage(t, ts.URL, "/settings/domains", "*.ui.example.com")
 

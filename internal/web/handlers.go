@@ -240,7 +240,7 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 	}
 	// default-domain switcher: any registry domain can be used (domains are
 	// shared across clusters; the cluster is part of the automatic hostname).
-	var allDomains []store.ListManagedDomainsRow
+	var allDomains []store.ManagedDomain
 	if can(r, rbac.WorkspaceUpdate) {
 		if allDomains, err = h.q.ListManagedDomains(r.Context()); err != nil {
 			serverError(w, err)

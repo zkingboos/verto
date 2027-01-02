@@ -29,7 +29,7 @@ type Querier interface {
 	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
 	CreateGrant(ctx context.Context, arg CreateGrantParams) error
 	CreateInvitation(ctx context.Context, arg CreateInvitationParams) (UserInvitation, error)
-	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error)
+	CreateManagedDomain(ctx context.Context, host string) (ManagedDomain, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateOIDCTrustPolicy(ctx context.Context, arg CreateOIDCTrustPolicyParams) (OidcTrustPolicy, error)
 	CreateServiceProvider(ctx context.Context, arg CreateServiceProviderParams) (ServiceProvider, error)
@@ -71,7 +71,7 @@ type Querier interface {
 	GetInvitation(ctx context.Context, id pgtype.UUID) (UserInvitation, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
-	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
+	GetManagedDomainByHost(ctx context.Context, host string) (ManagedDomain, error)
 	GetServiceProvider(ctx context.Context, id pgtype.UUID) (ServiceProvider, error)
 	GetServiceProviderByName(ctx context.Context, name string) (ServiceProvider, error)
 	// Central-wide integration settings (interactive UI configuration). Keys are
@@ -119,7 +119,7 @@ type Querier interface {
 	// Pre-registered workspace base domains (operator-managed DNS/Cloudflare
 	// pointing at a cluster's ingress). Workspace creation only accepts these;
 	// a domain is not bound to a cluster and can serve workspaces on any cluster.
-	ListManagedDomains(ctx context.Context) ([]ListManagedDomainsRow, error)
+	ListManagedDomains(ctx context.Context) ([]ManagedDomain, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListOIDCTrustPoliciesForApp(ctx context.Context, appID pgtype.UUID) ([]ListOIDCTrustPoliciesForAppRow, error)
