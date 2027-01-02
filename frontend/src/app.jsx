@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { createInertiaApp } from "@inertiajs/react";
 import "./app.css";
+import { Toaster } from "@/components/ui/toast";
+import { installFormToasts } from "@/lib/forms";
 
 import * as Workspaces from "./pages/workspaces";
 import * as Environments from "./pages/environments";
@@ -42,7 +44,13 @@ createInertiaApp({
     return page;
   },
   setup({ el, App, props }) {
-    createRoot(el).render(<App {...props} />);
+    installFormToasts();
+    createRoot(el).render(
+      <>
+        <App {...props} />
+        <Toaster />
+      </>,
+    );
   },
   progress: { color: "#f6821f" },
 });

@@ -91,7 +91,7 @@ function UnlockStep() {
         This instance has no administrator yet. To prove that you run it, copy the setup token from the
         server log.
       </StepHeading>
-      <form method="post" action="/onboarding/unlock" className="grid gap-5">
+      <form method="post" action="/onboarding/unlock" className="grid grid-cols-1 gap-5">
         <Field
           label="Setup token"
           htmlFor="setup_token"
@@ -165,7 +165,7 @@ function GitHubStep({ github, setupCompleted }) {
       <StepHeading title="Connect GitHub sign-in">
         People sign in to Verto with their GitHub account, through an OAuth app that you own.
       </StepHeading>
-      <form method="post" action="/onboarding/github" className="grid gap-6">
+      <form method="post" action="/onboarding/github" className="grid grid-cols-1 gap-6">
         <Field
           label={
             <span className="flex items-center gap-2">Public URL {github.publicURLFromEnv ? <FromEnv /> : null}</span>
@@ -197,9 +197,9 @@ function GitHubStep({ github, setupCompleted }) {
             <CopyBox label="Authorization callback URL" value={callback} />
           </div>
         ) : (
-          <div className="grid gap-4 rounded-xl border border-border p-4">
-            <ol className="grid gap-4 text-sm [counter-reset:n]">
-              <li className="grid gap-2">
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-border p-4">
+            <ol className="grid grid-cols-1 gap-4 text-sm [counter-reset:n]">
+              <li className="grid grid-cols-1 gap-2">
                 <span>
                   <b>1.</b> Open GitHub and register a new OAuth app, in your account or organization.
                 </span>
@@ -213,14 +213,14 @@ function GitHubStep({ github, setupCompleted }) {
                   </Button>
                 </div>
               </li>
-              <li className="grid gap-2">
+              <li className="grid grid-cols-1 gap-2">
                 <span>
                   <b>2.</b> Use any name, and paste these two addresses:
                 </span>
                 <CopyBox label="Homepage URL" value={publicURL} />
                 <CopyBox label="Authorization callback URL" value={callback} />
               </li>
-              <li className="grid gap-3">
+              <li className="grid grid-cols-1 gap-3">
                 <span>
                   <b>3.</b> Press “Register application”, then “Generate a new client secret”, and copy both
                   values here.
@@ -363,7 +363,7 @@ function PolicyStep({ registrationMode }) {
         You are the administrator now. Choose what happens when someone new signs in with GitHub. You
         can change this later under Users.
       </StepHeading>
-      <form method="post" action="/onboarding/policy" className="grid gap-6">
+      <form method="post" action="/onboarding/policy" className="grid grid-cols-1 gap-6">
         <RegistrationChoices mode={mode} onChange={setMode} />
         <div className="flex justify-end">
           <Button type="submit">
@@ -397,7 +397,7 @@ export function OnboardingPage({
         <StepRail step={step === "unlock" ? "welcome" : step} />
       </aside>
       <main className="flex justify-center bg-grid p-4 py-8 md:items-start md:p-10 lg:pt-20">
-        <div className="grid w-full max-w-2xl content-start gap-6 rounded-2xl bg-card p-6 shadow-lg ring-1 ring-border/80 md:p-8">
+        <div className="grid w-full max-w-2xl grid-cols-1 content-start gap-6 rounded-2xl bg-card p-6 shadow-lg ring-1 ring-border/80 md:p-8">
           {errorMessage ? <ErrBanner>{errorMessage}</ErrBanner> : null}
           {saved ? <OkBanner>GitHub settings saved.</OkBanner> : null}
           {step === "unlock" ? <UnlockStep /> : null}

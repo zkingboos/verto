@@ -767,8 +767,11 @@ func (h *Handler) agentCensus(ctx context.Context) (AgentCensus, error) {
 	return census, nil
 }
 
+// serverError logs the cause and returns a generic message: error text can
+// carry database or infrastructure detail that must not reach the client.
 func serverError(w http.ResponseWriter, err error) {
-	http.Error(w, "internal error: "+err.Error(), http.StatusInternalServerError)
+	log.Printf("web: internal error: %v", err)
+	http.Error(w, "Something went wrong on the server. Please try again.", http.StatusInternalServerError)
 }
 
 func notFound(w http.ResponseWriter, r *http.Request, err error) {

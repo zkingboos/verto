@@ -188,6 +188,8 @@ func (s *Server) Routes() http.Handler {
 	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes, s.auth, s.settings).
 		WithInstance(s.inst).WithRestore(s.OnboardingRestore)
 	ui := chi.NewRouter()
+	// Outermost, so errors from the middleware below also reach the toast.
+	ui.Use(web.JSONErrors)
 	// Session cookies are SameSite=Lax, which still admits requests from
 	// sibling subdomains, i.e. from the apps Verto hosts.
 	ui.Use(http.NewCrossOriginProtection().Handler)
