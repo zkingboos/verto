@@ -75,9 +75,5 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
 
 - **Cloudflare DNS SaaS via OAuth2** — documented plan (see README
   "Cloudflare DNS SaaS (planned)"); `managed_domains.provider` is the hook.
-- **RLS per-request scoping** — wire handler queries through
-  `store.WithWorkspaceScope` with a `verto_tenant`-derived login (the central
-  currently runs in owner mode; `TestRLSWorkspaceIsolation` already proves the
-  isolation).
 - **Tag `v1`** for the GitHub Action once validated, then pin
   `uses: zkingboos/verto@v1` in production workflows.

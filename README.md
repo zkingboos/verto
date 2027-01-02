@@ -566,10 +566,10 @@ the scope and runs the callback through it — a policy violation aborts the
 whole transaction, which is why each expected-failing write in
 `TestRLSWorkspaceIsolation` runs in its own scoped transaction.
 
-The central keeps running in **owner mode** today (the owner role/superuser
-bypasses RLS), so existing behavior is unchanged; the follow-up path is to run
-per-request work inside `WithWorkspaceScope` with a `verto_tenant`-derived
-login. `TestRLSWorkspaceIsolation` proves the isolation itself: against a real
+The central runs in **owner mode** (the owner role/superuser bypasses RLS) and
+per-request scoping with a restricted login is not planned; the policies stay
+as a schema-level defense tested in isolation. `TestRLSWorkspaceIsolation`
+proves the isolation itself: against a real
 Postgres it creates a login role granted `verto_tenant`, seeds two workspaces
 with rows, scopes a connection to workspace A and asserts it can read/write
 workspace A's rows, cannot insert/update into workspace B (`row-level security`
@@ -631,6 +631,6 @@ docs/               design + UI mock
 Every phase of the roadmap (0–22) is implemented — the per-phase history is
 in [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap
 issue](https://github.com/zkingboos/verto/issues/27) tracks what is open:
-Cloudflare DNS SaaS via OAuth2, RLS per-request scoping, and tagging `v1` for
-the deploy action. GitHub Actions CI runs fmt/vet/generated-drift/frontend-build-drift/tests on
+Cloudflare DNS SaaS via OAuth2 and tagging `v1` for the deploy action. GitHub
+Actions CI runs fmt/vet/generated-drift/frontend-build-drift/tests on
 every push and PR; changes land through reviewed pull requests.
