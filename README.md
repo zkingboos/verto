@@ -247,6 +247,22 @@ Outputs: `deploy-id`, `state` and `url` (central UI page). Extras: `sha`,
 (`internal/action`) against fake centrals: success, failed state, timeout,
 no-wait mode and bad token.
 
+**Testing.** `.github/workflows/action-smoke.yml` runs the whole action
+end-to-end in CI: it boots Postgres (dedicated compose, port 15432), a real
+central and a dry-run agent, seeds workspace/project/environment through the
+UI forms, deploys **through `uses: ./`** and asserts `done` in the queue
+database. Run it locally with
+[wrkflw](https://github.com/bahdotsh/wrkflw) (no containers needed):
+
+```bash
+wrkflw run --runtime emulation .github/workflows/action-smoke.yml
+```
+
+Notes from wiring it: the composite step's `env:` and outputs are not
+propagated by wrkflw's emulation, so the workflow carries the `VERTO_*` inputs
+as workflow-level `env` and asserts `done` via the queue database instead of
+the action outputs; `actionlint` checks the workflow statically.
+
 ### Per-environment integrations
 
 All integrations are configured once on the central; an unset variable simply
