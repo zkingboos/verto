@@ -75,6 +75,7 @@ func (h *Handler) Mount(r chi.Router) {
 	// interactive integration configuration (Cloudflare/GlitchTip/VictoriaMetrics).
 	r.Get("/settings/integrations", h.integrationsPage)
 	r.Post("/settings/integrations", h.saveIntegrations)
+	r.Post("/settings/integrations/disable", h.disableIntegration)
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)

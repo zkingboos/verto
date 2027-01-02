@@ -633,4 +633,71 @@ func TestInteractiveIntegrationsSettings(t *testing.T) {
 	if !strings.Contains(page, dsn) {
 		t.Error("environment page missing the DSN from the interactively-configured GlitchTip")
 	}
+
+	// 6. integrationMeta and origin props reflect live state, and disabling
+	// clears the saved DB keys cleanly.
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/settings/integrations", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Forwarded-Proto", "https")
+	metaResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET integrations with forwarded proto: %v", err)
+	}
+	metaBody, _ := io.ReadAll(metaResp.Body)
+	metaResp.Body.Close()
+	if metaResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET integrations status = %d", metaResp.StatusCode)
+	}
+	metaPage := requirePage(t, string(metaBody), "IntegrationsPage")
+	if got, _ := metaPage.Props["origin"].(string); !strings.HasPrefix(got, "https://") {
+		t.Errorf("origin prop = %q, want https:// prefix from X-Forwarded-Proto", got)
+	}
+	type metaProp struct {
+		ID           string `json:"id"`
+		Active       bool   `json:"active"`
+		DBConfigured bool   `json:"dbConfigured"`
+	}
+	metas := decodeProp[[]metaProp](t, metaPage, "integrationMeta")
+	metaMap := map[string]metaProp{}
+	for _, m := range metas {
+		metaMap[m.ID] = m
+	}
+	if m := metaMap["glitchtip"]; !m.Active || !m.DBConfigured {
+		t.Errorf("glitchtip meta = %+v, want active and dbConfigured", m)
+	}
+	if m := metaMap["cloudflare"]; m.Active || m.DBConfigured {
+		t.Errorf("cloudflare meta = %+v, want inactive", m)
+	}
+
+	// unknown integration rejected.
+	badResp, err := client.Post(ts.URL+"/settings/integrations/disable", "application/x-www-form-urlencoded",
+		strings.NewReader(url.Values{"integration": {"unknown"}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Errorf("disable unknown status = %d, want 400", badResp.StatusCode)
+	}
+
+	// disable glitchtip clears its DB keys.
+	disResp, err := client.Post(ts.URL+"/settings/integrations/disable", "application/x-www-form-urlencoded",
+		strings.NewReader(url.Values{"integration": {"glitchtip"}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	disResp.Body.Close()
+	if disResp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("disable glitchtip status = %d, want 303", disResp.StatusCode)
+	}
+	page = getPage(t, ts.URL+"/settings/integrations")
+	integrationsPage = requirePage(t, page, "IntegrationsPage")
+	metas = decodeProp[[]metaProp](t, integrationsPage, "integrationMeta")
+	for _, m := range metas {
+		if m.ID == "glitchtip" && (m.Active || m.DBConfigured) {
+			t.Errorf("glitchtip meta after disable = %+v, want inactive and not dbConfigured", m)
+		}
+	}
 }
