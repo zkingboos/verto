@@ -51,39 +51,38 @@ func baseEnv(srvURL string) map[string]string {
 }
 
 func TestActionDeployWaitsUntilDone(t *testing.T) {
-	var state atomic.Value
-	state.Store("pending")
-	var posted int
+	var posted, polls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/deploy" {
 			if r.Header.Get("Authorization") != "Bearer vt_action" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			posted++
+			posted.Add(1)
 			_, _ = w.Write([]byte(`{"app":"backend","deploy_id":"dep-1","env":"staging","state":"pending"}`))
 			return
 		}
 		if r.URL.Path == "/api/deploy/dep-1" {
-			_, _ = w.Write([]byte(`{"deploy_id":"dep-1","state":"` + state.Load().(string) + `"}`))
+			state := "done"
+			if polls.Add(1) == 1 {
+				state = "running"
+			}
+			_, _ = w.Write([]byte(`{"deploy_id":"dep-1","state":"` + state + `"}`))
 			return
 		}
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
 
-	// advance the state after the first poll so the script must retry.
-	go func() {
-		state.Store("running")
-		state.Store("done")
-	}()
-
 	code, out, outputs := runScript(t, baseEnv(srv.URL))
 	if code != 0 {
 		t.Fatalf("exit %d, out: %s", code, out)
 	}
-	if posted != 1 {
-		t.Errorf("POST /api/deploy called %d times, want 1", posted)
+	if got := posted.Load(); got != 1 {
+		t.Errorf("POST /api/deploy called %d times, want 1", got)
+	}
+	if got := polls.Load(); got < 2 {
+		t.Errorf("GET /api/deploy/dep-1 polled %d times, want at least 2", got)
 	}
 	for _, want := range []string{"deploy-id=dep-1", "state=done", "url=" + srv.URL + "/deploys/dep-1"} {
 		if !strings.Contains(outputs, want) {

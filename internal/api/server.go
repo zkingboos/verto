@@ -176,7 +176,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		"app":             res.AppName,
 		"env":             res.EnvName,
 		"state":           res.State,
-		"environment_url": "http://" + deploy.EnvHostname(res.BaseDomain, res.AppName, res.EnvName, res.Cluster),
+		"environment_url": deploy.EnvironmentURL(res.BaseDomain, res.AppName, res.EnvName, res.Cluster),
 	})
 }
 
@@ -225,7 +225,7 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 		"sha":             dep.Sha,
 		"image":           dep.Image,
 		"state":           dep.State,
-		"environment_url": "http://" + deploy.EnvHostname(dep.BaseDomain, dep.AppName, dep.EnvName, dep.Cluster),
+		"environment_url": deploy.EnvironmentURL(dep.BaseDomain, dep.AppName, dep.EnvName, dep.Cluster),
 		"events":          eventViews,
 	})
 }

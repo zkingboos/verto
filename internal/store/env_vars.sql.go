@@ -26,47 +26,6 @@ func (q *Queries) DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvir
 	return err
 }
 
-const getEnvironmentByNameWithDomain = `-- name: GetEnvironmentByNameWithDomain :one
-SELECT e.id, e.app_id, e.name, e.namespace, e.mode, w.base_domain, w.cluster
-FROM environments e
-JOIN apps a ON a.id = e.app_id
-JOIN workspaces w ON w.id = a.workspace_id
-WHERE e.app_id = $1 AND e.name = $2
-`
-
-type GetEnvironmentByNameWithDomainParams struct {
-	AppID pgtype.UUID
-	Name  string
-}
-
-type GetEnvironmentByNameWithDomainRow struct {
-	ID         pgtype.UUID
-	AppID      pgtype.UUID
-	Name       string
-	Namespace  string
-	Mode       string
-	BaseDomain string
-	Cluster    string
-}
-
-// Environment lookup that also carries the workspace base domain and cluster
-// (the automatic public hostname is
-// <app>-<env>-<cluster>.<base domain>).
-func (q *Queries) GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error) {
-	row := q.db.QueryRow(ctx, getEnvironmentByNameWithDomain, arg.AppID, arg.Name)
-	var i GetEnvironmentByNameWithDomainRow
-	err := row.Scan(
-		&i.ID,
-		&i.AppID,
-		&i.Name,
-		&i.Namespace,
-		&i.Mode,
-		&i.BaseDomain,
-		&i.Cluster,
-	)
-	return i, err
-}
-
 const listEnvironmentVariablesForEnvironment = `-- name: ListEnvironmentVariablesForEnvironment :many
 SELECT id, environment_id, workspace_id, key, value, created_at, updated_at
 FROM environment_variables

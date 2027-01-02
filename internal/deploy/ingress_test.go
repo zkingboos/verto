@@ -22,6 +22,12 @@ func TestEnvHostname(t *testing.T) {
 	}
 }
 
+func TestEnvironmentURL(t *testing.T) {
+	if got, want := EnvironmentURL("*.acme.example.com", "api", "production", "c1"), "http://api-production-c1.acme.example.com"; got != want {
+		t.Errorf("EnvironmentURL = %q, want %q", got, want)
+	}
+}
+
 func TestServiceTarget(t *testing.T) {
 	manifests := []Manifest{
 		{Name: "deployment.yaml", Content: "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n"},
