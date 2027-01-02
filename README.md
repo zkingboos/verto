@@ -4,7 +4,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status:** Phases 0–21 implemented — history and current state live in
+> **Status:** Phases 0–22 implemented — history and current state live in
 > [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap issue](https://github.com/zkingboos/verto/issues/27);
 > changes land through reviewed pull requests. Full design in
 > [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
@@ -628,9 +628,9 @@ docs/               design + UI mock
 
 ## Next phases
 
-Every phase of the roadmap (0–21) is implemented — the per-phase history is
+Every phase of the roadmap (0–22) is implemented — the per-phase history is
 in [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap
 issue](https://github.com/zkingboos/verto/issues/27) tracks what is open:
 Cloudflare DNS SaaS via OAuth2, RLS per-request scoping, and tagging `v1` for
-the deploy action. GitHub Actions CI runs fmt/vet/generated-drift/tests on
+the deploy action. GitHub Actions CI runs fmt/vet/generated-drift/frontend-build-drift/tests on
 every push and PR; changes land through reviewed pull requests.

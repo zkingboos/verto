@@ -3,7 +3,7 @@
 The living status lives here (and in the [roadmap issue](https://github.com/zkingboos/verto/issues/27)),
 not in the README. This file is updated whenever a phase lands.
 
-## Current state (Phases 0–21 + extras)
+## Current state (Phases 0–22 + extras)
 
 The central→queue→agent→apply flow is proven against **two real k3d clusters**;
 onboarding happens entirely through the UI (GitHub login). Highlights:
@@ -35,7 +35,8 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
 - **Database**: row-level security per workspace (denormalized `workspace_id`,
   fail-closed policies, proven by `TestRLSWorkspaceIsolation` against a real
   restricted role); the central runs in owner mode today.
-- **CI/CD**: GitHub Actions (fmt/vet/generated-drift/tests) on every push/PR;
+- **UI stack**: React 19 + Inertia (`oullin/inertia-go`) + Tailwind CSS v4, built with Vite into committed assets embedded in the single Go binary (no Node at runtime).
+- **CI/CD**: GitHub Actions (fmt/vet/sqlc drift/frontend build drift/tests) on every push/PR;
   the repo doubles as the reusable action `uses: zkingboos/verto` for
   one-step deploys from any workflow.
 
@@ -65,6 +66,7 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
 | 19 | GitHub-driven onboarding (realms + repositories) | `a1b1293` |
 | 20 | Domains registry + strict pre-registered drop-downs | `e046d2c` |
 | 21 | Projects grouping + workspace default-domain switcher + Cloudflare DNS SaaS plan | `4532f7e` |
+| 22 | React + Inertia + Tailwind UI with committed Vite build embedded in the binary | `e541892` |
 | — | `deploy/` → `examples/` rename | `2a61078` |
 | — | Deploy straight from the Kubernetes manifests folder | `f0f27ac` |
 | — | Reusable GitHub Action (`uses: zkingboos/verto`) | `39a0378` (PR #2) |
