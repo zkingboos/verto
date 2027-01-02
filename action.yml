@@ -1,0 +1,67 @@
+name: 'Verto Deploy'
+description: >
+  Deploy to a Verto central with one step: POSTs the deploy and (by default)
+  waits until the environment reaches done. Add it to any workflow with
+  uses: zkingboos/verto — the only setup is a deploy token secret.
+branding:
+  icon: 'upload-cloud'
+  color: 'blue'
+
+inputs:
+  central:
+    description: 'Verto central base URL (e.g. https://verto.example.com)'
+    required: true
+  token:
+    description: 'Deploy token (Verto UI → project → Deploy tokens)'
+    required: true
+  environment:
+    description: 'Environment name to deploy'
+    required: true
+  image:
+    description: 'Container image to deploy (registry/repo:tag)'
+    required: true
+  sha:
+    description: 'Commit SHA to record (defaults to github.sha)'
+    required: false
+    default: ${{ github.sha }}
+  actor:
+    description: 'Who is deploying (defaults to github.actor)'
+    required: false
+    default: ${{ github.actor }}
+  wait:
+    description: 'Wait for the deploy to reach done (true/false)'
+    required: false
+    default: 'true'
+  timeout-seconds:
+    description: 'Max seconds to wait for done when wait=true'
+    required: false
+    default: '900'
+  poll-seconds:
+    description: 'Seconds between status polls when wait=true'
+    required: false
+    default: '5'
+
+outputs:
+  deploy-id:
+    description: 'Verto deploy ID'
+  state:
+    description: 'Final deploy state (done when the action succeeds)'
+  url:
+    description: 'Central UI page for the deploy'
+
+runs:
+  using: composite
+  steps:
+    - id: deploy
+      shell: bash
+      env:
+        VERTO_CENTRAL: ${{ inputs.central }}
+        VERTO_TOKEN: ${{ inputs.token }}
+        VERTO_ENVIRONMENT: ${{ inputs.environment }}
+        VERTO_IMAGE: ${{ inputs.image }}
+        VERTO_SHA: ${{ inputs.sha }}
+        VERTO_ACTOR: ${{ inputs.actor }}
+        VERTO_WAIT: ${{ inputs.wait }}
+        VERTO_TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+        VERTO_POLL_SECONDS: ${{ inputs.poll-seconds }}
+      run: ${{ github.action_path }}/scripts/action-deploy.sh

@@ -217,6 +217,33 @@ path accepts both:
 Both work with the disk source and the GitHub source
 (`TestFileSourceManifestsDirectory`, `TestGitHubSourceManifestsDirectory`).
 
+### GitHub Action: `uses: zkingboos/verto`
+
+The repo is also a reusable composite action (`action.yml` at the root), so
+any workflow deploys with one step — build + push + POST, nothing else:
+
+```yaml
+deploy:
+  runs-on: ubuntu-latest
+  needs: build
+  steps:
+    - uses: actions/checkout@v5
+    - uses: zkingboos/verto@main   # pin a tag (v0.1.0+) for production
+      with:
+        central: https://verto.example.com
+        token: ${{ secrets.VERTO_TOKEN }}   # Verto UI → project → Deploy tokens
+        environment: staging
+        image: registry.example.com/acme/backend:${{ github.sha }}
+```
+
+By default it waits until the deploy reaches `done` (failing the step on
+`failed`/`superseded` or timeout); `wait: false` fires the deploy and returns.
+Outputs: `deploy-id`, `state` and `url` (central UI page). Extras: `sha`,
+`actor`, `timeout-seconds`, `poll-seconds`. The entrypoint
+(`scripts/action-deploy.sh`, bash + curl only) is covered by CI
+(`internal/action`) against fake centrals: success, failed state, timeout,
+no-wait mode and bad token.
+
 ### Per-environment integrations
 
 All integrations are configured once on the central; an unset variable simply
