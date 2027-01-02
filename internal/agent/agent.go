@@ -6,16 +6,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/services"
 	"gopkg.in/yaml.v3"
 )
 
@@ -93,7 +96,7 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	a.report(ctx, job, deploy.StateRunning, "job received, applying manifests")
 	fullImage := resolveFullImage(job.Image, job.Sha)
 
-	if err := a.ensureNamespace(ctx, job.Namespace); err != nil {
+	if err := a.ensureOwnedNamespace(ctx, job.Namespace, job.WorkspaceID); err != nil {
 		a.report(ctx, job, deploy.StateFailed, "namespace failed: "+err.Error())
 		return err
 	}
@@ -148,23 +151,168 @@ func (a *Agent) kubectl(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, "kubectl", full...)
 }
 
-// ensureNamespace creates the job namespace when missing (idempotent).
-func (a *Agent) ensureNamespace(ctx context.Context, ns string) error {
-	if a.cfg.DryRun || ns == "" {
+// ownerLabel marks the workspace that owns a namespace. The central refuses
+// cross-workspace deploys; the agent re-checks on the cluster so a stale or
+// forged job can never write into a namespace labeled for another workspace.
+const ownerLabel = "verto.dev/workspace-id"
+
+var k8sLabelValuePattern = regexp.MustCompile(`^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$`)
+
+// ensurePlainNamespace creates a namespace without ownership assertions (used
+// for shared cluster operations such as registry pull secret sync).
+func (a *Agent) ensurePlainNamespace(ctx context.Context, ns string) error {
+	if err := services.ValidateK8sName(ns); err != nil {
+		return err
+	}
+	if a.cfg.DryRun {
 		return nil
 	}
-	cmd := a.kubectl(ctx, "get", "namespace", "--", ns)
-	if err := cmd.Run(); err == nil {
-		return nil // already exists
+	if err := a.kubectl(ctx, "get", "namespace", "--", ns).Run(); err == nil {
+		return nil
 	}
 	out, err := a.kubectl(ctx, "create", "namespace", "--", ns).CombinedOutput()
 	if err != nil {
+		if err2 := a.kubectl(ctx, "get", "namespace", "--", ns).Run(); err2 == nil {
+			return nil
+		}
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
 
+// ensureOwnedNamespace fails closed on empty/invalid namespace or workspace ID,
+// creates the job namespace when missing (idempotent), labels it with the
+// owning workspace, and refuses namespaces owned by another workspace.
+// Namespaces that predate the label are adopted by the first job that uses
+// them.
+func (a *Agent) ensureOwnedNamespace(ctx context.Context, ns, workspaceID string) error {
+	if err := services.ValidateK8sName(ns); err != nil {
+		return fmt.Errorf("namespace required for deploy: %w", err)
+	}
+	if !k8sLabelValuePattern.MatchString(workspaceID) {
+		return fmt.Errorf("invalid or empty workspace_id %q for deploy", workspaceID)
+	}
+	if a.cfg.DryRun {
+		return nil
+	}
+	owner, exists, err := a.namespaceOwner(ctx, ns)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		manifest := fmt.Sprintf("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n  labels:\n    %s: %q\n", ns, ownerLabel, workspaceID)
+		cmd := a.kubectl(ctx, "create", "-f", "-")
+		cmd.Stdin = strings.NewReader(manifest)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			// lost a creation race: re-check ownership; if an unlabeled
+			// namespace won the race, fall through to label/adopt it.
+			owner, exists, err2 := a.namespaceOwner(ctx, ns)
+			if err2 != nil || !exists {
+				return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+			}
+			if err := checkNamespaceOwner(ns, owner, workspaceID); err != nil {
+				return err
+			}
+			if owner != "" {
+				return nil
+			}
+		} else {
+			return nil
+		}
+	}
+	if err := checkNamespaceOwner(ns, owner, workspaceID); err != nil {
+		return err
+	}
+	if owner == "" {
+		if out, err := a.kubectl(ctx, "label", "namespace", "--", ns, ownerLabel+"="+workspaceID).CombinedOutput(); err != nil {
+			// Lost a labeling race: check whether another workspace claimed it.
+			if owner2, exists2, err2 := a.namespaceOwner(ctx, ns); err2 == nil && exists2 {
+				if err := checkNamespaceOwner(ns, owner2, workspaceID); err != nil {
+					return err
+				}
+				if owner2 == workspaceID {
+					return nil
+				}
+			}
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
+// checkNamespaceOwner refuses to write into a namespace labeled for another
+// workspace. An unlabeled namespace is adoptable.
+func checkNamespaceOwner(ns, owner, workspaceID string) error {
+	if owner != "" && owner != workspaceID {
+		return fmt.Errorf("namespace %s belongs to another workspace, refusing to deploy into it", ns)
+	}
+	return nil
+}
+
+func (a *Agent) namespaceOwner(ctx context.Context, ns string) (owner string, exists bool, err error) {
+	out, err := a.kubectl(ctx, "get", "namespace", "-o", `jsonpath={.metadata.labels.verto\.dev/workspace-id}`, "--", ns).CombinedOutput()
+	if err != nil {
+		if strings.Contains(string(out), "NotFound") {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), true, nil
+}
+
+// validateManifestForNamespace rejects invalid YAML, cluster-scoped Namespace
+// objects (including inside List items), and objects targeting a different
+// namespace than ns.
+func validateManifestForNamespace(ns, content string) error {
+	if err := services.ValidateK8sName(ns); err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(strings.NewReader(content))
+	for {
+		var doc map[string]any
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("invalid manifest YAML: %w", err)
+		}
+		if len(doc) == 0 {
+			continue
+		}
+		if err := validateK8sObject(ns, doc); err != nil {
+			return err
+		}
+	}
+}
+
+func validateK8sObject(ns string, obj map[string]any) error {
+	kind, _ := obj["kind"].(string)
+	meta, _ := obj["metadata"].(map[string]any)
+	name, _ := meta["name"].(string)
+	objNS, _ := meta["namespace"].(string)
+	if strings.EqualFold(strings.TrimSpace(kind), "Namespace") {
+		return fmt.Errorf("manifest must not declare cluster-scoped kind Namespace (%q)", name)
+	}
+	if objNS != "" && objNS != ns {
+		return fmt.Errorf("manifest %s/%s targets namespace %q instead of %q", kind, name, objNS, ns)
+	}
+	if items, ok := obj["items"].([]any); ok {
+		for _, raw := range items {
+			if item, ok := raw.(map[string]any); ok {
+				if err := validateK8sObject(ns, item); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (a *Agent) applyManifest(ctx context.Context, ns, content string) error {
+	if err := validateManifestForNamespace(ns, content); err != nil {
+		return err
+	}
 	if a.cfg.DryRun {
 		time.Sleep(300 * time.Millisecond)
 		return nil

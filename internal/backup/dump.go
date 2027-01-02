@@ -194,11 +194,15 @@ func Apply(ctx context.Context, db txBeginner, a *Archive, firstAccess bool) err
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("read backup settings: %w", err)
 	}
+	if _, err := tx.Exec(ctx, "SET LOCAL verto.restore_mode = 'on'"); err != nil {
+		return fmt.Errorf("enable restore mode: %w", err)
+	}
 	for _, table := range slices.Backward(replaced) {
 		if _, err := tx.Exec(ctx, "DELETE FROM "+quote(table)); err != nil {
 			return fmt.Errorf("clear %s: %w", table, err)
 		}
 	}
+	hasNamespaceOwners := false
 	next := 0
 	err = a.walk(func(_ string, r io.Reader) error {
 		if next >= len(a.Manifest.Tables) {
@@ -206,6 +210,9 @@ func Apply(ctx context.Context, db txBeginner, a *Archive, firstAccess bool) err
 		}
 		t := a.Manifest.Tables[next]
 		next++
+		if t.Name == "namespace_owners" {
+			hasNamespaceOwners = true
+		}
 		tag, err := tx.Conn().PgConn().CopyFrom(ctx, r,
 			"COPY "+quote(t.Name)+" ("+quoteAll(t.Columns)+") FROM STDIN")
 		if err != nil {
@@ -218,6 +225,14 @@ func Apply(ctx context.Context, db txBeginner, a *Archive, firstAccess bool) err
 	})
 	if err != nil {
 		return err
+	}
+	if _, err := tx.Exec(ctx, "SET LOCAL verto.restore_mode = 'off'"); err != nil {
+		return fmt.Errorf("disable restore mode: %w", err)
+	}
+	if a.Manifest.SchemaVersion < 22 || !hasNamespaceOwners {
+		if err := q.BackfillNamespaceOwners(ctx); err != nil {
+			return fmt.Errorf("backfill namespace ownership: %w", err)
+		}
 	}
 	for table, filter := range rowFilters {
 		if _, err := tx.Exec(ctx, "DELETE FROM "+quote(table)+" WHERE NOT ("+filter+")"); err != nil {
@@ -246,7 +261,7 @@ func Apply(ctx context.Context, db txBeginner, a *Archive, firstAccess bool) err
 // loadError reports rows the database refused as an archive problem.
 func loadError(table string, err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23")) {
+	if errors.As(err, &pgErr) && (strings.HasPrefix(pgErr.Code, "22") || strings.HasPrefix(pgErr.Code, "23") || strings.HasPrefix(pgErr.Code, "VN")) {
 		return fmt.Errorf("%w: table %q was rejected by the database: %s", ErrInvalidArchive, table, pgErr.Message)
 	}
 	return fmt.Errorf("load %s: %w", table, err)

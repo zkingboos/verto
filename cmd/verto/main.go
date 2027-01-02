@@ -65,6 +65,14 @@ func serve(ctx context.Context, cfg config.Config) error {
 	defer pool.Close()
 
 	q := store.New(pool)
+	if conflicts, err := q.ListNamespaceConflicts(ctx); err != nil {
+		log.Printf("namespace ownership: listing conflicts: %v", err)
+	} else {
+		for _, c := range conflicts {
+			log.Printf("namespace ownership conflict: environment %s/%s/%s uses namespace %q on cluster %q owned by workspace %q; deploys of this environment are refused until it moves to another namespace",
+				c.WorkspaceName, c.AppName, c.EnvironmentName, c.Namespace, c.Cluster, c.OwnerWorkspaceName)
+		}
+	}
 	svc := deploy.NewService(q)
 	recipes, err := instance.NewRecipeSource(q, cfg)
 	if err != nil {

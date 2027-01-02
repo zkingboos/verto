@@ -89,6 +89,44 @@ func ForgeSetting(t *testing.T, data []byte, key, value string) []byte {
 	})
 }
 
+// ForgePre0022 builds a valid schema-21 archive from a dump by omitting
+// namespace_owners and setting SchemaVersion to 21 without mutating Tables.
+func ForgePre0022(t *testing.T, data []byte) []byte {
+	t.Helper()
+	a, err := OpenArchive(data, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := newArchiveWriter(21, a.Manifest.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := 0
+	err = a.walk(func(_ string, r io.Reader) error {
+		if i >= len(a.Manifest.Tables) {
+			return nil
+		}
+		body, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		tm := a.Manifest.Tables[i]
+		i++
+		if tm.Name == "namespace_owners" {
+			return nil
+		}
+		return w.addTable(tm.Name, tm.Columns, tm.Rows, body)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 // ArchiveText returns the rows of every table in the archive.
 func ArchiveText(t *testing.T, data []byte) string {
 	var all bytes.Buffer

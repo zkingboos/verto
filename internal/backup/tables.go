@@ -16,6 +16,7 @@ var Tables = []string{
 	"managed_domains",
 	"service_providers",
 	"workspaces",
+	"namespace_owners",
 	"apps",
 	"user_invitations",
 	"permission_grants",

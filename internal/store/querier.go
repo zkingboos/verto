@@ -13,6 +13,10 @@ import (
 type Querier interface {
 	AcceptInvitation(ctx context.Context, arg AcceptInvitationParams) error
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
+	// Backfill namespace ownership after restoring a pre-0022 backup archive.
+	BackfillNamespaceOwners(ctx context.Context) error
+	// First workspace to use a namespace owns it; a no-op when already owned.
+	ClaimNamespace(ctx context.Context, arg ClaimNamespaceParams) error
 	ClaimNextAgentCommand(ctx context.Context, cluster string) (AgentCommand, error)
 	// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
@@ -82,12 +86,16 @@ type Querier interface {
 	GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error)
 	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	// Ownership of the namespace an environment deploys into (zero rows when
+	// the namespace is unowned).
+	GetEnvironmentNamespaceOwner(ctx context.Context, id pgtype.UUID) (GetEnvironmentNamespaceOwnerRow, error)
 	GetInvitation(ctx context.Context, id pgtype.UUID) (UserInvitation, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
 	// The newest backup that still exists in the target.
 	GetLatestStoredBackupRun(ctx context.Context, arg GetLatestStoredBackupRunParams) (BackupRun, error)
 	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
+	GetNamespaceOwner(ctx context.Context, arg GetNamespaceOwnerParams) (GetNamespaceOwnerRow, error)
 	// Due when no scheduled run exists, the last one is older than the interval,
 	// or the last one failed and the retry delay has passed. Uses the database
 	// clock so replicas with skewed clocks agree.
@@ -110,6 +118,8 @@ type Querier interface {
 	InsertSettingIfAbsent(ctx context.Context, arg InsertSettingIfAbsentParams) error
 	// First-access restore is only possible while this is false.
 	IsInstanceInitialized(ctx context.Context) (bool, error)
+	// Non-leaking check usable by RLS-scoped verto_tenant connections.
+	IsNamespaceAvailable(ctx context.Context, arg IsNamespaceAvailableParams) (bool, error)
 	// Verto-native access (ForwardAuth) hostname resolution.
 	// Candidate environments for a public hostname: those owning it as a custom
 	// domain, plus every environment under a base domain the host belongs to. The
@@ -149,6 +159,9 @@ type Querier interface {
 	ListManagedDomains(ctx context.Context) ([]ListManagedDomainsRow, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
+	// Environments that use a namespace owned by a different workspace
+	// (pre-existing conflicts from before ownership was enforced).
+	ListNamespaceConflicts(ctx context.Context) ([]ListNamespaceConflictsRow, error)
 	ListOIDCTrustPoliciesForApp(ctx context.Context, appID pgtype.UUID) ([]ListOIDCTrustPoliciesForAppRow, error)
 	ListPendingInvitations(ctx context.Context) ([]UserInvitation, error)
 	// Successful, not yet pruned runs of the current target beyond the newest N.

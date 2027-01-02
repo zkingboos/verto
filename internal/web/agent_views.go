@@ -169,6 +169,21 @@ func (h *Handler) syncCluster(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/clusters")
 }
 
+// requireNamespaceOwnership blocks live cluster reads for environments whose
+// namespace belongs to another workspace on the cluster.
+func (h *Handler) requireNamespaceOwnership(w http.ResponseWriter, r *http.Request, env store.Environment) bool {
+	owns, err := h.q.EnvironmentOwnsNamespace(r.Context(), env.ID)
+	if err != nil {
+		serverError(w, err)
+		return false
+	}
+	if !owns {
+		http.Error(w, store.ErrNamespaceOwned.Error(), http.StatusConflict)
+		return false
+	}
+	return true
+}
+
 func (h *Handler) refreshHealth(w http.ResponseWriter, r *http.Request) {
 	wsName := chi.URLParam(r, "workspace")
 	appName := chi.URLParam(r, "app")
@@ -176,6 +191,9 @@ func (h *Handler) refreshHealth(w http.ResponseWriter, r *http.Request) {
 	ws, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
 	if err != nil {
 		notFound(w, r, err)
+		return
+	}
+	if !h.requireNamespaceOwnership(w, r, env) {
 		return
 	}
 	if _, err := h.enqueueAndWait(r.Context(), ws.Cluster, agentrpc.KindHealth,
@@ -192,6 +210,9 @@ func (h *Handler) refreshSecrets(w http.ResponseWriter, r *http.Request) {
 	ws, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
 	if err != nil {
 		notFound(w, r, err)
+		return
+	}
+	if !h.requireNamespaceOwnership(w, r, env) {
 		return
 	}
 	if _, err := h.enqueueAndWait(r.Context(), ws.Cluster, agentrpc.KindSecrets,
@@ -214,6 +235,9 @@ func (h *Handler) podPage(w http.ResponseWriter, r *http.Request) {
 	ws, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
 	if err != nil {
 		notFound(w, r, err)
+		return
+	}
+	if !h.requireNamespaceOwnership(w, r, env) {
 		return
 	}
 	if len(podName) > 253 || !podNamePattern.MatchString(podName) {

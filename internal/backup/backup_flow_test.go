@@ -861,3 +861,97 @@ func TestScheduledBackupSkipsUnchangedContent(t *testing.T) {
 		t.Fatalf("manual run: %s", run.Status)
 	}
 }
+
+func TestBackupRestoreWithNamespaceConflict(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	src, srcQ := newDB(t)
+	seed(t, src, srcQ)
+
+	// Add a second workspace with a pre-existing conflict in acme-staging.
+	wsB := must(srcQ.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "globex", Cluster: "cluster-a", BaseDomain: "*.globex.example.com"}))(t)
+	appB := must(srcQ.CreateApp(ctx, store.CreateAppParams{
+		WorkspaceID: wsB.ID, Name: "shop", Repo: "globex/shop", RecipePath: "deploy.yaml", Image: "img",
+	}))(t)
+	_, err := src.Exec(ctx, "SET session_replication_role = replica")
+	check(t, err)
+	_, err = src.Exec(ctx, `INSERT INTO environments (app_id, workspace_id, name, namespace, mode) VALUES ($1, $2, 'staging', 'acme-staging', 'auto')`, appB.ID, wsB.ID)
+	check(t, err)
+	_, err = src.Exec(ctx, "SET session_replication_role = origin")
+	check(t, err)
+
+	want := contents(t, src)
+	plain, _, err := backup.Dump(ctx, src)
+	check(t, err)
+
+	// Fresh restore.
+	dst, dstQ := newDB(t)
+	_, err = backup.NewService(ctx, dst, backup.Options{}).RestoreFirstAccess(ctx, bytes.NewReader(plain), "")
+	check(t, err)
+	assertSame(t, want, contents(t, dst))
+	conflicts, err := dstQ.ListNamespaceConflicts(ctx)
+	check(t, err)
+	if len(conflicts) != 1 || conflicts[0].WorkspaceName != "globex" || conflicts[0].OwnerWorkspaceName != "acme" {
+		t.Fatalf("restored conflicts = %+v", conflicts)
+	}
+
+	// In-place restore over existing state.
+	_, err = backup.NewService(ctx, src, backup.Options{}).RestoreUpload(ctx, bytes.NewReader(plain), "")
+	check(t, err)
+	assertSame(t, want, contents(t, src))
+}
+
+func TestRestorePre0022SharedNamespaces(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	// Build a schema-21 archive (no namespace_owners table) without mutating global backup.Tables.
+	srcDB, srcQ := newDB(t)
+	check(t, srcQ.UpsertSetting(ctx, store.UpsertSettingParams{Key: "setup_completed", Value: "true"}))
+	for _, stmt := range []string{
+		`INSERT INTO users (github_id, login, is_super_admin) VALUES (1, 'admin', true)`,
+		`INSERT INTO workspaces (id, name, cluster, base_domain) VALUES
+			('00000000-0000-0000-0000-00000000000a', 'old-ws', 'c1', '*.a.example.com'),
+			('00000000-0000-0000-0000-00000000000b', 'new-ws', 'c1', '*.b.example.com')`,
+		`INSERT INTO apps (id, workspace_id, name, repo, image) VALUES
+			('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'app', 'o/a', 'img'),
+			('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'app', 'o/b', 'img')`,
+		`SET session_replication_role = replica`,
+		`INSERT INTO environments (id, app_id, workspace_id, name, namespace, created_at) VALUES
+			('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-00000000000b', 'prod', 'SHARED', now() - interval '1 day'),
+			('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-00000000000a', 'prod', 'shared', now() - interval '10 days')`,
+		`SET session_replication_role = origin`,
+	} {
+		if _, err := srcDB.Exec(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	raw, _, err := backup.Dump(ctx, srcDB)
+	check(t, err)
+	archive := backup.ForgePre0022(t, raw)
+
+	dst, dstQ := newDB(t)
+	_, err = backup.NewService(ctx, dst, backup.Options{}).RestoreFirstAccess(ctx, bytes.NewReader(archive), "")
+	check(t, err)
+
+	var envCount int
+	check(t, dst.QueryRow(ctx, "SELECT count(*) FROM environments").Scan(&envCount))
+	if envCount != 2 {
+		t.Fatalf("restored environments = %d, want 2", envCount)
+	}
+	owner, err := dstQ.GetNamespaceOwner(ctx, store.GetNamespaceOwnerParams{Cluster: "c1", Namespace: "shared"})
+	check(t, err)
+	if owner.WorkspaceName != "old-ws" {
+		t.Fatalf("backfilled owner = %+v, want old-ws", owner)
+	}
+	conflicts, err := dstQ.ListNamespaceConflicts(ctx)
+	check(t, err)
+	if len(conflicts) != 1 || conflicts[0].WorkspaceName != "new-ws" || conflicts[0].OwnerWorkspaceName != "old-ws" {
+		t.Fatalf("conflicts after pre-0022 restore = %+v", conflicts)
+	}
+	oldEnv := pgtype.UUID{Bytes: [16]byte{15: 0xe1}, Valid: true}
+	newEnv := pgtype.UUID{Bytes: [16]byte{15: 0xe2}, Valid: true}
+	check(t, dstQ.EnsureNamespaceOwnership(ctx, oldEnv))
+	if err := dstQ.EnsureNamespaceOwnership(ctx, newEnv); !errors.Is(err, store.ErrNamespaceOwned) {
+		t.Fatalf("conflicting env after pre-0022 restore = %v, want ErrNamespaceOwned", err)
+	}
+}

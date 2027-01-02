@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -15,6 +16,7 @@ import (
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/rbac"
+	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -63,6 +65,10 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	if namespace == "" {
 		namespace = wsName + "-" + name
+	}
+	if msg := h.namespaceProblem(r.Context(), wsName, namespace); msg != "" {
+		badRequest(w, msg)
+		return
 	}
 	h.renderPage(r, w, "ConfirmEnvironment", "Confirm environment", "workspaces", false, httpx.Props{
 		"wsName":        wsName,
@@ -117,6 +123,10 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	if namespace == "" {
 		namespace = wsName + "-" + name
 	}
+	if msg := h.namespaceProblem(r.Context(), wsName, namespace); msg != "" {
+		badRequest(w, msg)
+		return
+	}
 	env, err := h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
 		AppID:         app.ID,
 		Name:          name,
@@ -126,6 +136,10 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		ImageTemplate: imageTemplate,
 	})
 	if err != nil {
+		if store.IsNamespaceOwnedError(err) {
+			badRequest(w, store.ErrNamespaceOwned.Error())
+			return
+		}
 		if isUniqueViolation(err) {
 			if strings.Contains(err.Error(), "environments_app_branch_unique_idx") {
 				badRequest(w, "branch "+branch+" is already bound to another environment in app "+appName)
@@ -256,6 +270,10 @@ func (h *Handler) triggerEnvironmentDeploy(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		if errors.Is(err, deploy.ErrMissingSHA) || errors.Is(err, deploy.ErrInvalidInput) {
 			badRequest(w, err.Error())
+			return
+		}
+		if errors.Is(err, deploy.ErrNamespaceOwned) {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		serverError(w, err)
@@ -582,4 +600,28 @@ func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+// namespaceProblem validates an environment namespace (DNS-1123 label) and
+// checks that the workspace may use it on its cluster: a namespace belongs to
+// the first workspace that used it. It returns a user-facing message, or ""
+// when the namespace is acceptable. The database re-enforces ownership on
+// insert, so this is only the friendly early check.
+func (h *Handler) namespaceProblem(ctx context.Context, wsName, namespace string) string {
+	if err := services.ValidateK8sName(namespace); err != nil {
+		return "invalid namespace " + namespace + ": must be a DNS label (lowercase letters, digits and '-', 1-63 chars, starting and ending alphanumeric)"
+	}
+	ws, err := h.q.GetWorkspaceByName(ctx, wsName)
+	if err != nil {
+		return "workspace not found"
+	}
+	ok, err := h.q.NamespaceAvailable(ctx, ws.Cluster, namespace, ws.ID)
+	if err != nil {
+		log.Printf("namespace ownership lookup %s/%s: %v", wsName, namespace, err)
+		return "could not verify namespace ownership, try again"
+	}
+	if !ok {
+		return store.ErrNamespaceOwned.Error()
+	}
+	return ""
 }

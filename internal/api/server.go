@@ -294,7 +294,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, deploy.ErrInvalidToken):
 		writeErr(w, http.StatusUnauthorized, err.Error())
 		return
-	case errors.Is(err, deploy.ErrOIDCUnauthorized), errors.Is(err, deploy.ErrTokenScope):
+	case errors.Is(err, deploy.ErrOIDCUnauthorized), errors.Is(err, deploy.ErrTokenScope), errors.Is(err, deploy.ErrNamespaceOwned):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	case errors.Is(err, deploy.ErrUnknownEnv),
@@ -479,6 +479,21 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.ClaimNextDeployForClusterRow) {
+	// Re-check namespace ownership at claim time: the deploy may predate
+	// enforcement or come from a stale request. It fails instead of reaching
+	// the agent, so it can never write into another workspace's namespace.
+	if err := s.svc.CheckNamespaceOwnership(r.Context(), row.EnvironmentID); err != nil {
+		if !errors.Is(err, deploy.ErrNamespaceOwned) {
+			log.Printf("error checking namespace ownership for job %s: %v", deploy.UUIDString(row.ID), err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		log.Printf("refusing job %s: %v", deploy.UUIDString(row.ID), err)
+		_ = s.svc.AddEvent(r.Context(), row.ID, deploy.StateFailed, err.Error())
+		_ = s.svc.SetState(r.Context(), row.ID, deploy.StateFailed)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	recipe, err := s.recipes.Load(r.Context(), row.Repo, row.RecipePath, row.Sha)
 	if err != nil {
 		log.Printf("error loading recipe for job %s: %v", deploy.UUIDString(row.ID), err)
@@ -603,15 +618,16 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 	}
 
 	job := deploy.Job{
-		DeployID:  deploy.UUIDString(row.ID),
-		App:       row.AppName,
-		Env:       row.EnvName,
-		Namespace: row.Namespace,
-		Mode:      row.Mode,
-		Sha:       row.Sha,
-		Image:     image,
-		Cluster:   row.Cluster,
-		Manifests: manifests,
+		DeployID:    deploy.UUIDString(row.ID),
+		App:         row.AppName,
+		Env:         row.EnvName,
+		Namespace:   row.Namespace,
+		WorkspaceID: deploy.UUIDString(row.WorkspaceID),
+		Mode:        row.Mode,
+		Sha:         row.Sha,
+		Image:       image,
+		Cluster:     row.Cluster,
+		Manifests:   manifests,
 	}
 	writeJSON(w, http.StatusOK, job)
 }

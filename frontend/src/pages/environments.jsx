@@ -320,6 +320,8 @@ export function EnvironmentPage({
   health,
   metricViews = [],
   deploys = [],
+  namespaceConflict = "",
+  namespaceConflicts = [],
 }) {
   const envBase = "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + env.Name;
   const a = access || {};
@@ -367,6 +369,22 @@ export function EnvironmentPage({
       </PageBreadcrumb>
 
       <div className="space-y-4">
+        {namespaceConflict ? (
+          <div role="alert" className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+            {namespaceConflict}
+          </div>
+        ) : null}
+        {namespaceConflicts.length > 0 ? (
+          <div role="alert" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+            Other environments still share namespace <b>{env.Namespace}</b> (their deploys are
+            refused until they move to another namespace):
+            <ul className="mt-1 list-disc pl-5 font-mono text-xs">
+              {namespaceConflicts.map((c) => (
+                <li key={c}>{c}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {deployOpen ? (
           <Card className="border-primary/40 ring-1 ring-primary/20">
             <CardHeader>
