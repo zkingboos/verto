@@ -66,6 +66,10 @@ type Config struct {
 	PGPublicPort    string
 	RedisPublicHost string
 	RedisPublicPort string
+	// RedisIsolation selects the mode for NEW environments on the central
+	// admin Redis: "prefix" (default) or "database" (Valkey 9.1+ ACL db=<id>).
+	// Existing environments keep their own mode.
+	RedisIsolation string
 	// BackupDir receives prior pg_dump backups before an environment's
 	// Postgres database is dropped on removal. Empty defaults to "backups".
 	BackupDir string
@@ -220,32 +224,9 @@ func (m *Manager) Ensure(ctx context.Context, envID pgtype.UUID, workspace, app,
 
 	if m.redis != "" {
 		cred, ok := byKind["redis"]
-		secret := ""
-		if ok {
-			secret = cred.Secret
-		} else {
-			if secret, err = generatePassword(); err != nil {
-				return nil, err
-			}
-		}
-		if name, err = m.redisUserFor(ctx, envID, pgtype.UUID{}, "", name, cred, ok); err != nil {
+		cred, err = m.ensureRedisResource(ctx, envID, name, m.legacyRedisTarget(name), cred, ok)
+		if err != nil {
 			return nil, err
-		}
-		prefix := name + ":"
-		if err := m.ensureRedis(ctx, name, secret, prefix); err != nil {
-			return nil, err
-		}
-		if !ok {
-			cred, err = m.q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
-				EnvironmentID: envID,
-				Kind:          "redis",
-				Name:          name,
-				Secret:        secret,
-				Ref:           prefix + "*",
-			})
-			if err != nil {
-				return nil, fmt.Errorf("record redis resource: %w", err)
-			}
 		}
 		byKind["redis"] = cred
 	}
@@ -312,8 +293,26 @@ func (m *Manager) DatabaseURL(name, secret string) string {
 // RedisURL builds the connection string apps use for the environment's Redis
 // ACL user.
 func (m *Manager) RedisURL(name, secret string) string {
+	return m.redisURL(name, secret, 0)
+}
+
+// RedisURLFor is RedisURL for a recorded resource: a database-mode
+// environment connects to its own logical database (the ACL refuses every
+// other one, including the default database 0 a URL without /<db> selects).
+func (m *Manager) RedisURLFor(r store.ManagedResource) string {
+	if host, port, ok := parseRedisRefEndpoint(r.Ref); ok {
+		return redisConnURL(r.Name, r.Secret, host, port, redisDBOf(r))
+	}
+	return m.redisURL(r.Name, r.Secret, redisDBOf(r))
+}
+
+func (m *Manager) redisURL(name, secret string, db int) string {
 	host, port := m.redisTarget()
-	return fmt.Sprintf("redis://%s:%s@%s:%s/0", name, secret, host, port)
+	return redisConnURL(name, secret, host, port, db)
+}
+
+func redisConnURL(name, secret, host, port string, db int) string {
+	return fmt.Sprintf("redis://%s:%s@%s:%s/%d", name, secret, host, port, db)
 }
 
 func (m *Manager) redisTarget() (host, port string) {
@@ -407,11 +406,7 @@ func (m *Manager) ValuesFor(resources []store.ManagedResource) Values {
 				v.DatabaseURL = m.DatabaseURL(r.Name, r.Secret)
 			}
 		case "redis":
-			if host, port, ok := parseRedisRefEndpoint(r.Ref); ok {
-				v.RedisURL = fmt.Sprintf("redis://%s:%s@%s:%s/0", r.Name, r.Secret, host, port)
-			} else {
-				v.RedisURL = m.RedisURL(r.Name, r.Secret)
-			}
+			v.RedisURL = m.RedisURLFor(r)
 		case "s3":
 			v.S3Bucket = r.Name
 			v.S3AccessKeyID = r.AccessKeyID

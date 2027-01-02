@@ -18,9 +18,9 @@ spec:
     spec:
       containers:
         - name: redis
-          image: redis:7-alpine
+          image: valkey/valkey:9.1-alpine
           args:
-            - redis-server
+            - valkey-server
             - --appendonly
             - "yes"
             - --requirepass

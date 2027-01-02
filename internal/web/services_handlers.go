@@ -243,6 +243,7 @@ func parseServiceProviderForm(r *http.Request, existing *services.Provider) (ser
 		Team:           strings.TrimSpace(r.FormValue("team")),
 		SecretName:     strings.TrimSpace(r.FormValue("secret_name")),
 		Namespace:      strings.TrimSpace(r.FormValue("namespace")),
+		RedisIsolation: strings.TrimSpace(r.FormValue("redis_isolation")),
 	}
 
 	if p.Scope == services.ScopeExternal {

@@ -33,7 +33,7 @@ func (m *Manager) Teardown(ctx context.Context, resources []store.ManagedResourc
 		}
 	}
 	if r, ok := byKind["redis"]; ok {
-		if err := m.dropRedis(ctx, r.Name); err != nil {
+		if err := m.dropRedis(ctx, r.Name, redisDBOf(r)); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -114,13 +114,23 @@ func DropPostgresDirect(ctx context.Context, adminDSN, name string) error {
 	return nil
 }
 
-// dropRedis deletes the environment's Redis ACL user (idempotent).
-func (m *Manager) dropRedis(ctx context.Context, name string) error {
-	return DropRedisDirect(ctx, m.redisAdmin, name)
+// dropRedis deletes the environment's Redis ACL user (idempotent). A
+// database-mode environment's logical database is flushed too so the index can
+// be handed to another environment.
+func (m *Manager) dropRedis(ctx context.Context, name string, db int) error {
+	return DropRedisUser(ctx, m.redisAdmin, name, db)
 }
 
-// DropRedisDirect deletes a Redis ACL user on adminAddr.
+// DropRedisDirect deletes a prefix-mode Redis ACL user on adminAddr.
 func DropRedisDirect(ctx context.Context, adminAddr, name string) error {
+	return DropRedisUser(ctx, adminAddr, name, 0)
+}
+
+// DropRedisUser deletes the ACL user on adminAddr. When db >= 1 (database
+// mode) it deletes the user first, so nothing can write any more, then
+// flushes that logical database. The flush is what frees the index: without
+// it the next environment given this index would inherit the data.
+func DropRedisUser(ctx context.Context, adminAddr, name string, db int) error {
 	if err := ValidateRedisACLName(name); err != nil {
 		return err
 	}
@@ -131,16 +141,43 @@ func DropRedisDirect(ctx context.Context, adminAddr, name string) error {
 	if err := checkRedisUserReserved(name, opts.Username); err != nil {
 		return err
 	}
+	opts.DB = 0
 	client := redis.NewClient(opts)
 	defer client.Close()
 	if err := client.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("connect redis admin: %w", err)
 	}
-	if err := redisUserOwnedByVerto(ctx, client, name, name+":"); err != nil {
+	spec := RedisSpec{Isolation: RedisIsolationPrefix, Prefix: name + ":"}
+	if db >= 1 {
+		spec.Isolation = RedisIsolationDatabase
+		spec.DB = db
+	}
+	if err := redisUserOwnedByVerto(ctx, client, name, spec); err != nil {
 		return err
 	}
 	if err := client.ACLDelUser(ctx, name).Err(); err != nil {
 		return fmt.Errorf("acl deluser %q: %w", name, err)
+	}
+	if db >= 1 {
+		return FlushRedisDatabase(ctx, adminAddr, db)
+	}
+	return nil
+}
+
+// FlushRedisDatabase empties one logical database (never database 0).
+func FlushRedisDatabase(ctx context.Context, adminAddr string, db int) error {
+	if db < 1 {
+		return errors.New("refusing to flush database 0")
+	}
+	opts, err := redisOptionsFromAddr(adminAddr)
+	if err != nil {
+		return fmt.Errorf("parse redis admin url: %w", err)
+	}
+	opts.DB = db
+	client := redis.NewClient(opts)
+	defer client.Close()
+	if err := client.FlushDB(ctx).Err(); err != nil {
+		return fmt.Errorf("flush redis database %d: %w", db, err)
 	}
 	return nil
 }

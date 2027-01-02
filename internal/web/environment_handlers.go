@@ -192,6 +192,70 @@ func (h *Handler) updateEnvironmentBinding(w http.ResponseWriter, r *http.Reques
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
 }
 
+// switchRedisIsolation moves the environment's Redis between key-prefix and
+// one-logical-database isolation. It is the only way an existing environment
+// changes mode, and it never moves data: the form must carry confirm=1, which
+// the UI only sends after showing the consequences (provision.RedisSwitchWarning).
+func (h *Handler) switchRedisIsolation(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	ws, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if h.prov == nil {
+		badRequest(w, "managed provisioning is not configured")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	to := r.FormValue("mode")
+	if to != provision.RedisIsolationDatabase && to != provision.RedisIsolationPrefix {
+		badRequest(w, "mode must be database or prefix")
+		return
+	}
+	if to == provision.RedisIsolationPrefix && !can(r, rbac.ProjectDelete) {
+		h.forbidden(w, r, rbac.ProjectDelete) // deletes the database's keys
+		return
+	}
+	if r.FormValue("confirm") != "1" {
+		badRequest(w, "confirm the data consequences first: "+map[string]string{
+			provision.RedisIsolationDatabase: provision.RedisSwitchWarning,
+			provision.RedisIsolationPrefix:   provision.RedisSwitchBackWarning,
+		}[to])
+		return
+	}
+	resources, err := h.q.ListManagedResourcesForEnvironment(r.Context(), env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	var res *store.ManagedResource
+	for i := range resources {
+		if resources[i].Kind == "redis" {
+			res = &resources[i]
+		}
+	}
+	if res == nil {
+		badRequest(w, "this environment has no managed Redis")
+		return
+	}
+	if _, err := h.prov.SwitchRedisIsolation(r.Context(), *res, ws.Cluster, wsName, appName, envName, to); err != nil {
+		log.Printf("switch redis isolation %s/%s/%s to %s: %v", wsName, appName, envName, to, err)
+		if provision.IsRedisDatabaseACLUnsupported(err) || provision.IsRedisDefaultUserOpen(err) || strings.Contains(err.Error(), "no free logical database") {
+			badRequest(w, "not switched, the environment keeps its current isolation: "+err.Error())
+			return
+		}
+		badRequest(w, "switching failed; the details are in the central's log")
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
 func (h *Handler) triggerEnvironmentDeploy(w http.ResponseWriter, r *http.Request) {
 	wsName := chi.URLParam(r, "workspace")
 	appName := chi.URLParam(r, "app")

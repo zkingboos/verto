@@ -156,10 +156,20 @@ CREATE TABLE managed_resources (
     provider_id    uuid REFERENCES service_providers(id) ON DELETE SET NULL,
     provider_scope text NOT NULL DEFAULT '',
     provider_name  text NOT NULL DEFAULT '',
+    -- Redis/Valkey tenancy: 'prefix' = key/channel prefix ACL in database 0,
+    -- 'database' = one logical database (redis_db) enforced by ACL db=<id>.
+    redis_isolation text NOT NULL DEFAULT 'prefix',
+    redis_db       integer,
+    redis_server   text NOT NULL DEFAULT '',
     created_at     timestamptz NOT NULL DEFAULT now(),
     UNIQUE (environment_id, kind),
-    CONSTRAINT managed_resources_kind_check CHECK (kind IN ('postgres', 'redis', 's3'))
+    CONSTRAINT managed_resources_kind_check CHECK (kind IN ('postgres', 'redis', 's3')),
+    CONSTRAINT managed_resources_redis_isolation_check CHECK (redis_isolation IN ('prefix', 'database')),
+    CONSTRAINT managed_resources_redis_db_check CHECK (redis_db IS NULL OR (redis_isolation = 'database' AND redis_db >= 1))
 );
+CREATE UNIQUE INDEX managed_resources_redis_db_unique
+    ON managed_resources (redis_server, redis_db)
+    WHERE redis_db IS NOT NULL;
 
 -- Per-environment access configuration (Cloudflare Access providers or the
 -- native verto_access ForwardAuth mode). One row per environment (no row =

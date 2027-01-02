@@ -200,8 +200,15 @@ func (a *Agent) provisionResource(ctx context.Context, p agentrpc.ProvisionPaylo
 		if adminURL == "" {
 			return agentrpc.ProvisionResult{}, errors.New("in-cluster redis admin_url not found in secret_ref or VERTO_IN_CLUSTER_REDIS_ADMIN_URL")
 		}
-		prefix := p.Name + ":"
-		if err := provision.EnsureRedisDirect(ctx, adminURL, p.Name, p.Secret, prefix); err != nil {
+		spec := provision.RedisSpec{
+			Isolation: p.RedisIsolation,
+			Prefix:    p.Name + ":",
+			DB:        p.RedisDB,
+			PinDB0:    p.RedisPinDB0,
+			Fresh:     p.RedisDBFresh,
+			FlushDB:   p.RedisFlushDB,
+		}
+		if err := provision.EnsureRedisUser(ctx, adminURL, p.Name, p.Secret, spec); err != nil {
 			return agentrpc.ProvisionResult{}, err
 		}
 		ref := firstNonEmpty(p.Endpoint, hostPortFromURL(adminURL, "6379"))
@@ -318,7 +325,7 @@ func (a *Agent) deprovisionResource(ctx context.Context, p agentrpc.DeprovisionP
 		if adminURL == "" {
 			return agentrpc.DeprovisionResult{}, errors.New("in-cluster redis admin_url not configured")
 		}
-		if err := provision.DropRedisDirect(ctx, adminURL, p.Name); err != nil {
+		if err := provision.DropRedisUser(ctx, adminURL, p.Name, p.RedisDB); err != nil {
 			return agentrpc.DeprovisionResult{}, err
 		}
 		return agentrpc.DeprovisionResult{Deleted: true}, nil

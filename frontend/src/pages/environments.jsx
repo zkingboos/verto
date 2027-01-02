@@ -593,6 +593,11 @@ export function EnvironmentPage({
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {res.Ref}
+                      {res.Kind === "redis" && res.Isolation ? (
+                        <Badge variant="outline" className="ml-2 text-[11px]">
+                          {res.Isolation === "database" ? `database ${res.Database}` : "key prefix"}
+                        </Badge>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right">
                       {res.BrowseURL && can["project:data_browse"] ? (
@@ -609,6 +614,33 @@ export function EnvironmentPage({
               </TableBody>
             </Table>
           )}
+          {resources
+            .filter((res) => res.Kind === "redis" && res.CanSwitch)
+            .map((res) => {
+              const toDatabase = res.Isolation !== "database";
+              return (
+                <details key={"redis-switch-" + res.Name} className="mt-4 rounded-md border p-3 text-sm">
+                  <summary className="cursor-pointer font-medium">
+                    {toDatabase
+                      ? "Switch Redis to one logical database per environment"
+                      : "Switch Redis back to key-prefix isolation"}
+                  </summary>
+                  <form method="post" action={envBase + "/redis-isolation"} className="mt-3 grid gap-3">
+                    <input type="hidden" name="mode" value={toDatabase ? "database" : "prefix"} />
+                    <p className="text-muted-foreground">{res.Warning}</p>
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" name="confirm" value="1" required className="mt-1" />
+                      <span>I understand what happens to this environment's Redis data.</span>
+                    </label>
+                    <div>
+                      <Button type="submit" size="sm" variant={toDatabase ? "outline" : "destructive"}>
+                        {toDatabase ? "Switch to database isolation" : "Switch back and delete the database's keys"}
+                      </Button>
+                    </div>
+                  </form>
+                </details>
+              );
+            })}
         </Section>
 
         <Section

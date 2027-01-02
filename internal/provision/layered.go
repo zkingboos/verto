@@ -120,10 +120,7 @@ func (m *Manager) ensureInClusterViaAgent(
 		resName = bucketName(workspace, app, env)
 	}
 	if kind == "redis" {
-		var err error
-		if resName, err = m.redisUserFor(ctx, envID, row.ID, cluster, name, existing, hasExisting); err != nil {
-			return store.ManagedResource{}, err
-		}
+		return m.ensureRedisResource(ctx, envID, name, m.inClusterRedisTarget(cluster, workspace, app, env, name, row, dom), existing, hasExisting)
 	}
 	secret := ""
 	accessKey := ""
@@ -152,7 +149,7 @@ func (m *Manager) ensureInClusterViaAgent(
 		cfgMap["public_port"] = dom.Config.PublicPort
 	}
 
-	cmd, err := m.cmds.Enqueue(ctx, cluster, agentrpc.KindProvision, agentrpc.ProvisionPayload{
+	res, err := m.runAgentProvision(ctx, cluster, agentrpc.ProvisionPayload{
 		Kind:        kind,
 		Workspace:   workspace,
 		App:         app,
@@ -165,27 +162,7 @@ func (m *Manager) ensureInClusterViaAgent(
 		Config:      cfgMap,
 	})
 	if err != nil {
-		return store.ManagedResource{}, fmt.Errorf("enqueue in-cluster %s provision for %s: %w", kind, cluster, err)
-	}
-
-	timeout := m.rpcTimeout
-	if timeout <= 0 {
-		timeout = defaultRPCTimeout
-	}
-	done, err := m.cmds.Wait(ctx, cmd.ID, timeout)
-	if err != nil {
-		return store.ManagedResource{}, fmt.Errorf("wait in-cluster %s provision on %s: %w", kind, cluster, err)
-	}
-	if done.Status == agentrpc.StatusError {
-		return store.ManagedResource{}, fmt.Errorf("in-cluster %s provision failed on %s: %s", kind, cluster, done.Error)
-	}
-	if done.Status != agentrpc.StatusDone {
-		return store.ManagedResource{}, fmt.Errorf("in-cluster %s provision timed out waiting for agent on %s", kind, cluster)
-	}
-
-	var res agentrpc.ProvisionResult
-	if err := agentrpc.DecodeResult(done, &res); err != nil {
-		return store.ManagedResource{}, fmt.Errorf("decode in-cluster %s provision result: %w", kind, err)
+		return store.ManagedResource{}, err
 	}
 	if res.Name == "" {
 		res.Name = resName
@@ -218,6 +195,35 @@ func (m *Manager) ensureInClusterViaAgent(
 		})
 	}
 	return existing, nil
+}
+
+// runAgentProvision sends one provision command to the cluster's agent and
+// waits for its result.
+func (m *Manager) runAgentProvision(ctx context.Context, cluster string, payload agentrpc.ProvisionPayload) (agentrpc.ProvisionResult, error) {
+	kind := payload.Kind
+	cmd, err := m.cmds.Enqueue(ctx, cluster, agentrpc.KindProvision, payload)
+	if err != nil {
+		return agentrpc.ProvisionResult{}, fmt.Errorf("enqueue in-cluster %s provision for %s: %w", kind, cluster, err)
+	}
+	timeout := m.rpcTimeout
+	if timeout <= 0 {
+		timeout = defaultRPCTimeout
+	}
+	done, err := m.cmds.Wait(ctx, cmd.ID, timeout)
+	if err != nil {
+		return agentrpc.ProvisionResult{}, fmt.Errorf("wait in-cluster %s provision on %s: %w", kind, cluster, err)
+	}
+	if done.Status == agentrpc.StatusError {
+		return agentrpc.ProvisionResult{}, fmt.Errorf("in-cluster %s provision failed on %s: %s", kind, cluster, done.Error)
+	}
+	if done.Status != agentrpc.StatusDone {
+		return agentrpc.ProvisionResult{}, fmt.Errorf("in-cluster %s provision timed out waiting for agent on %s", kind, cluster)
+	}
+	var res agentrpc.ProvisionResult
+	if err := agentrpc.DecodeResult(done, &res); err != nil {
+		return agentrpc.ProvisionResult{}, fmt.Errorf("decode in-cluster %s provision result: %w", kind, err)
+	}
+	return res, nil
 }
 
 func (m *Manager) ensureExternalProvider(
@@ -276,48 +282,11 @@ func (m *Manager) ensureExternalProvider(
 		return existing, nil
 
 	case "redis":
-		adminURL := dom.Credentials.AdminURL
-		if adminURL == "" {
-			adminURL = row.Endpoint
-		}
-		if adminURL == "" {
-			return store.ManagedResource{}, fmt.Errorf("external redis provider %q has no admin_url", row.Name)
-		}
-		secret := existing.Secret
-		if !hasExisting {
-			var err error
-			if secret, err = generatePassword(); err != nil {
-				return store.ManagedResource{}, err
-			}
-		}
-		name, err := m.redisUserFor(ctx, envID, row.ID, "", name, existing, hasExisting)
+		t, err := externalRedisTarget(row, dom, name)
 		if err != nil {
 			return store.ManagedResource{}, err
 		}
-		prefix := name + ":"
-		if err := EnsureRedisDirect(ctx, adminURL, name, secret, prefix); err != nil {
-			return store.ManagedResource{}, err
-		}
-		if !hasExisting {
-			host, port := splitHostPortDefault(normalizeRedisAddr(adminURL), "6379")
-			if dom.Config.PublicHost != "" {
-				host = dom.Config.PublicHost
-			}
-			if dom.Config.PublicPort != "" {
-				port = dom.Config.PublicPort
-			}
-			return m.q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
-				EnvironmentID: envID,
-				Kind:          "redis",
-				Name:          name,
-				Secret:        secret,
-				Ref:           host + ":" + port,
-				ProviderID:    row.ID,
-				ProviderScope: services.ScopeExternal,
-				ProviderName:  row.Name,
-			})
-		}
-		return existing, nil
+		return m.ensureRedisResource(ctx, envID, name, t, existing, hasExisting)
 
 	case "s3":
 		adminURL := dom.Credentials.AdminURL
@@ -407,32 +376,8 @@ func (m *Manager) ensureLegacyKind(
 		if m.redis == "" {
 			return store.ManagedResource{}, false, nil
 		}
-		secret := existing.Secret
-		if !hasExisting {
-			var err error
-			if secret, err = generatePassword(); err != nil {
-				return store.ManagedResource{}, false, err
-			}
-		}
-		name, err := m.redisUserFor(ctx, envID, pgtype.UUID{}, "", name, existing, hasExisting)
-		if err != nil {
-			return store.ManagedResource{}, false, err
-		}
-		prefix := name + ":"
-		if err := m.ensureRedis(ctx, name, secret, prefix); err != nil {
-			return store.ManagedResource{}, false, err
-		}
-		if !hasExisting {
-			cred, err := m.q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
-				EnvironmentID: envID,
-				Kind:          "redis",
-				Name:          name,
-				Secret:        secret,
-				Ref:           prefix + "*",
-			})
-			return cred, true, err
-		}
-		return existing, true, nil
+		res, err := m.ensureRedisResource(ctx, envID, name, m.legacyRedisTarget(name), existing, hasExisting)
+		return res, err == nil, err
 
 	case "s3":
 		if m.garage == nil {
@@ -508,6 +453,7 @@ func (m *Manager) TeardownForCluster(ctx context.Context, cluster string, resour
 				AccessKeyID: r.AccessKeyID,
 				Endpoint:    prov.Endpoint,
 				SecretRef:   prov.SecretRef,
+				RedisDB:     redisDBOf(r),
 			})
 			if err != nil {
 				errs = append(errs, fmt.Errorf("enqueue %s deprovision: %w", r.Kind, err))
@@ -544,7 +490,7 @@ func (m *Manager) TeardownForCluster(ctx context.Context, cluster string, resour
 				if adminURL == "" {
 					adminURL = prov.Endpoint
 				}
-				if err := DropRedisDirect(ctx, adminURL, r.Name); err != nil {
+				if err := DropRedisUser(ctx, adminURL, r.Name, redisDBOf(r)); err != nil {
 					errs = append(errs, err)
 				}
 			case "s3":
@@ -617,4 +563,89 @@ func parseRedisRefEndpoint(ref string) (host, port string, ok bool) {
 		return "", "", false
 	}
 	return h, p, true
+}
+
+// externalRedisTarget is a Redis/Valkey server reached directly with the
+// provider's admin URL.
+func externalRedisTarget(row store.ServiceProvider, dom services.Provider, name string) (redisTarget, error) {
+	adminURL := dom.Credentials.AdminURL
+	if adminURL == "" {
+		adminURL = row.Endpoint
+	}
+	if adminURL == "" {
+		return redisTarget{}, fmt.Errorf("external redis provider %q has no admin_url", row.Name)
+	}
+	host, port := splitHostPortDefault(normalizeRedisAddr(adminURL), "6379")
+	if dom.Config.PublicHost != "" {
+		host = dom.Config.PublicHost
+	}
+	if dom.Config.PublicPort != "" {
+		port = dom.Config.PublicPort
+	}
+	endpoint := host + ":" + port
+	return redisTarget{
+		serverKey:    redisServerKeyForAddr(adminURL),
+		wantDatabase: dom.Config.RedisIsolation == RedisIsolationDatabase,
+		apply: func(ctx context.Context, user, secret string, spec RedisSpec) (string, error) {
+			return endpoint, EnsureRedisUser(ctx, adminURL, user, secret, spec)
+		},
+		defaultRef:    func(string, int) string { return endpoint },
+		providerID:    row.ID,
+		providerScope: services.ScopeExternal,
+		providerName:  row.Name,
+	}, nil
+}
+
+// inClusterRedisTarget provisions through the cluster's agent; central never
+// holds the in-cluster admin credentials. The agent applies the user with the
+// same rules and refusals as the direct path and reports them as text.
+func (m *Manager) inClusterRedisTarget(cluster, workspace, app, env, name string, row store.ServiceProvider, dom services.Provider) redisTarget {
+	cfgMap := map[string]string{}
+	if dom.Config.PublicHost != "" {
+		cfgMap["public_host"] = dom.Config.PublicHost
+	}
+	if dom.Config.PublicPort != "" {
+		cfgMap["public_port"] = dom.Config.PublicPort
+	}
+	return redisTarget{
+		serverKey:    inClusterRedisServerKey(cluster, row.Endpoint, row.ID),
+		cluster:      cluster,
+		wantDatabase: dom.Config.RedisIsolation == RedisIsolationDatabase,
+		apply: func(ctx context.Context, user, secret string, spec RedisSpec) (string, error) {
+			res, err := m.runAgentProvision(ctx, cluster, agentrpc.ProvisionPayload{
+				Kind: "redis", Workspace: workspace, App: app, Env: env,
+				Name: user, Secret: secret, Endpoint: row.Endpoint, SecretRef: row.SecretRef,
+				Config:         cfgMap,
+				RedisIsolation: spec.Isolation,
+				RedisDB:        spec.DB,
+				RedisPinDB0:    spec.PinDB0,
+				RedisDBFresh:   spec.Fresh,
+				RedisFlushDB:   spec.FlushDB,
+			})
+			if err != nil {
+				return "", err
+			}
+			if res.Ref == "" {
+				res.Ref = row.Endpoint
+			}
+			return res.Ref, nil
+		},
+		defaultRef:    func(string, int) string { return row.Endpoint },
+		providerID:    row.ID,
+		providerScope: services.ScopeInCluster,
+		providerName:  row.Name,
+	}
+}
+
+// legacyRedisTarget is the central admin Redis configured through
+// VERTO_REDIS_ADMIN_URL (no service provider row).
+func (m *Manager) legacyRedisTarget(name string) redisTarget {
+	return redisTarget{
+		serverKey:    redisServerKeyForAddr(m.redisAdmin),
+		wantDatabase: m.cfg.RedisIsolation == RedisIsolationDatabase,
+		apply: func(ctx context.Context, user, secret string, spec RedisSpec) (string, error) {
+			return "", EnsureRedisUser(ctx, m.redisAdmin, user, secret, spec)
+		},
+		defaultRef: prefixRef(name),
+	}
 }

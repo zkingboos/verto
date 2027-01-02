@@ -205,18 +205,21 @@ type ManagedDomain struct {
 }
 
 type ManagedResource struct {
-	ID            pgtype.UUID
-	EnvironmentID pgtype.UUID
-	WorkspaceID   pgtype.UUID
-	Kind          string
-	Name          string
-	AccessKeyID   string
-	Secret        string
-	Ref           string
-	ProviderID    pgtype.UUID
-	ProviderScope string
-	ProviderName  string
-	CreatedAt     pgtype.Timestamptz
+	ID             pgtype.UUID
+	EnvironmentID  pgtype.UUID
+	WorkspaceID    pgtype.UUID
+	Kind           string
+	Name           string
+	AccessKeyID    string
+	Secret         string
+	Ref            string
+	ProviderID     pgtype.UUID
+	ProviderScope  string
+	ProviderName   string
+	RedisIsolation string
+	RedisDb        *int32
+	RedisServer    string
+	CreatedAt      pgtype.Timestamptz
 }
 
 type OidcTrustPolicy struct {

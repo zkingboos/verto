@@ -55,6 +55,11 @@ func main() {
 }
 
 func serve(ctx context.Context, cfg config.Config) error {
+	switch cfg.RedisIsolation {
+	case "", "prefix", "database":
+	default:
+		return fmt.Errorf("VERTO_REDIS_ISOLATION=%q: must be prefix or database", cfg.RedisIsolation)
+	}
 	if err := api.Migrate(ctx, cfg.DatabaseURL); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}

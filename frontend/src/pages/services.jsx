@@ -74,6 +74,7 @@ function emptyDraft(defaultCluster = "") {
     s3_endpoint: "",
     public_host: "",
     public_port: "",
+    redis_isolation: "",
     org: "",
     team: "",
     secret_name: "",
@@ -100,6 +101,7 @@ function draftFromProvider(p) {
     s3_endpoint: p.config?.s3_endpoint || "",
     public_host: p.config?.public_host || "",
     public_port: p.config?.public_port || "",
+    redis_isolation: p.config?.redis_isolation || "",
     org: p.config?.org || "",
     team: p.config?.team || "",
     secret_name: p.config?.secret_name || "",
@@ -256,6 +258,25 @@ export function ServicesPage({
                 />
               </Field>
             </div>
+
+            {draft.kind === "redis" ? (
+              <Field
+                label="Isolation for new environments"
+                htmlFor="sp-redis-isolation"
+                hint="Existing environments keep their mode. Database isolation needs Valkey 9.1+ and a password on the default user; Verto refuses to provision on a server that cannot enforce it, it never falls back. Channels stay name-prefixed (pub/sub is server-wide)."
+              >
+                <SelectBox
+                  id="sp-redis-isolation"
+                  name="redis_isolation"
+                  value={draft.redis_isolation || "prefix"}
+                  onValueChange={(v) => setDraft({ ...draft, redis_isolation: v })}
+                  options={[
+                    { value: "prefix", label: "Key prefix (default, Redis 7+ / Valkey 7.2+)" },
+                    { value: "database", label: "One logical database per environment (Valkey 9.1+)" },
+                  ]}
+                />
+              </Field>
+            ) : null}
 
             {draft.scope === "in_cluster" ? (
               <div className="grid gap-4 rounded-lg border border-orange-200/80 bg-orange-50/40 p-4">
@@ -727,7 +748,7 @@ export function ServicesPage({
       <div className="mt-4">
         <Sub>
           Need to bootstrap in-cluster Postgres, Redis, or Garage? See{" "}
-          <Code>deploy/in-cluster-services/</Code> for anonymized Kubernetes manifests and Secret
+          <Code>examples/in-cluster-services/</Code> for anonymized Kubernetes manifests and Secret
           templates.
         </Sub>
       </div>

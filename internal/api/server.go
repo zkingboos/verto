@@ -70,6 +70,7 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		PGPublicHost:     cfg.PGPublicHost,
 		PGPublicPort:     cfg.PGPublicPort,
 		RedisPublicHost:  cfg.RedisPublicHost,
+		RedisIsolation:   cfg.RedisIsolation,
 		RedisPublicPort:  cfg.RedisPublicPort,
 		BackupDir:        cfg.BackupDir,
 	})

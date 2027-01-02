@@ -11,73 +11,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countOtherRedisResourcesWithName = `-- name: CountOtherRedisResourcesWithName :one
-SELECT count(*) FROM managed_resources mr
-JOIN environments e ON e.id = mr.environment_id
-JOIN apps a ON a.id = e.app_id
-JOIN workspaces w ON w.id = a.workspace_id
-WHERE mr.kind = 'redis'
-  AND mr.name = $1
-  AND mr.environment_id <> $2
-  AND mr.provider_id IS NOT DISTINCT FROM $3::uuid
-  AND (mr.provider_scope <> 'in_cluster' OR w.cluster = $4::text)
+const allocateManagedResourceRedisDB = `-- name: AllocateManagedResourceRedisDB :one
+UPDATE managed_resources
+SET redis_isolation = 'database',
+    redis_server = $1,
+    redis_db = (
+        SELECT g FROM generate_series(1, GREATEST($2::int, 1) - 1) AS g
+        WHERE NOT EXISTS (
+            SELECT 1 FROM managed_resources o
+            WHERE o.redis_server = $1 AND o.redis_db = g
+        )
+        AND g <> ALL($3::int[])
+        ORDER BY g
+        LIMIT 1
+    )
+WHERE managed_resources.id = $4
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
 `
 
-type CountOtherRedisResourcesWithNameParams struct {
-	Name          string
-	EnvironmentID pgtype.UUID
-	ProviderID    pgtype.UUID
-	Cluster       string
+type AllocateManagedResourceRedisDBParams struct {
+	RedisServer  string
+	MaxDatabases int32
+	Excluded     []int32
+	ID           pgtype.UUID
 }
 
-// Other environments whose Redis user has the same name on the same server
-// (provider_id NULL = the central admin Redis; an in-cluster provider is one
-// server per cluster). Sanitizing and truncating workspace/app/environment
-// names can map two environments to one ACL user.
-func (q *Queries) CountOtherRedisResourcesWithName(ctx context.Context, arg CountOtherRedisResourcesWithNameParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countOtherRedisResourcesWithName,
-		arg.Name,
-		arg.EnvironmentID,
-		arg.ProviderID,
-		arg.Cluster,
-	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const createManagedResource = `-- name: CreateManagedResource :one
-INSERT INTO managed_resources (
-    environment_id, kind, name, access_key_id, secret, ref,
-    provider_id, provider_scope, provider_name
-)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, created_at
-`
-
-type CreateManagedResourceParams struct {
-	EnvironmentID pgtype.UUID
-	Kind          string
-	Name          string
-	AccessKeyID   string
-	Secret        string
-	Ref           string
-	ProviderID    pgtype.UUID
-	ProviderScope string
-	ProviderName  string
-}
-
-func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error) {
-	row := q.db.QueryRow(ctx, createManagedResource,
-		arg.EnvironmentID,
-		arg.Kind,
-		arg.Name,
-		arg.AccessKeyID,
-		arg.Secret,
-		arg.Ref,
-		arg.ProviderID,
-		arg.ProviderScope,
-		arg.ProviderName,
+// Picks the lowest free logical database on the same server (1..max-1;
+// database 0 stays with prefix-mode environments), skipping indexes the caller
+// found non-empty. A NULL redis_db in the result means none is free. The
+// unique index (redis_server, redis_db) makes concurrent allocations fail
+// rather than share an index.
+func (q *Queries) AllocateManagedResourceRedisDB(ctx context.Context, arg AllocateManagedResourceRedisDBParams) (ManagedResource, error) {
+	row := q.db.QueryRow(ctx, allocateManagedResourceRedisDB,
+		arg.RedisServer,
+		arg.MaxDatabases,
+		arg.Excluded,
+		arg.ID,
 	)
 	var i ManagedResource
 	err := row.Scan(
@@ -92,6 +61,139 @@ func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedRe
 		&i.ProviderID,
 		&i.ProviderScope,
 		&i.ProviderName,
+		&i.RedisIsolation,
+		&i.RedisDb,
+		&i.RedisServer,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const countOtherRedisDatabaseResourcesOnServer = `-- name: CountOtherRedisDatabaseResourcesOnServer :one
+SELECT count(*) FROM managed_resources
+WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = $1 AND id <> $2 AND redis_db IS NOT NULL
+`
+
+type CountOtherRedisDatabaseResourcesOnServerParams struct {
+	RedisServer string
+	ExcludeID   pgtype.UUID
+}
+
+func (q *Queries) CountOtherRedisDatabaseResourcesOnServer(ctx context.Context, arg CountOtherRedisDatabaseResourcesOnServerParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherRedisDatabaseResourcesOnServer, arg.RedisServer, arg.ExcludeID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOtherRedisResourcesWithName = `-- name: CountOtherRedisResourcesWithName :one
+SELECT count(*) FROM managed_resources mr
+JOIN environments e ON e.id = mr.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE mr.kind = 'redis'
+  AND mr.name = $1
+  AND mr.environment_id <> $2
+  AND (
+      ($3::text <> '' AND mr.redis_server = $3::text)
+      OR (
+          mr.provider_id IS NOT DISTINCT FROM $4::uuid
+          AND (mr.provider_scope <> 'in_cluster' OR w.cluster = $5::text)
+      )
+  )
+`
+
+type CountOtherRedisResourcesWithNameParams struct {
+	Name          string
+	EnvironmentID pgtype.UUID
+	RedisServer   string
+	ProviderID    pgtype.UUID
+	Cluster       string
+}
+
+// Other environments whose Redis user has the same name on the same server
+// (provider_id NULL = the central admin Redis; an in-cluster provider is one
+// server per cluster; redis_server also catches two registrations of the same
+// physical server). Sanitizing and truncating workspace/app/environment names
+// can map two environments to one ACL user.
+func (q *Queries) CountOtherRedisResourcesWithName(ctx context.Context, arg CountOtherRedisResourcesWithNameParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherRedisResourcesWithName,
+		arg.Name,
+		arg.EnvironmentID,
+		arg.RedisServer,
+		arg.ProviderID,
+		arg.Cluster,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRedisDatabaseResourcesOnServer = `-- name: CountRedisDatabaseResourcesOnServer :one
+SELECT count(*) FROM managed_resources
+WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = $1
+`
+
+func (q *Queries) CountRedisDatabaseResourcesOnServer(ctx context.Context, redisServer string) (int64, error) {
+	row := q.db.QueryRow(ctx, countRedisDatabaseResourcesOnServer, redisServer)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createManagedResource = `-- name: CreateManagedResource :one
+INSERT INTO managed_resources (
+    environment_id, kind, name, access_key_id, secret, ref,
+    provider_id, provider_scope, provider_name, redis_isolation, redis_server
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE(NULLIF($10::text, ''), 'prefix'), $11)
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
+`
+
+type CreateManagedResourceParams struct {
+	EnvironmentID pgtype.UUID
+	Kind          string
+	Name          string
+	AccessKeyID   string
+	Secret        string
+	Ref           string
+	ProviderID    pgtype.UUID
+	ProviderScope string
+	ProviderName  string
+	Column10      string
+	RedisServer   string
+}
+
+func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error) {
+	row := q.db.QueryRow(ctx, createManagedResource,
+		arg.EnvironmentID,
+		arg.Kind,
+		arg.Name,
+		arg.AccessKeyID,
+		arg.Secret,
+		arg.Ref,
+		arg.ProviderID,
+		arg.ProviderScope,
+		arg.ProviderName,
+		arg.Column10,
+		arg.RedisServer,
+	)
+	var i ManagedResource
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.WorkspaceID,
+		&i.Kind,
+		&i.Name,
+		&i.AccessKeyID,
+		&i.Secret,
+		&i.Ref,
+		&i.ProviderID,
+		&i.ProviderScope,
+		&i.ProviderName,
+		&i.RedisIsolation,
+		&i.RedisDb,
+		&i.RedisServer,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -106,8 +208,37 @@ func (q *Queries) DeleteManagedResource(ctx context.Context, id pgtype.UUID) err
 	return err
 }
 
+const getManagedResource = `-- name: GetManagedResource :one
+SELECT id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
+FROM managed_resources
+WHERE id = $1
+`
+
+func (q *Queries) GetManagedResource(ctx context.Context, id pgtype.UUID) (ManagedResource, error) {
+	row := q.db.QueryRow(ctx, getManagedResource, id)
+	var i ManagedResource
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.WorkspaceID,
+		&i.Kind,
+		&i.Name,
+		&i.AccessKeyID,
+		&i.Secret,
+		&i.Ref,
+		&i.ProviderID,
+		&i.ProviderScope,
+		&i.ProviderName,
+		&i.RedisIsolation,
+		&i.RedisDb,
+		&i.RedisServer,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listManagedResourcesForEnvironment = `-- name: ListManagedResourcesForEnvironment :many
-SELECT id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, created_at
+SELECT id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
 FROM managed_resources
 WHERE environment_id = $1
 ORDER BY kind
@@ -134,6 +265,9 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 			&i.ProviderID,
 			&i.ProviderScope,
 			&i.ProviderName,
+			&i.RedisIsolation,
+			&i.RedisDb,
+			&i.RedisServer,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -210,7 +344,7 @@ func (q *Queries) ListManagedResourcesForWorkspace(ctx context.Context, name str
 
 const listRedisManagedResourcesForReconcile = `-- name: ListRedisManagedResourcesForReconcile :many
 SELECT mr.id, mr.environment_id, mr.kind, mr.name, mr.access_key_id, mr.secret, mr.ref,
-       mr.provider_id, mr.provider_scope, mr.provider_name, mr.created_at,
+       mr.provider_id, mr.provider_scope, mr.provider_name, mr.redis_isolation, mr.redis_db, mr.redis_server, mr.created_at,
        w.name AS workspace_name, w.cluster AS cluster, a.name AS app_name, e.name AS env_name
 FROM managed_resources mr
 JOIN environments e ON e.id = mr.environment_id
@@ -221,21 +355,24 @@ ORDER BY w.name, a.name, e.name
 `
 
 type ListRedisManagedResourcesForReconcileRow struct {
-	ID            pgtype.UUID
-	EnvironmentID pgtype.UUID
-	Kind          string
-	Name          string
-	AccessKeyID   string
-	Secret        string
-	Ref           string
-	ProviderID    pgtype.UUID
-	ProviderScope string
-	ProviderName  string
-	CreatedAt     pgtype.Timestamptz
-	WorkspaceName string
-	Cluster       string
-	AppName       string
-	EnvName       string
+	ID             pgtype.UUID
+	EnvironmentID  pgtype.UUID
+	Kind           string
+	Name           string
+	AccessKeyID    string
+	Secret         string
+	Ref            string
+	ProviderID     pgtype.UUID
+	ProviderScope  string
+	ProviderName   string
+	RedisIsolation string
+	RedisDb        *int32
+	RedisServer    string
+	CreatedAt      pgtype.Timestamptz
+	WorkspaceName  string
+	Cluster        string
+	AppName        string
+	EnvName        string
 }
 
 func (q *Queries) ListRedisManagedResourcesForReconcile(ctx context.Context) ([]ListRedisManagedResourcesForReconcileRow, error) {
@@ -258,6 +395,9 @@ func (q *Queries) ListRedisManagedResourcesForReconcile(ctx context.Context) ([]
 			&i.ProviderID,
 			&i.ProviderScope,
 			&i.ProviderName,
+			&i.RedisIsolation,
+			&i.RedisDb,
+			&i.RedisServer,
 			&i.CreatedAt,
 			&i.WorkspaceName,
 			&i.Cluster,
@@ -274,11 +414,45 @@ func (q *Queries) ListRedisManagedResourcesForReconcile(ctx context.Context) ([]
 	return items, nil
 }
 
+const releaseManagedResourceRedisDB = `-- name: ReleaseManagedResourceRedisDB :one
+UPDATE managed_resources
+SET redis_isolation = 'prefix', redis_db = NULL
+WHERE id = $1
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
+`
+
+// Frees the environment's logical database and returns it to prefix mode
+// (the caller flushes the database first so the index can be reused clean).
+// redis_server is kept so collision checks continue to know which server the
+// prefix user lives on.
+func (q *Queries) ReleaseManagedResourceRedisDB(ctx context.Context, id pgtype.UUID) (ManagedResource, error) {
+	row := q.db.QueryRow(ctx, releaseManagedResourceRedisDB, id)
+	var i ManagedResource
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.WorkspaceID,
+		&i.Kind,
+		&i.Name,
+		&i.AccessKeyID,
+		&i.Secret,
+		&i.Ref,
+		&i.ProviderID,
+		&i.ProviderScope,
+		&i.ProviderName,
+		&i.RedisIsolation,
+		&i.RedisDb,
+		&i.RedisServer,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const updateManagedResourceCredentials = `-- name: UpdateManagedResourceCredentials :one
 UPDATE managed_resources
 SET access_key_id = $2, secret = $3
 WHERE id = $1
-RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, created_at
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
 `
 
 type UpdateManagedResourceCredentialsParams struct {
@@ -302,6 +476,44 @@ func (q *Queries) UpdateManagedResourceCredentials(ctx context.Context, arg Upda
 		&i.ProviderID,
 		&i.ProviderScope,
 		&i.ProviderName,
+		&i.RedisIsolation,
+		&i.RedisDb,
+		&i.RedisServer,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const updateManagedResourceRef = `-- name: UpdateManagedResourceRef :one
+UPDATE managed_resources
+SET ref = $2
+WHERE id = $1
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, redis_isolation, redis_db, redis_server, created_at
+`
+
+type UpdateManagedResourceRefParams struct {
+	ID  pgtype.UUID
+	Ref string
+}
+
+func (q *Queries) UpdateManagedResourceRef(ctx context.Context, arg UpdateManagedResourceRefParams) (ManagedResource, error) {
+	row := q.db.QueryRow(ctx, updateManagedResourceRef, arg.ID, arg.Ref)
+	var i ManagedResource
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.WorkspaceID,
+		&i.Kind,
+		&i.Name,
+		&i.AccessKeyID,
+		&i.Secret,
+		&i.Ref,
+		&i.ProviderID,
+		&i.ProviderScope,
+		&i.ProviderName,
+		&i.RedisIsolation,
+		&i.RedisDb,
+		&i.RedisServer,
 		&i.CreatedAt,
 	)
 	return i, err

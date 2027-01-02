@@ -30,7 +30,7 @@ echo "==> 1/4 postgres + redis + garage"
 docker compose up -d postgres redis garage >/dev/null
 for _ in $(seq 1 30); do
   if docker exec verto-postgres-1 pg_isready -U verto -d verto >/dev/null 2>&1 && \
-     docker exec verto-redis-1 redis-cli -a verto --no-auth-warning ping >/dev/null 2>&1 && \
+     docker exec verto-redis-1 valkey-cli -a verto --no-auth-warning ping >/dev/null 2>&1 && \
      curl -sf http://localhost:3903/health >/dev/null 2>&1; then break; fi
   sleep 1
 done

@@ -21,13 +21,13 @@ import (
 //
 // An existing resource whose name is shared is refused: it cannot be re-applied
 // without locking one of the environments out.
-func (m *Manager) redisUserFor(ctx context.Context, envID, providerID pgtype.UUID, cluster, derived string, existing store.ManagedResource, hasExisting bool) (string, error) {
+func (m *Manager) redisUserFor(ctx context.Context, envID, providerID pgtype.UUID, cluster, serverKey, derived string, existing store.ManagedResource, hasExisting bool) (string, error) {
 	name := derived
 	if hasExisting && existing.Name != "" {
 		name = existing.Name
 	}
 	others, err := m.q.CountOtherRedisResourcesWithName(ctx, store.CountOtherRedisResourcesWithNameParams{
-		Name: name, EnvironmentID: envID, ProviderID: providerID, Cluster: cluster,
+		Name: name, EnvironmentID: envID, ProviderID: providerID, Cluster: cluster, RedisServer: serverKey,
 	})
 	if err != nil {
 		return "", fmt.Errorf("check redis user name: %w", err)
