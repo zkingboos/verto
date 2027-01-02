@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/oullin/inertia-go/core/inertia"
 )
@@ -97,11 +98,26 @@ func (h *Handler) renderPage(r *http.Request, w http.ResponseWriter, component, 
 		props = httpx.Props{}
 	}
 	census, _ := h.agentCensus(r.Context())
+	var sidebarWorkspaces []SidebarWorkspace
+	if wsList, err := h.q.ListWorkspaces(r.Context()); err == nil {
+		sidebarWorkspaces = make([]SidebarWorkspace, 0, len(wsList))
+		for _, ws := range wsList {
+			sidebarWorkspaces = append(sidebarWorkspaces, SidebarWorkspace{
+				Name:      ws.Name,
+				Cluster:   ws.Cluster,
+				AvatarURL: workspaceAvatarSrc(ws),
+			})
+		}
+	}
 	props["title"] = title
 	props["active"] = active
 	props["refresh"] = refresh
 	props["chrome"] = h.chrome(r)
 	props["census"] = census
+	props["sidebarWorkspaces"] = sidebarWorkspaces
+	if curWS := chi.URLParam(r, "workspace"); curWS != "" {
+		props["currentWorkspace"] = curWS
+	}
 	ctx := inertia.SetTitle(r.Context(), title+" · Verto")
 	if err := pageEngine.Render(w, r.WithContext(ctx), component, props); err != nil {
 		serverError(w, err)

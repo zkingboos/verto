@@ -2,12 +2,14 @@ import { Fragment, useEffect } from "react";
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import {
   CheckCircle2,
+  ChevronsUpDown,
   CircleAlert,
   Globe,
   Layers,
   LayoutGrid,
   LogOut,
   Plug,
+  Plus,
   RefreshCw,
   Server,
   TriangleAlert,
@@ -17,7 +19,16 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Avatar,
   AvatarFallback,
+  AvatarImage,
 } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Badge as UIBadge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
@@ -89,6 +100,31 @@ export function GitHubMark({ className }) {
   );
 }
 
+export function workspaceInitials(name = "") {
+  const parts = String(name)
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+  const clean = String(name).trim().replace(/[^a-zA-Z0-9]/g, "");
+  return (clean.slice(0, 2) || "W").toUpperCase();
+}
+
+export function WorkspaceAvatar({ name = "", src = "", size = "default", className }) {
+  return (
+    <Avatar size={size} className={cn("rounded-lg after:rounded-lg", className)}>
+      {src ? (
+        <AvatarImage src={src} alt={name || "Workspace"} className="rounded-lg" />
+      ) : null}
+      <AvatarFallback className="rounded-lg bg-primary/10 font-semibold text-primary">
+        {workspaceInitials(name)}
+      </AvatarFallback>
+    </Avatar>
+  );
+}
+
 export function Layout({ children }) {
   const { props } = usePage();
   const {
@@ -97,7 +133,10 @@ export function Layout({ children }) {
     census = {},
     chrome = {},
     refresh = false,
+    sidebarWorkspaces = [],
+    currentWorkspace = "",
   } = props;
+  const activeWs = sidebarWorkspaces.find((w) => w.Name === currentWorkspace);
 
   const online = census?.Online ?? 0;
   const total = census?.Total ?? 0;
@@ -146,6 +185,68 @@ export function Layout({ children }) {
             </Link>
           </SidebarHeader>
           <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <SidebarMenuButton
+                          size="lg"
+                          tooltip={activeWs ? activeWs.Name : "Switch workspace"}
+                          className="h-10 rounded-lg px-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white data-[state=open]:bg-sidebar-accent"
+                        >
+                          <WorkspaceAvatar
+                            name={activeWs ? activeWs.Name : "Verto"}
+                            src={activeWs?.AvatarURL}
+                            size="sm"
+                            className="shrink-0"
+                          />
+                          <div className="grid flex-1 text-left text-xs leading-tight group-data-[collapsible=icon]:hidden">
+                            <span className="truncate font-medium text-white">
+                              {activeWs ? activeWs.Name : "All workspaces"}
+                            </span>
+                            <span className="truncate text-[10px] text-sidebar-foreground/55">
+                              {activeWs ? activeWs.Cluster : `${sidebarWorkspaces.length} total`}
+                            </span>
+                          </div>
+                          <ChevronsUpDown className="ml-auto size-3.5 text-sidebar-foreground/55 group-data-[collapsible=icon]:hidden" />
+                        </SidebarMenuButton>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        className="w-56 rounded-lg"
+                        align="start"
+                        side="right"
+                        sideOffset={6}
+                      >
+                        <DropdownMenuLabel className="text-xs text-muted-foreground">
+                          Workspaces
+                        </DropdownMenuLabel>
+                        {sidebarWorkspaces.map((ws) => (
+                          <DropdownMenuItem key={ws.Name} asChild>
+                            <Link href={"/workspaces/" + ws.Name} className="flex items-center gap-2">
+                              <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="sm" />
+                              <span className="min-w-0 flex-1 truncate font-medium">{ws.Name}</span>
+                              <span className="font-mono text-[10px] text-muted-foreground">
+                                {ws.Cluster}
+                              </span>
+                            </Link>
+                          </DropdownMenuItem>
+                        ))}
+                        {sidebarWorkspaces.length > 0 ? <DropdownMenuSeparator /> : null}
+                        <DropdownMenuItem asChild>
+                          <Link href="/workspaces/new" className="flex items-center gap-2">
+                            <Plus className="size-3.5" />
+                            <span>New workspace</span>
+                          </Link>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
             <SidebarGroup>
               <SidebarGroupLabel>Platform</SidebarGroupLabel>
               <SidebarGroupContent>

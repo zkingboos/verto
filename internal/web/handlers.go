@@ -66,12 +66,15 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/clusters", h.clusters)
 	// GitHub-driven onboarding: realms (login + orgs) and account repositories.
 	r.Get("/github/owners", h.githubOwners)
+	r.Get("/github/orgs", h.githubOrgs)
 	r.Get("/github/repos", h.githubRepos)
 	// domains registry: pre-registered workspace base domains (DNS/Cloudflare).
 	r.Get("/settings/domains", h.domainsPage)
 	r.Post("/settings/domains", h.createManagedDomain)
 	r.Post("/settings/domains/delete", h.deleteManagedDomain)
 	r.Post("/workspaces/{workspace}/domain", h.updateWorkspaceDomain)
+	r.Get("/workspaces/{workspace}/avatar", h.workspaceAvatar)
+	r.Post("/workspaces/{workspace}/avatar", h.updateWorkspaceAvatar)
 	// interactive integration configuration (Cloudflare/GlitchTip/VictoriaMetrics).
 	r.Get("/settings/integrations", h.integrationsPage)
 	r.Post("/settings/integrations", h.saveIntegrations)
@@ -120,9 +123,10 @@ func (h *Handler) workspaces(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		views = append(views, WorkspaceView{
-			Name:     ws.Name,
-			Cluster:  ws.Cluster,
-			AppCount: len(apps),
+			Name:      ws.Name,
+			Cluster:   ws.Cluster,
+			AppCount:  len(apps),
+			AvatarURL: workspaceAvatarSrc(ws),
 		})
 	}
 	h.renderPage(r, w, "WorkspacesPage", "Workspaces", "workspaces", false, httpx.Props{"workspaces": views})
@@ -209,6 +213,7 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 			Cluster:    ws.Cluster,
 			BaseDomain: ws.BaseDomain,
 			AppCount:   len(views),
+			AvatarURL:  workspaceAvatarSrc(ws),
 		},
 		"apps":          views,
 		"domainOptions": domainOptions,
@@ -239,6 +244,66 @@ func (h *Handler) updateWorkspaceDomain(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := h.q.UpdateWorkspaceBaseDomain(r.Context(), store.UpdateWorkspaceBaseDomainParams{
 		ID: ws.ID, BaseDomain: domain,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+name)
+}
+
+// workspaceAvatar serves an uploaded workspace avatar image with strict content-type
+// and nosniff headers, or redirects to a validated GitHub avatar URL.
+func (h *Handler) workspaceAvatar(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "workspace")
+	row, err := h.q.GetWorkspaceAvatarByName(r.Context(), name)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if len(row.AvatarData) > 0 && allowedAvatarContentTypes[row.AvatarContentType] {
+		w.Header().Set("Content-Type", row.AvatarContentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(row.AvatarData)
+		return
+	}
+	if safe, err := ValidateAvatarURL(row.AvatarUrl); err == nil && safe != "" {
+		http.Redirect(w, r, safe, http.StatusFound)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// updateWorkspaceAvatar updates or clears a workspace's avatar image/URL.
+func (h *Handler) updateWorkspaceAvatar(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "workspace")
+	ws, err := h.q.GetWorkspaceByName(r.Context(), name)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	cleanup, err := parseWorkspaceForm(w, r)
+	defer cleanup()
+	if err != nil {
+		writeFormParseError(w, err)
+		return
+	}
+	var avatarURL string
+	var avatarData []byte
+	var avatarCT string
+	if r.FormValue("clear") != "1" {
+		avatarURL, avatarData, avatarCT, err = extractWorkspaceAvatar(r)
+		if err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+	}
+	if err := h.q.UpdateWorkspaceAvatar(r.Context(), store.UpdateWorkspaceAvatarParams{
+		ID:                ws.ID,
+		AvatarUrl:         avatarURL,
+		AvatarData:        avatarData,
+		AvatarContentType: avatarCT,
 	}); err != nil {
 		serverError(w, err)
 		return

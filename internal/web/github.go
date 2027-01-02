@@ -5,11 +5,23 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
 	"github.com/zkingboos/verto/internal/auth"
+	"github.com/zkingboos/verto/internal/deploy"
 )
+
+type orgInstallationLister interface {
+	ListOrgInstallations(ctx context.Context) ([]deploy.AppOrgInstallation, error)
+}
+
+type githubOrgsResponse struct {
+	Orgs      []auth.Org `json:"orgs"`
+	Connected bool       `json:"connected"`
+	Note      string     `json:"note,omitempty"`
+}
 
 // githubJSON writes a small JSON response.
 func githubJSON(w http.ResponseWriter, status int, v any) {
@@ -41,6 +53,58 @@ func (h *Handler) githubOwners(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	githubJSON(w, http.StatusOK, owners)
+}
+
+// githubOrgs lists the user's GitHub organizations (via OAuth session token or
+// configured GitHub App installations) for the /workspaces/new picker, degrading
+// gracefully with an empty list and helpful note when GitHub is not connected.
+func (h *Handler) githubOrgs(w http.ResponseWriter, r *http.Request) {
+	if u, ok := h.sessionUser(r); ok {
+		orgs, err := h.auth.ListOrgs(r.Context(), u.Token)
+		if err != nil {
+			githubJSON(w, http.StatusOK, githubOrgsResponse{
+				Orgs:      []auth.Org{},
+				Connected: true,
+				Note:      "Could not load GitHub organizations; you can still enter a workspace name manually.",
+			})
+			return
+		}
+		for i := range orgs {
+			if safe, err := ValidateAvatarURL(orgs[i].AvatarURL); err == nil {
+				orgs[i].AvatarURL = safe
+			} else {
+				orgs[i].AvatarURL = ""
+			}
+		}
+		githubJSON(w, http.StatusOK, githubOrgsResponse{
+			Orgs:      orgs,
+			Connected: true,
+		})
+		return
+	}
+	if lister, ok := h.recipes.(orgInstallationLister); ok {
+		if installs, err := lister.ListOrgInstallations(r.Context()); err == nil && len(installs) > 0 {
+			orgs := make([]auth.Org, 0, len(installs))
+			for _, inst := range installs {
+				avatar, _ := ValidateAvatarURL(inst.AvatarURL)
+				orgs = append(orgs, auth.Org{
+					Login:     inst.Login,
+					Name:      inst.Login,
+					AvatarURL: avatar,
+				})
+			}
+			githubJSON(w, http.StatusOK, githubOrgsResponse{
+				Orgs:      orgs,
+				Connected: true,
+			})
+			return
+		}
+	}
+	githubJSON(w, http.StatusOK, githubOrgsResponse{
+		Orgs:      []auth.Org{},
+		Connected: false,
+		Note:      "GitHub is not connected. Sign in with GitHub OAuth or configure a GitHub App to pick from your organizations, or enter a workspace name manually.",
+	})
 }
 
 // githubRepos lists the account's repositories for the app creation picker.

@@ -193,9 +193,12 @@ type User struct {
 }
 
 type Workspace struct {
-	ID         pgtype.UUID
-	Name       string
-	Cluster    string
-	BaseDomain string
-	CreatedAt  pgtype.Timestamptz
+	ID                pgtype.UUID
+	Name              string
+	Cluster           string
+	BaseDomain        string
+	AvatarUrl         string
+	AvatarData        []byte
+	AvatarContentType string
+	CreatedAt         pgtype.Timestamptz
 }

@@ -12,32 +12,63 @@ import (
 )
 
 const createWorkspace = `-- name: CreateWorkspace :one
-INSERT INTO workspaces (name, cluster, base_domain)
-VALUES ($1, $2, $3)
-RETURNING id, name, cluster, base_domain, created_at
+INSERT INTO workspaces (name, cluster, base_domain, avatar_url, avatar_data, avatar_content_type)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, name, cluster, base_domain, avatar_url, avatar_data, avatar_content_type, created_at
 `
 
 type CreateWorkspaceParams struct {
-	Name       string
-	Cluster    string
-	BaseDomain string
+	Name              string
+	Cluster           string
+	BaseDomain        string
+	AvatarUrl         string
+	AvatarData        []byte
+	AvatarContentType string
 }
 
 func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error) {
-	row := q.db.QueryRow(ctx, createWorkspace, arg.Name, arg.Cluster, arg.BaseDomain)
+	row := q.db.QueryRow(ctx, createWorkspace,
+		arg.Name,
+		arg.Cluster,
+		arg.BaseDomain,
+		arg.AvatarUrl,
+		arg.AvatarData,
+		arg.AvatarContentType,
+	)
 	var i Workspace
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.Cluster,
 		&i.BaseDomain,
+		&i.AvatarUrl,
+		&i.AvatarData,
+		&i.AvatarContentType,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
+const getWorkspaceAvatarByName = `-- name: GetWorkspaceAvatarByName :one
+SELECT avatar_url, avatar_data, avatar_content_type
+FROM workspaces WHERE name = $1
+`
+
+type GetWorkspaceAvatarByNameRow struct {
+	AvatarUrl         string
+	AvatarData        []byte
+	AvatarContentType string
+}
+
+func (q *Queries) GetWorkspaceAvatarByName(ctx context.Context, name string) (GetWorkspaceAvatarByNameRow, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceAvatarByName, name)
+	var i GetWorkspaceAvatarByNameRow
+	err := row.Scan(&i.AvatarUrl, &i.AvatarData, &i.AvatarContentType)
+	return i, err
+}
+
 const getWorkspaceByName = `-- name: GetWorkspaceByName :one
-SELECT id, name, cluster, base_domain, created_at
+SELECT id, name, cluster, base_domain, avatar_url, avatar_data, avatar_content_type, created_at
 FROM workspaces WHERE name = $1
 `
 
@@ -49,13 +80,16 @@ func (q *Queries) GetWorkspaceByName(ctx context.Context, name string) (Workspac
 		&i.Name,
 		&i.Cluster,
 		&i.BaseDomain,
+		&i.AvatarUrl,
+		&i.AvatarData,
+		&i.AvatarContentType,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const listWorkspaces = `-- name: ListWorkspaces :many
-SELECT id, name, cluster, base_domain, created_at
+SELECT id, name, cluster, base_domain, avatar_url, avatar_data, avatar_content_type, created_at
 FROM workspaces ORDER BY name
 `
 
@@ -73,6 +107,9 @@ func (q *Queries) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 			&i.Name,
 			&i.Cluster,
 			&i.BaseDomain,
+			&i.AvatarUrl,
+			&i.AvatarData,
+			&i.AvatarContentType,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -83,6 +120,29 @@ func (q *Queries) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateWorkspaceAvatar = `-- name: UpdateWorkspaceAvatar :exec
+UPDATE workspaces
+SET avatar_url = $2, avatar_data = $3, avatar_content_type = $4
+WHERE id = $1
+`
+
+type UpdateWorkspaceAvatarParams struct {
+	ID                pgtype.UUID
+	AvatarUrl         string
+	AvatarData        []byte
+	AvatarContentType string
+}
+
+func (q *Queries) UpdateWorkspaceAvatar(ctx context.Context, arg UpdateWorkspaceAvatarParams) error {
+	_, err := q.db.Exec(ctx, updateWorkspaceAvatar,
+		arg.ID,
+		arg.AvatarUrl,
+		arg.AvatarData,
+		arg.AvatarContentType,
+	)
+	return err
 }
 
 const updateWorkspaceBaseDomain = `-- name: UpdateWorkspaceBaseDomain :exec

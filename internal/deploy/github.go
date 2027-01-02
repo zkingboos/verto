@@ -228,6 +228,70 @@ func (s *GitHubAppTokenSource) lookupInstallation(ctx context.Context, repo stri
 	return out.ID, nil
 }
 
+// AppOrgInstallation describes an organization where the GitHub App is installed.
+type AppOrgInstallation struct {
+	Login     string
+	AvatarURL string
+}
+
+// ListOrgInstallations lists organizations where the configured GitHub App is installed.
+func (s *GitHubAppTokenSource) ListOrgInstallations(ctx context.Context) ([]AppOrgInstallation, error) {
+	jwt, err := s.appJWT()
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		s.apiBase+"/app/installations?per_page=100", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("list app installations: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("list app installations: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out []struct {
+		Account struct {
+			Login     string `json:"login"`
+			Type      string `json:"type"`
+			AvatarURL string `json:"avatar_url"`
+		} `json:"account"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, fmt.Errorf("list app installations: decode: %w", err)
+	}
+	orgs := make([]AppOrgInstallation, 0, len(out))
+	for _, inst := range out {
+		if inst.Account.Login == "" || !strings.EqualFold(inst.Account.Type, "Organization") {
+			continue
+		}
+		orgs = append(orgs, AppOrgInstallation{
+			Login:     inst.Account.Login,
+			AvatarURL: inst.Account.AvatarURL,
+		})
+	}
+	return orgs, nil
+}
+
+// ListOrgInstallations lists GitHub App organization installations when backed by a GitHubAppTokenSource.
+func (g *GitHubSource) ListOrgInstallations(ctx context.Context) ([]AppOrgInstallation, error) {
+	if g == nil {
+		return nil, nil
+	}
+	appTS, ok := g.tokens.(*GitHubAppTokenSource)
+	if !ok {
+		return nil, nil
+	}
+	return appTS.ListOrgInstallations(ctx)
+}
+
 type cachedFile struct {
 	etag    string
 	content []byte
