@@ -28,8 +28,10 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
   workspace Health tab with dependency map, projects grouping
   (`Workspaces → projects → environments`, one environment = the whole stack).
 - **Domains**: root registry of default domains (`manual`/`cloudflare`
-  provider), strict pre-registered drop-downs on workspace creation
-  (server-side validated), per-workspace default-domain switcher.
+  provider), shared across clusters (not bound to one), strict pre-registered
+  drop-downs on workspace creation (server-side validated), per-workspace
+  default-domain switcher; automatic hostnames are
+  `<app>-<env>-<cluster>.<base domain>`.
 - **Database**: row-level security per workspace (denormalized `workspace_id`,
   fail-closed policies, proven by `TestRLSWorkspaceIsolation` against a real
   restricted role); the central runs in owner mode today.

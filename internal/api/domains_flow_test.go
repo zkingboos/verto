@@ -181,7 +181,7 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 
 	// 1. the environment page shows the automatic hostname.
 	page := readAll(t, get(envPath))
-	if !strings.Contains(page, "backend-staging.domains.example.com") {
+	if !strings.Contains(page, "backend-staging-domains-cluster.domains.example.com") {
 		t.Error("environment page missing automatic hostname")
 	}
 
@@ -192,7 +192,7 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 	}
 	for _, want := range []string{
 		"kind: Ingress", "name: verto-backend-staging", "namespace: acme-domains-staging",
-		"- host: backend-staging.domains.example.com", "- path: /",
+		"- host: backend-staging-domains-cluster.domains.example.com", "- path: /",
 		"name: api", "number: 80", "pathType: Prefix",
 	} {
 		if !strings.Contains(ing, want) {
@@ -211,7 +211,7 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 		{"*.wild.example.com", "/", "DNS name"},
 		{"bad host", "/", "DNS name"},
 		{"ok.example.com", "noslash", "path must start"},
-		{"backend-staging.domains.example.com", "/", "already the automatic"},
+		{"backend-staging-domains-cluster.domains.example.com", "/", "already the automatic"},
 	} {
 		resp := postForm(envPath+"/domains/preview", url.Values{"host": {tc.host}, "path": {tc.path}})
 		body := readAll(t, resp)
@@ -224,7 +224,7 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 	resp := get(envPath + "/domains/new")
 	formBody := readAll(t, resp)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(formBody, "/domains/preview") ||
-		!strings.Contains(formBody, "backend-staging.domains.example.com") {
+		!strings.Contains(formBody, "backend-staging-domains-cluster.domains.example.com") {
 		t.Errorf("domain form: status %d body:\n%s", resp.StatusCode, formBody)
 	}
 	resp = postForm(envPath+"/domains/preview", url.Values{"host": {"App.Example.com."}, "path": {"/api"}})
@@ -253,7 +253,7 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 	}
 	ing = ingressOf(deployAndPoll("domsha002"))
 	for _, want := range []string{
-		"- host: backend-staging.domains.example.com",
+		"- host: backend-staging-domains-cluster.domains.example.com",
 		"- host: app.example.com",
 		"- path: /api",
 	} {
@@ -294,7 +294,7 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 	if strings.Contains(ing, "app.example.com") {
 		t.Errorf("removed domain still in ingress:\n%s", ing)
 	}
-	if !strings.Contains(ing, "backend-staging.domains.example.com") {
+	if !strings.Contains(ing, "backend-staging-domains-cluster.domains.example.com") {
 		t.Errorf("automatic host missing after removal:\n%s", ing)
 	}
 	// deleting an unknown id is a 400.

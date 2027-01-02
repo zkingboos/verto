@@ -22,7 +22,7 @@ type Querier interface {
 	CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (CreateDeployTokenRow, error)
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
 	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
-	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (ManagedDomain, error)
+	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
 	CurrentWorkspaceScope(ctx context.Context) (string, error)
@@ -42,14 +42,15 @@ type Querier interface {
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
-	// Environment lookup that also carries the workspace base domain (the
-	// automatic public hostname <project>-<environment>.<base domain>).
+	// Environment lookup that also carries the workspace base domain and cluster
+	// (the automatic public hostname is
+	// <app>-<env>-<cluster>.<base domain>).
 	GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error)
 	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
-	GetManagedDomainByHost(ctx context.Context, host string) (ManagedDomain, error)
+	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
 	// Central-wide integration settings (interactive UI configuration). Keys are
 	// logical names (cf_account_id, cf_api_token, glitchtip_url, vm_url, ...).
 	GetSetting(ctx context.Context, key string) (string, error)
@@ -71,8 +72,9 @@ type Querier interface {
 	ListEnvironmentVariablesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentVariable, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
 	// Pre-registered workspace base domains (operator-managed DNS/Cloudflare
-	// pointing at a cluster's ingress). Workspace creation only accepts these.
-	ListManagedDomains(ctx context.Context) ([]ManagedDomain, error)
+	// pointing at a cluster's ingress). Workspace creation only accepts these;
+	// a domain is not bound to a cluster and can serve workspaces on any cluster.
+	ListManagedDomains(ctx context.Context) ([]ListManagedDomainsRow, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)

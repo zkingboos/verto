@@ -55,11 +55,16 @@ jobs:
           docker run -d --name verto-smoke-postgres \
             -e POSTGRES_USER=verto -e POSTGRES_PASSWORD=verto -e POSTGRES_DB=verto \
             -p 15432:5432 postgres:16-alpine
-          for i in $(seq 1 30); do
-            docker exec verto-smoke-postgres pg_isready -U verto -d verto >/dev/null 2>&1 && break
+          # TCP check: the entrypoint's temporary init server only listens on
+          # the unix socket, so a socket pg_isready can pass mid-initialization
+          # and then fail during the restart before the final server is up.
+          for i in $(seq 1 60); do
+            if docker exec verto-smoke-postgres pg_isready -h 127.0.0.1 -U verto -d verto >/dev/null 2>&1; then
+              break
+            fi
             sleep 1
           done
-          docker exec verto-smoke-postgres pg_isready -U verto -d verto
+          docker exec verto-smoke-postgres psql -h 127.0.0.1 -U verto -d verto -tAc 'select 1'
 
       - name: Build and migrate
         run: |
@@ -87,7 +92,7 @@ jobs:
           VERTO_AGENT_TOKEN="$agent_token" VERTO_AGENT_DRY_RUN=true \
           setsid nohup ./bin/verto agent > /tmp/verto-smoke-agent.log 2>&1 < /dev/null &
           curl -s -o /dev/null -X POST localhost:18080/settings/domains \
-            -d 'host=*.smoke.test&cluster=smoke-cluster&provider=manual'
+            -d 'host=*.smoke.test&provider=manual'
           curl -s -o /dev/null -X POST localhost:18080/workspaces \
             -d 'name=smoke&cluster=smoke-cluster&base_domain=*.smoke.test'
           curl -s -o /dev/null -X POST localhost:18080/workspaces/smoke/apps \

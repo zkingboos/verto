@@ -93,14 +93,14 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 
 	// 1. prerequisites first — workspaces can only use pre-registered values:
 	// register the cluster's agent and the base domains (DNS/Cloudflare →
-	// cluster ingress) through the UI.
+	// cluster ingress) through the UI. Domains are not bound to a cluster.
 	postForm(t, ts.URL, "/clusters/preview", url.Values{"cluster": {"onboard-cluster"}}, "Confirm")
 	agentSecret := postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"onboard-cluster"}}, "vt_")
 	agentToken := extractSecret(t, agentSecret)
 	cfg.AgentToken = agentToken
 	checkUIPage(t, ts.URL, "/clusters", "onboard-cluster")
 	postForm(t, ts.URL, "/settings/domains", url.Values{
-		"host": {"*.ui.example.com"}, "cluster": {"onboard-cluster"}, "provider": {"cloudflare"},
+		"host": {"*.ui.example.com"}, "provider": {"cloudflare"},
 	}, "")
 	checkUIPage(t, ts.URL, "/settings/domains", "*.ui.example.com")
 
@@ -112,12 +112,19 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	formBody := readAll(t, formResp)
 	for _, want := range []string{
 		`<option value="onboard-cluster"`,
-		`<option value="*.ui.example.com" data-cluster="onboard-cluster"`,
+		`<option value="*.ui.example.com">*.ui.example.com</option>`,
 	} {
 		if !strings.Contains(formBody, want) {
 			t.Errorf("workspace form missing drop-down option %q", want)
 		}
 	}
+
+	// a domain is shared across clusters: a second registered cluster can pick
+	// the same base domain (the automatic hostname carries the cluster).
+	postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"second-cluster"}}, "vt_")
+	postForm(t, ts.URL, "/workspaces/preview", url.Values{
+		"name": {"acme-second"}, "cluster": {"second-cluster"}, "base_domain": {"*.ui.example.com"},
+	}, "Confirm creation")
 
 	// unregistered domain / unknown cluster are rejected with a hint.
 	noRedirect := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -154,7 +161,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	// domains registry round-trip: register a second domain, switch the
 	// workspace's default domain to it, then remove a third entry.
 	postForm(t, ts.URL, "/settings/domains", url.Values{
-		"host": {"*.alt.example.com"}, "cluster": {"onboard-cluster"},
+		"host": {"*.alt.example.com"},
 	}, "")
 	checkUIPage(t, ts.URL, "/settings/domains", "*.alt.example.com")
 	// the workspace page lists both registry domains and marks the current one.
@@ -182,7 +189,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	}
 
 	postForm(t, ts.URL, "/settings/domains", url.Values{
-		"host": {"*.old.example.com"}, "cluster": {"onboard-cluster"},
+		"host": {"*.old.example.com"},
 	}, "")
 	checkUIPage(t, ts.URL, "/settings/domains", "*.old.example.com")
 	oldID, err := domainIDByHost(ctx, q, "*.old.example.com")

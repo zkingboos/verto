@@ -7,16 +7,17 @@ import (
 
 func TestEnvHostname(t *testing.T) {
 	cases := []struct {
-		base, app, env, want string
+		base, app, env, cluster, want string
 	}{
-		{"*.acme.example.com", "api", "production", "api-production.acme.example.com"},
-		{".acme.example.com", "api", "staging", "api-staging.acme.example.com"},
-		{"acme.example.com", "web", "testing", "web-testing.acme.example.com"},
-		{"", "api", "dev", "api-dev"},
+		{"*.acme.example.com", "api", "production", "c1", "api-production-c1.acme.example.com"},
+		{".acme.example.com", "api", "staging", "c2", "api-staging-c2.acme.example.com"},
+		{"acme.example.com", "web", "testing", "cluster-1", "web-testing-cluster-1.acme.example.com"},
+		{"", "api", "dev", "c1", "api-dev-c1"},
+		{"acme.example.com", "Web", "Dev", "Cluster A", "web-dev-cluster-a.acme.example.com"},
 	}
 	for _, c := range cases {
-		if got := EnvHostname(c.base, c.app, c.env); got != c.want {
-			t.Errorf("EnvHostname(%q,%q,%q) = %q, want %q", c.base, c.app, c.env, got, c.want)
+		if got := EnvHostname(c.base, c.app, c.env, c.cluster); got != c.want {
+			t.Errorf("EnvHostname(%q,%q,%q,%q) = %q, want %q", c.base, c.app, c.env, c.cluster, got, c.want)
 		}
 	}
 }

@@ -272,7 +272,7 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 	// environment page: access (public), integrations (DSN) and metrics.
 	page := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging")
 	for _, want := range []string{
-		"backend-staging.int.example.com", "public", dsn, "acme-int-backend-staging",
+		"backend-staging-int-cluster.int.example.com", "public", dsn, "acme-int-backend-staging",
 		"CPU cores", "2.00", "<polyline", "SENTRY_DSN",
 	} {
 		if !strings.Contains(page, want) {
@@ -282,7 +282,7 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 
 	// access form renders current state.
 	formPage := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging/access")
-	for _, want := range []string{"Access protection", `name="provider"`, "backend-staging.int.example.com"} {
+	for _, want := range []string{"Access protection", `name="provider"`, "backend-staging-int-cluster.int.example.com"} {
 		if !strings.Contains(formPage, want) {
 			t.Errorf("access form missing %q", want)
 		}
@@ -314,7 +314,7 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 	previewPage := postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/staging/access/preview", url.Values{
 		"provider": {"github"}, "allowed_emails": {" Alice@Example.com , @Example.org "},
 	}, "Confirm access change")
-	for _, want := range []string{"alice@example.com, @example.org", "github", "backend-staging.int.example.com"} {
+	for _, want := range []string{"alice@example.com, @example.org", "github", "backend-staging-int-cluster.int.example.com"} {
 		if !strings.Contains(previewPage, want) {
 			t.Errorf("confirm access missing %q", want)
 		}
@@ -581,7 +581,7 @@ func TestInteractiveIntegrationsSettings(t *testing.T) {
 	// 4. onboarding prerequisites (agent + domain) then project + environment.
 	postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"gt-int-cluster"}}, "vt_")
 	postForm(t, ts.URL, "/settings/domains", url.Values{
-		"host": {"*.gt-int.example.com"}, "cluster": {"gt-int-cluster"},
+		"host": {"*.gt-int.example.com"},
 	}, "")
 	postForm(t, ts.URL, "/workspaces", url.Values{
 		"name": {"gt-int"}, "cluster": {"gt-int-cluster"}, "base_domain": {"*.gt-int.example.com"},
