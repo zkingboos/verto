@@ -6,18 +6,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/oidc"
 	"github.com/zkingboos/verto/internal/store"
 )
 
 // Domain errors (mapped to HTTP in the api layer).
 var (
-	ErrInvalidToken = errors.New("invalid or revoked deploy token")
-	ErrUnknownEnv   = errors.New("unknown environment for this app")
-	ErrTokenScope   = errors.New("token does not cover this environment")
-	ErrNoJob        = errors.New("no pending job")
+	ErrInvalidToken     = errors.New("invalid or revoked deploy token")
+	ErrOIDCUnauthorized = errors.New("no oidc trust policy authorizes this repository or workflow")
+	ErrAmbiguousApp     = errors.New("multiple apps match this oidc trust policy; specify app in the request")
+	ErrUnknownEnv       = errors.New("unknown environment for this app")
+	ErrTokenScope       = errors.New("token does not cover this environment")
+	ErrNoJob            = errors.New("no pending job")
 )
 
 // Deploy states (mirror the database CHECK constraint).
@@ -99,6 +103,141 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		EnvName:    env.Name,
 		BaseDomain: env.BaseDomain,
 		Cluster:    env.Cluster,
+		State:      row.State,
+	}, nil
+}
+
+type CreateOIDCInput struct {
+	Claims  oidc.Claims
+	AppName string
+	EnvName string
+	Sha     string
+	Image   string
+	RunURL  string
+	Actor   string
+}
+
+// CreateFromOIDC authorizes a deploy from verified GitHub Actions OIDC claims
+// against active oidc_trust_policies, supersedes pending jobs, enqueues the
+// deploy, and records an audit event with the verified GitHub identity.
+func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (CreateResult, error) {
+	policies, err := s.q.ListActiveOIDCTrustPoliciesByRepository(ctx, in.Claims.Repository)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("lookup oidc trust policies: %w", err)
+	}
+
+	appFilter := strings.TrimSpace(in.AppName)
+	matched := make([]store.ListActiveOIDCTrustPoliciesByRepositoryRow, 0, len(policies))
+	for _, p := range policies {
+		if appFilter != "" && p.AppName != appFilter && p.WorkspaceName+"/"+p.AppName != appFilter {
+			continue
+		}
+		if p.RefPattern != "" && !oidc.MatchPattern(p.RefPattern, in.Claims.Ref) {
+			continue
+		}
+		if p.GithubEnvironment != "" && !strings.EqualFold(p.GithubEnvironment, in.Claims.Environment) {
+			continue
+		}
+		if p.Actor != "" && !strings.EqualFold(p.Actor, in.Claims.Actor) {
+			continue
+		}
+		matched = append(matched, p)
+	}
+	if len(matched) == 0 {
+		return CreateResult{}, ErrOIDCUnauthorized
+	}
+
+	type deployTarget struct {
+		appID   pgtype.UUID
+		appName string
+		env     store.GetEnvironmentByNameWithDomainRow
+	}
+	targets := make([]deployTarget, 0, 1)
+	seenEnv := make(map[string]bool)
+	var sawScopeMismatch bool
+
+	for _, p := range matched {
+		env, err := s.q.GetEnvironmentByNameWithDomain(ctx, store.GetEnvironmentByNameWithDomainParams{
+			AppID: p.AppID,
+			Name:  in.EnvName,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			return CreateResult{}, fmt.Errorf("lookup environment: %w", err)
+		}
+		if p.EnvironmentID.Valid && p.EnvironmentID != env.ID {
+			sawScopeMismatch = true
+			continue
+		}
+		key := UUIDString(env.ID)
+		if !seenEnv[key] {
+			seenEnv[key] = true
+			targets = append(targets, deployTarget{
+				appID:   p.AppID,
+				appName: p.AppName,
+				env:     env,
+			})
+		}
+	}
+
+	if len(targets) == 0 {
+		if sawScopeMismatch {
+			return CreateResult{}, ErrTokenScope
+		}
+		return CreateResult{}, ErrUnknownEnv
+	}
+	if len(targets) > 1 {
+		return CreateResult{}, ErrAmbiguousApp
+	}
+
+	target := targets[0]
+	if err := s.q.SupersedePendingForEnvironment(ctx, target.env.ID); err != nil {
+		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
+	}
+
+	actor := in.Claims.Actor
+	if actor == "" {
+		actor = in.Actor
+	}
+	runURL := in.RunURL
+	if runURL == "" && in.Claims.RunID != "" {
+		runURL = "https://github.com/" + in.Claims.Repository + "/actions/runs/" + in.Claims.RunID
+	}
+
+	row, err := s.q.CreateDeploy(ctx, store.CreateDeployParams{
+		AppID:         target.appID,
+		EnvironmentID: target.env.ID,
+		Sha:           in.Sha,
+		Image:         in.Image,
+		RunUrl:        optString(runURL),
+		Actor:         optString(actor),
+	})
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("create deploy: %w", err)
+	}
+
+	auditParts := []string{"repo=" + in.Claims.Repository}
+	if in.Claims.Ref != "" {
+		auditParts = append(auditParts, "ref="+in.Claims.Ref)
+	}
+	if in.Claims.Actor != "" {
+		auditParts = append(auditParts, "actor="+in.Claims.Actor)
+	}
+	if in.Claims.Environment != "" {
+		auditParts = append(auditParts, "gh_env="+in.Claims.Environment)
+	}
+	if err := s.AddEvent(ctx, row.ID, "oidc", strings.Join(auditParts, " ")); err != nil {
+		return CreateResult{}, fmt.Errorf("record oidc audit event: %w", err)
+	}
+
+	return CreateResult{
+		DeployID:   UUIDString(row.ID),
+		AppName:    target.appName,
+		EnvName:    target.env.Name,
+		BaseDomain: target.env.BaseDomain,
+		Cluster:    target.env.Cluster,
 		State:      row.State,
 	}, nil
 }

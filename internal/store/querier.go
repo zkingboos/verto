@@ -24,6 +24,7 @@ type Querier interface {
 	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
 	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
+	CreateOIDCTrustPolicy(ctx context.Context, arg CreateOIDCTrustPolicyParams) (OidcTrustPolicy, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
 	CurrentWorkspaceScope(ctx context.Context) (string, error)
 	DeleteEnvironment(ctx context.Context, id pgtype.UUID) error
@@ -56,6 +57,7 @@ type Querier interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
+	ListActiveOIDCTrustPoliciesByRepository(ctx context.Context, lower string) ([]ListActiveOIDCTrustPoliciesByRepositoryRow, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
 	ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([]DeployEvent, error)
@@ -77,10 +79,12 @@ type Querier interface {
 	ListManagedDomains(ctx context.Context) ([]ListManagedDomainsRow, error)
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
+	ListOIDCTrustPoliciesForApp(ctx context.Context, appID pgtype.UUID) ([]ListOIDCTrustPoliciesForAppRow, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
 	ListSettings(ctx context.Context) ([]CentralSetting, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
 	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
+	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error
 	// Transaction-local RLS scope helpers (infrastructure GUC, not domain SQL).
 	// verto_current_workspace() in migration 0009 reads this setting; policies
 	// fail closed while it is empty.

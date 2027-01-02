@@ -202,3 +202,68 @@ func TestActionDeployBadToken(t *testing.T) {
 		t.Errorf("output missing POST failure hint: %s", out)
 	}
 }
+
+func TestActionDeployOIDCKeyless(t *testing.T) {
+	var gotAuth, gotApp, gotAud, gotReqAuth atomic.Value
+
+	oidcSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotReqAuth.Store(r.Header.Get("Authorization"))
+		gotAud.Store(r.URL.Query().Get("audience"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count":1,"value":"header.payload.signature"}`))
+	}))
+	defer oidcSrv.Close()
+
+	centralSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/deploy" {
+			gotAuth.Store(r.Header.Get("Authorization"))
+			var body struct {
+				App string `json:"app"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotApp.Store(body.App)
+			_, _ = w.Write([]byte(`{"deploy_id":"dep-oidc","state":"pending","environment_url":"https://api-staging.acme.example.com"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"deploy_id":"dep-oidc","state":"done"}`))
+	}))
+	defer centralSrv.Close()
+
+	env := baseEnv(centralSrv.URL)
+	env["VERTO_TOKEN"] = ""
+	env["VERTO_APP"] = "api"
+	env["ACTIONS_ID_TOKEN_REQUEST_URL"] = oidcSrv.URL + "/token?api-version=2.0"
+	env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"] = "gh-req-token"
+
+	code, out, outputs := runScript(t, env)
+	if code != 0 {
+		t.Fatalf("exit %d, out: %s", code, out)
+	}
+	if gotReqAuth.Load() != "bearer gh-req-token" {
+		t.Errorf("OIDC request auth = %v, want bearer gh-req-token", gotReqAuth.Load())
+	}
+	if gotAud.Load() != centralSrv.URL {
+		t.Errorf("OIDC audience = %v, want %s", gotAud.Load(), centralSrv.URL)
+	}
+	if gotAuth.Load() != "Bearer header.payload.signature" {
+		t.Errorf("deploy Authorization = %v, want Bearer header.payload.signature", gotAuth.Load())
+	}
+	if gotApp.Load() != "api" {
+		t.Errorf("deploy app = %v, want api", gotApp.Load())
+	}
+	if !strings.Contains(outputs, "deploy-id=dep-oidc") || !strings.Contains(outputs, "state=done") {
+		t.Errorf("outputs wrong:\n%s", outputs)
+	}
+}
+
+func TestActionDeployMissingTokenAndOIDC(t *testing.T) {
+	env := baseEnv("https://verto.acme.example.com")
+	env["VERTO_TOKEN"] = ""
+	code, out, _ := runScript(t, env)
+	if code == 0 {
+		t.Fatalf("missing token and OIDC env must exit non-zero, out: %s", out)
+	}
+	if !strings.Contains(out, "id-token: write") {
+		t.Errorf("output missing id-token: write guidance: %s", out)
+	}
+}

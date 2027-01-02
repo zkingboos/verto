@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/oidc"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -111,7 +112,127 @@ func (h *Handler) tokensPage(w http.ResponseWriter, r *http.Request) {
 			Revoked:    t.RevokedAt.Valid,
 		})
 	}
-	h.renderPage(r, w, "TokensPage", appName+" · tokens", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "tokens": views})
+	policyRows, err := h.q.ListOIDCTrustPoliciesForApp(r.Context(), app.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	oidcViews := make([]OIDCPolicyView, 0, len(policyRows))
+	for _, p := range policyRows {
+		scope := "all environments"
+		if p.EnvironmentName != nil && *p.EnvironmentName != "" {
+			scope = *p.EnvironmentName
+		}
+		oidcViews = append(oidcViews, OIDCPolicyView{
+			ID:                deploy.UUIDString(p.ID),
+			Repository:        p.Repository,
+			Scope:             scope,
+			RefPattern:        p.RefPattern,
+			GitHubEnvironment: p.GithubEnvironment,
+			Actor:             p.Actor,
+			Created:           timeAgo(p.CreatedAt),
+			Revoked:           p.RevokedAt.Valid,
+		})
+	}
+	envs, err := h.q.ListEnvironmentsForApp(r.Context(), app.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	envViews := make([]EnvView, 0, len(envs))
+	for _, env := range envs {
+		envViews = append(envViews, h.envView(r.Context(), env))
+	}
+	h.renderPage(r, w, "TokensPage", appName+" · deploy auth", "workspaces", false, httpx.Props{
+		"wsName":       wsName,
+		"appName":      appName,
+		"appRepo":      app.Repo,
+		"tokens":       views,
+		"oidcPolicies": oidcViews,
+		"envs":         envViews,
+	})
+}
+
+func (h *Handler) createOIDCPolicy(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	repo, err := oidc.NormalizeRepository(r.FormValue("repository"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	var envID pgtype.UUID
+	if v := strings.TrimSpace(r.FormValue("environment_id")); v != "" {
+		id, err := deploy.ParseUUID(v)
+		if err != nil {
+			badRequest(w, "invalid environment id")
+			return
+		}
+		envs, err := h.q.ListEnvironmentsForApp(r.Context(), app.ID)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+		owned := false
+		for _, env := range envs {
+			if env.ID == id {
+				owned = true
+				break
+			}
+		}
+		if !owned {
+			badRequest(w, "environment does not belong to this app")
+			return
+		}
+		envID = id
+	}
+	refPattern := strings.TrimSpace(r.FormValue("ref_pattern"))
+	ghEnv := strings.TrimSpace(r.FormValue("github_environment"))
+	actor := strings.TrimSpace(r.FormValue("actor"))
+	if _, err := h.q.CreateOIDCTrustPolicy(r.Context(), store.CreateOIDCTrustPolicyParams{
+		AppID:             app.ID,
+		EnvironmentID:     envID,
+		Repository:        repo,
+		RefPattern:        refPattern,
+		GithubEnvironment: ghEnv,
+		Actor:             actor,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/tokens")
+}
+
+func (h *Handler) revokeOIDCPolicy(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	id, err := deploy.ParseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		badRequest(w, "invalid oidc policy id")
+		return
+	}
+	if err := h.q.RevokeOIDCTrustPolicy(r.Context(), store.RevokeOIDCTrustPolicyParams{
+		ID:    id,
+		AppID: app.ID,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/tokens")
 }
 
 func (h *Handler) newTokenForm(w http.ResponseWriter, r *http.Request) {

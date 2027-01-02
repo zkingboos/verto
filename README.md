@@ -247,7 +247,36 @@ Both work with the disk source and the GitHub source
 ### GitHub Action: `uses: zkingboos/verto`
 
 The repo is also a reusable composite action (`action.yml` at the root), so
-any workflow deploys with one step — build + push + POST, nothing else:
+any workflow deploys with one step — build + push + POST, nothing else.
+
+**Keyless authentication via GitHub Actions OIDC (recommended):** add an OIDC
+trust rule under **Verto UI → project → Deploy tokens** (repository e.g.
+`acme/api`, plus optional branch/ref pattern, GitHub environment, or actor),
+set `VERTO_PUBLIC_URL` (or `VERTO_OIDC_AUDIENCE`) on the central, and grant
+`id-token: write` in your workflow — no static secret needed:
+
+```yaml
+deploy:
+  runs-on: ubuntu-latest
+  needs: build
+  permissions:
+    contents: read
+    id-token: write
+  steps:
+    - uses: actions/checkout@v5
+    - uses: zkingboos/verto@main   # pin a tag (v0.1.0+) for production
+      with:
+        central: https://verto.acme.example.com
+        environment: staging
+        # app: api                 # optional: only needed if multiple apps trust the same repo
+        # image: registry.example.com/acme/api:${{ github.sha }}  # optional:
+        # pins this image at apply time (rollback without rebuild). Empty = the
+        # manifests' own image is applied as-is.
+```
+
+**Static deploy token (fallback):** if you prefer a static secret or are
+deploying from outside GitHub Actions, pass `token: ${{ secrets.VERTO_TOKEN }}`
+(generated under **Verto UI → project → Deploy tokens**):
 
 ```yaml
 deploy:
@@ -255,14 +284,11 @@ deploy:
   needs: build
   steps:
     - uses: actions/checkout@v5
-    - uses: zkingboos/verto@main   # pin a tag (v0.1.0+) for production
+    - uses: zkingboos/verto@main
       with:
-        central: https://verto.example.com
-        token: ${{ secrets.VERTO_TOKEN }}   # Verto UI → project → Deploy tokens
+        central: https://verto.acme.example.com
+        token: ${{ secrets.VERTO_TOKEN }}
         environment: staging
-        # image: registry.example.com/acme/backend:${{ github.sha }}  # optional:
-        # pins this image at apply time (rollback without rebuild). Empty = the
-        # manifests' own image is applied as-is.
 ```
 
 By default it waits until the deploy reaches `done` (failing the step on
