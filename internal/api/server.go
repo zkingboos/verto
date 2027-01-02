@@ -29,6 +29,7 @@ type Server struct {
 	recipes      deploy.RecipeSource
 	prov         *provision.Manager
 	integrations *integrations.Service
+	settings     integrations.SettingFunc
 	metrics      *metrics.Client
 	auth         *auth.Service
 	cmds         *agentrpc.Service
@@ -48,7 +49,9 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		RedisPublicPort:  cfg.RedisPublicPort,
 		BackupDir:        cfg.BackupDir,
 	})
-	integs := integrations.NewService(q, integrations.Config{
+	// Interactive integration settings (central_settings) take precedence over
+	// the bootstrap environment variables.
+	bootstrap := integrations.Config{
 		CloudflareAccountID: cfg.CloudflareAccountID,
 		CloudflareAPIToken:  cfg.CloudflareAPIToken,
 		CloudflareBaseURL:   cfg.CloudflareAPIURL,
@@ -58,7 +61,10 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		GlitchTipToken:      cfg.GlitchTipToken,
 		GlitchTipOrg:        cfg.GlitchTipOrg,
 		GlitchTipTeam:       cfg.GlitchTipTeam,
-	})
+		VictoriaMetricsURL:  cfg.VictoriaMetricsURL,
+	}
+	settings := integrations.DBSettings(q, bootstrap)
+	integs := integrations.NewService(q, bootstrap, settings)
 	authSvc := auth.NewService(auth.Config{
 		ClientID:     cfg.GitHubOAuthClientID,
 		ClientSecret: cfg.GitHubOAuthClientSecret,
@@ -70,7 +76,7 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 	})
 	return &Server{
 		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
-		integrations: integs, metrics: metrics.New(cfg.VictoriaMetricsURL),
+		integrations: integs, settings: settings, metrics: metrics.New(cfg.VictoriaMetricsURL),
 		auth: authSvc, cmds: agentrpc.New(q),
 	}
 }
@@ -100,7 +106,7 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/oauth/callback", s.oauthCallback)
 	r.Post("/logout", s.logout)
 	// Browser UI (behind the session middleware when auth is configured).
-	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes, s.auth)
+	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes, s.auth, s.settings)
 	ui := chi.NewRouter()
 	ui.Use(s.uiAuth)
 	wh.Mount(ui)

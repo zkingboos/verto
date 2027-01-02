@@ -53,6 +53,12 @@ type App struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
+type CentralSetting struct {
+	Key       string
+	Value     string
+	UpdatedAt pgtype.Timestamptz
+}
+
 type Deploy struct {
 	ID            pgtype.UUID
 	AppID         pgtype.UUID

@@ -471,3 +471,135 @@ func getPage(t *testing.T, url string) string {
 	}
 	return string(b)
 }
+
+// TestInteractiveIntegrationsSettings proves the Integrations page configures
+// GlitchTip interactively: with NO bootstrap env vars, saving the settings
+// through the UI form makes the next environment creation provision the
+// GlitchTip project against the configured server — no restart.
+func TestInteractiveIntegrationsSettings(t *testing.T) {
+	ctx := context.Background()
+
+	pg, err := postgres.Run(ctx, "postgres:16-alpine",
+		postgres.WithDatabase("verto"),
+		postgres.WithUsername("verto"),
+		postgres.WithPassword("verto"),
+		testcontainers.WithWaitStrategy(
+			wait.ForLog("database system is ready to accept connections").
+				WithOccurrence(2).
+				WithStartupTimeout(90*time.Second),
+		),
+	)
+	if err != nil {
+		t.Fatalf("start postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
+
+	connStr, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("connection string: %v", err)
+	}
+	if err := Migrate(ctx, connStr); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	q := store.New(pool)
+
+	const dsn = "https://pk@glitchtip.example.com/77"
+	var created atomic.Int32
+	gtSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gt-interactive" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/0/teams/acme/verto/projects/"):
+			created.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"77","slug":"gt-int-backend-staging"}`))
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/0/projects/acme/gt-int-backend-staging/keys/"):
+			_, _ = w.Write([]byte(`[{"id":"k1","dsn":"` + dsn + `"}]`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(gtSrv.Close)
+
+	cfg := config.Config{
+		Addr:        ":0",
+		DatabaseURL: connStr,
+		Cluster:     "gt-int-cluster",
+		DryRun:      true,
+		RecipeRoot:  testRecipeRoot,
+		PollHold:    2 * time.Second,
+		// no Cloudflare/GlitchTip/VM configuration at all
+	}
+	svc := deploy.NewService(q)
+	srv := NewServer(cfg, svc, q, deploy.FileSource{Root: cfg.RecipeRoot})
+	ts := httptest.NewServer(srv.Routes())
+	t.Cleanup(ts.Close)
+
+	// 1. the page starts with everything unset.
+	page := getPage(t, ts.URL+"/settings/integrations")
+	if !strings.Contains(page, "not set") || strings.Contains(page, "configured") {
+		t.Errorf("integrations page should start unset:\n%s", truncate(page))
+	}
+
+	// 2. save the GlitchTip settings interactively.
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Post(ts.URL+"/settings/integrations", "application/x-www-form-urlencoded",
+		strings.NewReader(url.Values{
+			"glitchtip_url":   {gtSrv.URL},
+			"glitchtip_token": {"gt-interactive"},
+			"glitchtip_org":   {"acme"},
+			"glitchtip_team":  {"verto"},
+		}.Encode()))
+	if err != nil {
+		t.Fatalf("POST settings: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save settings: status %d", resp.StatusCode)
+	}
+
+	// 3. the page shows the saved state; the secret is masked (never echoed).
+	page = getPage(t, ts.URL+"/settings/integrations")
+	for _, want := range []string{"configured", "glitchtip_url", gtSrv.URL} {
+		if !strings.Contains(page, want) {
+			t.Errorf("integrations page missing %q", want)
+		}
+	}
+	if strings.Contains(page, "gt-interactive") {
+		t.Error("secret token echoed back on the page")
+	}
+
+	// 4. onboarding prerequisites (agent + domain) then project + environment.
+	postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"gt-int-cluster"}}, "vt_")
+	postForm(t, ts.URL, "/settings/domains", url.Values{
+		"host": {"*.gt-int.example.com"}, "cluster": {"gt-int-cluster"},
+	}, "")
+	postForm(t, ts.URL, "/workspaces", url.Values{
+		"name": {"gt-int"}, "cluster": {"gt-int-cluster"}, "base_domain": {"*.gt-int.example.com"},
+	}, "")
+	postForm(t, ts.URL, "/workspaces/gt-int/apps", url.Values{
+		"name": {"backend"}, "repo": {"acme/backend"}, "recipe_path": {"deploy.yaml"},
+		"image": {"registry.example.com/acme/backend"},
+	}, "")
+	postForm(t, ts.URL, "/workspaces/gt-int/apps/backend/environments", url.Values{
+		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
+	}, "")
+	if created.Load() != 1 {
+		t.Fatalf("glitchtip project created %d times, want 1 (interactive settings must reach the service)", created.Load())
+	}
+
+	// 5. the DSN from the interactively-configured server lands on the page.
+	page = getPage(t, ts.URL+"/workspaces/gt-int/apps/backend/environments/staging")
+	if !strings.Contains(page, dsn) {
+		t.Error("environment page missing the DSN from the interactively-configured GlitchTip")
+	}
+}

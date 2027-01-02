@@ -197,3 +197,11 @@ CREATE TABLE managed_domains (
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT managed_domains_provider_check CHECK (provider IN ('manual', 'cloudflare'))
 );
+
+-- Central-wide integration settings (interactive UI configuration); values
+-- here take precedence over the bootstrap environment variables.
+CREATE TABLE central_settings (
+    key        text PRIMARY KEY,
+    value      text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);

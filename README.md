@@ -261,8 +261,12 @@ the action outputs; `actionlint` checks the workflow statically.
 
 ### Per-environment integrations
 
-All integrations are configured once on the central; an unset variable simply
-disables that integration (the UI keeps working and says so).
+Integrations are configured **interactively** on the **Integrations** page
+(`/settings/integrations`): saved values take effect immediately (no restart)
+and take precedence over the bootstrap environment variables in
+[`.env.example`](.env.example). Secrets are write-only (shown as
+`configured`/`not set`, never echoed back); an unset integration simply
+disables that card (the UI keeps working and says so).
 
 Each integration has its own variables in [`.env.example`](.env.example)
 under **per-environment integrations** (Cloudflare Access account/token +

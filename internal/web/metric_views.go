@@ -41,12 +41,13 @@ func (h *Handler) metricDetail(w http.ResponseWriter, r *http.Request) {
 			Active: rg.Key == rng.Key,
 		})
 	}
-	if h.metrics == nil || !h.metrics.Enabled() {
+	mc := h.metricClient(r.Context())
+	if mc == nil || !mc.Enabled() {
 		view.Error = "metrics are not configured (set VERTO_VM_URL on the central to query VictoriaMetrics)"
 	} else {
 		end := time.Now()
 		start := end.Add(-rng.Duration)
-		series, err := h.metrics.QueryRange(r.Context(), q.PromQL, start, end, rng.Step)
+		series, err := mc.QueryRange(r.Context(), q.PromQL, start, end, rng.Step)
 		if err != nil {
 			view.Error = "metrics unavailable: " + err.Error()
 		} else if len(series.Points) == 0 {

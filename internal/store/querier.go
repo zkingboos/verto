@@ -31,6 +31,7 @@ type Querier interface {
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
 	DeleteManagedDomain(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
+	DeleteSetting(ctx context.Context, key string) error
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByCluster(ctx context.Context, cluster string) (Agent, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
@@ -49,6 +50,9 @@ type Querier interface {
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
 	GetManagedDomainByHost(ctx context.Context, host string) (ManagedDomain, error)
+	// Central-wide integration settings (interactive UI configuration). Keys are
+	// logical names (cf_account_id, cf_api_token, glitchtip_url, vm_url, ...).
+	GetSetting(ctx context.Context, key string) (string, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
@@ -72,6 +76,7 @@ type Querier interface {
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
+	ListSettings(ctx context.Context) ([]CentralSetting, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
 	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
 	// Transaction-local RLS scope helpers (infrastructure GUC, not domain SQL).
@@ -88,6 +93,7 @@ type Querier interface {
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
 	UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 	UpsertEnvironmentVariable(ctx context.Context, arg UpsertEnvironmentVariableParams) (EnvironmentVariable, error)
+	UpsertSetting(ctx context.Context, arg UpsertSettingParams) error
 	UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error)
 }
 
