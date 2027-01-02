@@ -149,7 +149,7 @@ func seed(t *testing.T, pool *pgxpool.Pool, q *store.Queries) {
 		`INSERT INTO access_policies (environment_id, provider) SELECT id, 'otp' FROM environments`,
 		`INSERT INTO environment_integrations (environment_id, kind, value) SELECT id, 'glitchtip', 'https://key@errors.acme.example.com/1' FROM environments`,
 		`UPDATE workspaces SET avatar_data = '\x00ff5c0a0974', avatar_content_type = 'image/png'`,
-		`UPDATE deploys SET state = 'done'`,
+		`UPDATE deploys SET state = 'done', source = 'token', source_repo = 'acme/backend', deploy_token_id = (SELECT id FROM deploy_tokens LIMIT 1)`,
 		`UPDATE users SET is_super_admin = true, avatar_url = 'https://avatars.example.com/1'`,
 		`INSERT INTO user_invitations (login, github_id, invited_by) SELECT 'guest', 42, id FROM users`,
 		`INSERT INTO permission_grants (invitation_id, permission, scope, app_id) SELECT i.id, 'project:read', 'project', a.id FROM user_invitations i, apps a`,
@@ -340,6 +340,24 @@ func TestRestoreDoesNotReplayUnfinishedDeploys(t *testing.T) {
 	check(t, pool.QueryRow(ctx, "SELECT state FROM deploys").Scan(&state))
 	if state != "failed" {
 		t.Fatalf("restored deploy state = %q, agents would run it again", state)
+	}
+}
+
+// The deploy provenance columns (who deployed) are part of the archive.
+func TestRestoreKeepsDeploySource(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool, q := newDB(t)
+	seed(t, pool, q)
+	data, _, err := backup.Dump(ctx, pool)
+	check(t, err)
+	_, err = backup.NewService(ctx, pool, backup.Options{}).RestoreUpload(ctx, bytes.NewReader(data), "")
+	check(t, err)
+	var source, repo string
+	var tokenSet bool
+	check(t, pool.QueryRow(ctx, "SELECT source, source_repo, deploy_token_id IS NOT NULL FROM deploys").Scan(&source, &repo, &tokenSet))
+	if source != "token" || repo != "acme/backend" || !tokenSet {
+		t.Fatalf("restored deploy provenance = %q %q token=%v", source, repo, tokenSet)
 	}
 }
 

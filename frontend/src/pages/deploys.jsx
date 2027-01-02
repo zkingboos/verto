@@ -66,8 +66,8 @@ export function DeployPage({ d }) {
             <span className="font-mono text-xs text-foreground/80">
               SHA {d.SHA} · {d.Image}
             </span>
-            {d.Actor && d.Actor !== "—" ? <span>actor {d.Actor}</span> : null}
-            {d.RunURL ? (
+            {d.Source && d.Source !== "—" ? <span>deployed by {d.Source}</span> : null}
+            {/^https?:\/\//i.test(d.RunURL || "") ? (
               <span>
                 run{" "}
                 <a

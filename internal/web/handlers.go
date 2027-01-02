@@ -420,11 +420,13 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	rows := make([]DeployRow, 0, len(deploys))
 	for _, d := range deploys {
 		rows = append(rows, DeployRow{
-			ID:    deploy.UUIDString(d.ID),
-			SHA:   shortSHA(d.Sha),
-			State: d.State,
-			Actor: orDash(d.Actor),
-			When:  timeAgo(d.CreatedAt),
+			ID:     deploy.UUIDString(d.ID),
+			SHA:    shortSHA(d.Sha),
+			State:  d.State,
+			Actor:  orDash(d.Actor),
+			Source: deploy.DescribeSource(d.Source, d.SourceRepo, derefStr(d.Actor), d.DeployTokenID),
+			RunURL: deploy.SafeRunURL(derefStr(d.RunUrl)),
+			When:   timeAgo(d.CreatedAt),
 		})
 	}
 	resources, err := h.q.ListManagedResourcesForEnvironment(r.Context(), env.ID)
@@ -722,7 +724,8 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 			Image:         d.Image,
 			State:         d.State,
 			Actor:         orDash(d.Actor),
-			RunURL:        orDash(d.RunUrl),
+			Source:        deploy.DescribeSource(d.Source, d.SourceRepo, derefStr(d.Actor), d.DeployTokenID),
+			RunURL:        orDash(ptrOrNil(deploy.SafeRunURL(derefStr(d.RunUrl)))),
 			Created:       timeAgo(d.CreatedAt),
 			Refresh:       inFlight,
 			Events:        eventViews,
@@ -781,4 +784,18 @@ func notFound(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	serverError(w, err)
+}
+
+func derefStr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func ptrOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

@@ -88,8 +88,8 @@ func (q *Queries) ClaimNextDeployForCluster(ctx context.Context, cluster string)
 }
 
 const createDeploy = `-- name: CreateDeploy :one
-INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor, source, source_repo, deploy_token_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, app_id, environment_id, workspace_id, sha, image, state, created_at
 `
 
@@ -100,6 +100,9 @@ type CreateDeployParams struct {
 	Image         string
 	RunUrl        *string
 	Actor         *string
+	Source        string
+	SourceRepo    string
+	DeployTokenID pgtype.UUID
 }
 
 type CreateDeployRow struct {
@@ -121,6 +124,9 @@ func (q *Queries) CreateDeploy(ctx context.Context, arg CreateDeployParams) (Cre
 		arg.Image,
 		arg.RunUrl,
 		arg.Actor,
+		arg.Source,
+		arg.SourceRepo,
+		arg.DeployTokenID,
 	)
 	var i CreateDeployRow
 	err := row.Scan(
@@ -141,9 +147,23 @@ SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, act
 FROM deploys WHERE id = $1
 `
 
-func (q *Queries) GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error) {
+type GetDeployRow struct {
+	ID            pgtype.UUID
+	AppID         pgtype.UUID
+	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
+	Sha           string
+	Image         string
+	State         string
+	RunUrl        *string
+	Actor         *string
+	CreatedAt     pgtype.Timestamptz
+	UpdatedAt     pgtype.Timestamptz
+}
+
+func (q *Queries) GetDeploy(ctx context.Context, id pgtype.UUID) (GetDeployRow, error) {
 	row := q.db.QueryRow(ctx, getDeploy, id)
-	var i Deploy
+	var i GetDeployRow
 	err := row.Scan(
 		&i.ID,
 		&i.AppID,
@@ -161,7 +181,7 @@ func (q *Queries) GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 }
 
 const getDeployDetail = `-- name: GetDeployDetail :one
-SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.created_at, d.updated_at,
+SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.source, d.source_repo, d.deploy_token_id, d.created_at, d.updated_at,
        a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name, w.base_domain, w.cluster
 FROM deploys d
 JOIN environments e ON e.id = d.environment_id
@@ -177,6 +197,9 @@ type GetDeployDetailRow struct {
 	State         string
 	RunUrl        *string
 	Actor         *string
+	Source        string
+	SourceRepo    string
+	DeployTokenID pgtype.UUID
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
 	AppName       string
@@ -198,6 +221,9 @@ func (q *Queries) GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeplo
 		&i.State,
 		&i.RunUrl,
 		&i.Actor,
+		&i.Source,
+		&i.SourceRepo,
+		&i.DeployTokenID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AppName,
@@ -211,7 +237,8 @@ func (q *Queries) GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeplo
 }
 
 const listDeploysForEnvironment = `-- name: ListDeploysForEnvironment :many
-SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor, created_at, updated_at
+SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor,
+       source, source_repo, deploy_token_id, created_at, updated_at
 FROM deploys WHERE environment_id = $1
 ORDER BY created_at DESC LIMIT $2
 `
@@ -240,6 +267,9 @@ func (q *Queries) ListDeploysForEnvironment(ctx context.Context, arg ListDeploys
 			&i.State,
 			&i.RunUrl,
 			&i.Actor,
+			&i.Source,
+			&i.SourceRepo,
+			&i.DeployTokenID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {

@@ -129,6 +129,9 @@ type Deploy struct {
 	State         string
 	RunUrl        *string
 	Actor         *string
+	Source        string
+	SourceRepo    string
+	DeployTokenID pgtype.UUID
 	CreatedAt     pgtype.Timestamptz
 	UpdatedAt     pgtype.Timestamptz
 }

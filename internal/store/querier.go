@@ -68,7 +68,7 @@ type Querier interface {
 	// the helpers a restore needs besides the raw table load.
 	GetBackupConfig(ctx context.Context) (BackupConfig, error)
 	GetBackupRun(ctx context.Context, id pgtype.UUID) (BackupRun, error)
-	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
+	GetDeploy(ctx context.Context, id pgtype.UUID) (GetDeployRow, error)
 	// Full deploy row with app/environment/workspace names, for the UI detail page.
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployScope(ctx context.Context, id pgtype.UUID) (GetDeployScopeRow, error)

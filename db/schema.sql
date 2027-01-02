@@ -88,6 +88,9 @@ CREATE TABLE deploys (
     state          text NOT NULL DEFAULT 'pending',
     run_url        text,
     actor          text,
+    source         text NOT NULL DEFAULT '',
+    source_repo    text NOT NULL DEFAULT '',
+    deploy_token_id uuid REFERENCES deploy_tokens(id) ON DELETE SET NULL,
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT deploys_state_check CHECK (state IN ('pending','claimed','running','done','failed','superseded'))
