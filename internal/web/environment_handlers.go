@@ -211,13 +211,23 @@ func (h *Handler) triggerEnvironmentDeploy(w http.ResponseWriter, r *http.Reques
 		badRequest(w, "ref or commit SHA is required (bind a branch on this environment or specify ref)")
 		return
 	}
-	image := strings.TrimSpace(r.FormValue("image"))
+	ref, err = deploy.ValidateRef(ref)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	image, err := deploy.ValidateImageRef(r.FormValue("image"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
 
 	// Validate the recipe is reachable from the configured recipe source
 	// (GitHub repo or local recipe root) before enqueueing the rollout job.
 	if h.recipes != nil {
 		if _, err := h.recipes.Load(r.Context(), app.Repo, app.RecipePath, ref); err != nil {
-			http.Error(w, "failed to load recipe for "+app.Repo+" at "+ref+": "+err.Error(), http.StatusBadGateway)
+			log.Printf("ui deploy recipe load failed for %s/%s/%s (repo=%s ref=%s): %v", wsName, appName, envName, app.Repo, ref, err)
+			http.Error(w, "failed to load deployment recipe for this ref; verify repository access and recipe path", http.StatusBadGateway)
 			return
 		}
 	}
@@ -242,7 +252,7 @@ func (h *Handler) triggerEnvironmentDeploy(w http.ResponseWriter, r *http.Reques
 		Actor:         actor,
 	})
 	if err != nil {
-		if errors.Is(err, deploy.ErrMissingSHA) {
+		if errors.Is(err, deploy.ErrMissingSHA) || errors.Is(err, deploy.ErrInvalidInput) {
 			badRequest(w, err.Error())
 			return
 		}

@@ -584,7 +584,8 @@ func FetchWorkflowRuns(ctx context.Context, client *http.Client, apiBase, bearer
 	if b := NormalizeBranch(branch); b != "" {
 		q.Set("branch", b)
 	}
-	endpoint := apiBase + "/repos/" + normRepo + "/actions/runs?" + q.Encode()
+	owner, repoName, _ := strings.Cut(normRepo, "/")
+	endpoint := apiBase + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repoName) + "/actions/runs?" + q.Encode()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build github actions request: %w", err)

@@ -22,6 +22,7 @@ var (
 	ErrUnknownEnv       = errors.New("unknown environment for this app")
 	ErrCannotResolveEnv = errors.New("environment not specified and no environment matches the workflow branch")
 	ErrMissingSHA       = errors.New("sha is required")
+	ErrInvalidInput     = errors.New("invalid deploy input")
 	ErrTokenScope       = errors.New("token does not cover this environment")
 	ErrNoJob            = errors.New("no pending job")
 )
@@ -83,9 +84,17 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		return CreateResult{}, ErrTokenScope
 	}
 
+	sha, err := ValidateRef(in.Sha)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
 	image := strings.TrimSpace(in.Image)
 	if image == "" && strings.TrimSpace(env.ImageTemplate) != "" {
-		image = ExpandImageTemplate(env.ImageTemplate, in.Sha, env.Branch)
+		image = ExpandImageTemplate(env.ImageTemplate, sha, env.Branch)
+	}
+	image, err = ValidateImageRef(image)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 
 	if err := s.q.SupersedePendingForEnvironment(ctx, env.ID); err != nil {
@@ -95,7 +104,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 	row, err := s.q.CreateDeploy(ctx, store.CreateDeployParams{
 		AppID:         tok.AppID,
 		EnvironmentID: env.ID,
-		Sha:           in.Sha,
+		Sha:           sha,
 		Image:         image,
 		RunUrl:        optString(in.RunURL),
 		Actor:         optString(in.Actor),
@@ -254,6 +263,10 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 	if sha == "" {
 		return CreateResult{}, ErrMissingSHA
 	}
+	sha, err = ValidateRef(sha)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
 
 	target := targets[0]
 	image := strings.TrimSpace(in.Image)
@@ -263,6 +276,10 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 			refForTemplate = target.branch
 		}
 		image = ExpandImageTemplate(target.imageTemplate, sha, refForTemplate)
+	}
+	image, err = ValidateImageRef(image)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 
 	if err := s.q.SupersedePendingForEnvironment(ctx, target.envID); err != nil {
@@ -341,6 +358,10 @@ func (s *Service) CreateDirect(ctx context.Context, in CreateDirectInput) (Creat
 	if ref == "" {
 		return CreateResult{}, ErrMissingSHA
 	}
+	ref, err := ValidateRef(ref)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
 	image := strings.TrimSpace(in.Image)
 	if image == "" && strings.TrimSpace(in.ImageTemplate) != "" {
 		branchOrRef := in.Branch
@@ -348,6 +369,10 @@ func (s *Service) CreateDirect(ctx context.Context, in CreateDirectInput) (Creat
 			branchOrRef = ref
 		}
 		image = ExpandImageTemplate(in.ImageTemplate, ref, branchOrRef)
+	}
+	image, err = ValidateImageRef(image)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 	actor := strings.TrimSpace(in.Actor)
 	if actor == "" {

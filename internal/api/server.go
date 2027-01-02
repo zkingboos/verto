@@ -200,6 +200,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, deploy.ErrUnknownEnv),
 		errors.Is(err, deploy.ErrCannotResolveEnv),
 		errors.Is(err, deploy.ErrMissingSHA),
+		errors.Is(err, deploy.ErrInvalidInput),
 		errors.Is(err, deploy.ErrAmbiguousApp):
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

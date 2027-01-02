@@ -342,4 +342,141 @@ func TestBranchBindingOIDCAutoResolveUIDeployAndActions(t *testing.T) {
 	checkUIPage(t, ts.URL, "/clusters", "cluster-branch")
 	checkUIPage(t, ts.URL, "/settings/services?scope=in_cluster&cluster=cluster-branch&add=1", `"initialScope":"in_cluster"`)
 	checkUIPage(t, ts.URL, "/settings/services?scope=in_cluster&cluster=cluster-branch&add=1", `"initialCluster":"cluster-branch"`)
+
+	// 9. Negative security checks:
+	// 9a. Branch auto-resolve OIDC policy enforcement: unauthorized repo -> 403.
+	badRepoClaims := baseClaims("refs/heads/staging", "abcdef1234567890")
+	badRepoClaims["repository"] = "evil/api"
+	if st, _ := postOIDC(badRepoClaims, map[string]string{}); st != http.StatusForbidden {
+		t.Errorf("unauthorized repo with omitted env status = %d, want 403", st)
+	}
+
+	// 9b. Non-branch refs (tags / PR refs) with omitted env -> 400.
+	if st, _ := postOIDC(baseClaims("refs/tags/v1.0.0", "abcdef1234567890"), map[string]string{"app": "api"}); st != http.StatusBadRequest {
+		t.Errorf("tag ref with omitted env status = %d, want 400", st)
+	}
+	if st, _ := postOIDC(baseClaims("refs/pull/42/merge", "abcdef1234567890"), map[string]string{"app": "api"}); st != http.StatusBadRequest {
+		t.Errorf("PR ref with omitted env status = %d, want 400", st)
+	}
+
+	// 9c. Slash branch ("feature/auth") OIDC auto-resolve sanitizes {{branch}} to valid OCI tag "feature-auth".
+	if _, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{
+		AppID:         app.ID,
+		Name:          "preview",
+		Namespace:     "acme-api-preview",
+		Mode:          "auto",
+		Branch:        "feature/auth",
+		ImageTemplate: "registry.acme.example.com/acme/api:{{branch}}-{{short_sha}}",
+	}); err != nil {
+		t.Fatalf("create preview env: %v", err)
+	}
+	st, out = postOIDC(baseClaims("refs/heads/feature/auth", "deadbeef12345678"), map[string]string{"app": "api"})
+	if st != http.StatusAccepted || out["env"] != "preview" {
+		t.Fatalf("slash branch OIDC deploy status=%d out=%v", st, out)
+	}
+	prevUUID, _ := deploy.ParseUUID(out["deploy_id"].(string))
+	prevRow, err := q.GetDeployDetail(ctx, prevUUID)
+	if err != nil {
+		t.Fatalf("get preview deploy: %v", err)
+	}
+	if prevRow.Image != "registry.acme.example.com/acme/api:feature-auth-deadbee" {
+		t.Errorf("slash branch sanitized image = %q, want registry.acme.example.com/acme/api:feature-auth-deadbee", prevRow.Image)
+	}
+
+	// 9d. OIDC policy ref_pattern and actor enforcement on branch auto-resolve.
+	app3, err := q.CreateApp(ctx, store.CreateAppParams{
+		WorkspaceID: ws.ID, Name: "restricted", Repo: "acme/restricted",
+		RecipePath: "deploy.yaml", Image: "registry.acme.example.com/acme/restricted",
+	})
+	if err != nil {
+		t.Fatalf("create restricted app: %v", err)
+	}
+	if _, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{
+		AppID: app3.ID, Name: "staging", Namespace: "acme-restricted-staging", Mode: "auto", Branch: "staging",
+	}); err != nil {
+		t.Fatalf("create restricted env: %v", err)
+	}
+	if _, err := q.CreateOIDCTrustPolicy(ctx, store.CreateOIDCTrustPolicyParams{
+		AppID: app3.ID, Repository: "acme/restricted", RefPattern: "refs/heads/staging", Actor: "release-bot",
+	}); err != nil {
+		t.Fatalf("create restricted oidc policy: %v", err)
+	}
+	restrictedClaims := baseClaims("refs/heads/staging", "abcdef1234567890")
+	restrictedClaims["repository"] = "acme/restricted"
+	restrictedClaims["actor"] = "mallory"
+	if st, _ := postOIDC(restrictedClaims, map[string]string{}); st != http.StatusForbidden {
+		t.Errorf("actor mismatch on branch auto-resolve status = %d, want 403", st)
+	}
+
+	// 9e. Invalid ref and invalid image rejected on UI deploy and /api/deploy with 400.
+	for _, badRef := range []string{"../etc/passwd", "main;id", "bad ref", "main\nid"} {
+		r, err := noRedirect.PostForm(ts.URL+"/workspaces/acme/apps/api/environments/staging/deploy", url.Values{"ref": {badRef}})
+		if err != nil {
+			t.Fatalf("post bad ref %q: %v", badRef, err)
+		}
+		r.Body.Close()
+		if r.StatusCode != http.StatusBadRequest {
+			t.Errorf("UI deploy bad ref %q status = %d, want 400", badRef, r.StatusCode)
+		}
+	}
+	for _, badImg := range []string{"registry.acme.example.com/acme/api:tag;id", "registry.acme.example.com/../evil:v1", "bad image"} {
+		r, err := noRedirect.PostForm(ts.URL+"/workspaces/acme/apps/api/environments/staging/deploy", url.Values{
+			"ref":   {"staging"},
+			"image": {badImg},
+		})
+		if err != nil {
+			t.Fatalf("post bad image %q: %v", badImg, err)
+		}
+		r.Body.Close()
+		if r.StatusCode != http.StatusBadRequest {
+			t.Errorf("UI deploy bad image %q status = %d, want 400", badImg, r.StatusCode)
+		}
+	}
+
+	// 9f. Recipe load failure on UI deploy returns 502 with sanitized error (no internal path leak).
+	badRecipeCfg := cfg
+	badRecipeCfg.RecipeRoot = "/nonexistent-secret-internal-path-xyz"
+	badRecipeSrv := NewServer(badRecipeCfg, svc, q, deploy.FileSource{Root: badRecipeCfg.RecipeRoot})
+	badRecipeTS := httptest.NewServer(badRecipeSrv.Routes())
+	defer badRecipeTS.Close()
+
+	r, err := noRedirect.PostForm(badRecipeTS.URL+"/workspaces/acme/apps/api/environments/staging/deploy", url.Values{"ref": {"staging"}})
+	if err != nil {
+		t.Fatalf("UI deploy missing recipe: %v", err)
+	}
+	errBodyBytes, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != http.StatusBadGateway {
+		t.Errorf("UI deploy missing recipe status = %d, want 502", r.StatusCode)
+	}
+	if strings.Contains(string(errBodyBytes), "nonexistent-secret-internal-path-xyz") {
+		t.Errorf("502 response leaked internal filesystem path: %s", string(errBodyBytes))
+	}
+
+	// 9g. Auth-gated UI deploy and actions endpoints reject unauthenticated requests when GitHub OAuth is enabled.
+	authCfg := cfg
+	authCfg.GitHubOAuthClientID = "test-client-id"
+	authCfg.GitHubOAuthClientSecret = "test-client-secret"
+	authCfg.AuthSecret = "0123456789abcdef0123456789abcdef"
+	authSrv := NewServer(authCfg, svc, q, deploy.FileSource{Root: authCfg.RecipeRoot})
+	authTS := httptest.NewServer(authSrv.Routes())
+	defer authTS.Close()
+
+	unauthDeploy, err := noRedirect.PostForm(authTS.URL+"/workspaces/acme/apps/api/environments/staging/deploy", url.Values{"ref": {"staging"}})
+	if err != nil {
+		t.Fatalf("unauth UI deploy: %v", err)
+	}
+	unauthDeploy.Body.Close()
+	if unauthDeploy.StatusCode != http.StatusSeeOther || !strings.HasPrefix(unauthDeploy.Header.Get("Location"), "/login") {
+		t.Errorf("unauth UI deploy = (%d, %q), want 303 -> /login", unauthDeploy.StatusCode, unauthDeploy.Header.Get("Location"))
+	}
+
+	unauthActions, err := noRedirect.Get(authTS.URL + "/workspaces/acme/apps/api/environments/staging/actions")
+	if err != nil {
+		t.Fatalf("unauth actions: %v", err)
+	}
+	unauthActions.Body.Close()
+	if unauthActions.StatusCode != http.StatusSeeOther || !strings.HasPrefix(unauthActions.Header.Get("Location"), "/login") {
+		t.Errorf("unauth actions = (%d, %q), want 303 -> /login", unauthActions.StatusCode, unauthActions.Header.Get("Location"))
+	}
 }

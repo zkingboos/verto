@@ -87,3 +87,17 @@ func TestFetchWorkflowRunsDoesNotLeakTokenOnError(t *testing.T) {
 		t.Fatalf("error leaked secret token: %v", err)
 	}
 }
+
+func TestFetchWorkflowRunsRejectsTraversalRepos(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request to upstream for invalid repo: %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	for _, badRepo := range []string{".", "..", "../evil", "acme/..", "acme/.", "a..b/repo", "acme/api?x=1", "acme/api#frag", "acme/api/extra"} {
+		if _, err := FetchWorkflowRuns(context.Background(), srv.Client(), srv.URL, "tok", badRepo, "main", 5); err == nil {
+			t.Errorf("FetchWorkflowRuns(%q) expected error, got nil", badRepo)
+		}
+	}
+}

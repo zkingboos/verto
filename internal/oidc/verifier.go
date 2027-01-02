@@ -316,6 +316,9 @@ func NormalizeRepository(raw string) (string, error) {
 		return "", fmt.Errorf("repository %q must be in owner/repo format", raw)
 	}
 	for _, seg := range parts {
+		if seg == "." || seg == ".." || strings.Contains(seg, "..") {
+			return "", fmt.Errorf("repository %q contains invalid path segment %q", raw, seg)
+		}
 		for _, r := range seg {
 			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
 				return "", fmt.Errorf("repository %q contains invalid character %q", raw, r)
