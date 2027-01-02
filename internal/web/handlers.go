@@ -25,18 +25,19 @@ import (
 )
 
 type Handler struct {
-	q       *store.Queries
-	prov    *provision.Manager
-	integ   *integrations.Service
-	metrics *metrics.Client
-	recipes deploy.RecipeSource
-	cmds    *agentrpc.Service
-	auth    *auth.Service
+	q        *store.Queries
+	prov     *provision.Manager
+	integ    *integrations.Service
+	metrics  *metrics.Client
+	recipes  deploy.RecipeSource
+	cmds     *agentrpc.Service
+	auth     *auth.Service
+	settings integrations.SettingFunc
 }
 
-func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource, a *auth.Service) *Handler {
+func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource, a *auth.Service, settings integrations.SettingFunc) *Handler {
 	if integ == nil {
-		integ = integrations.NewService(q, integrations.Config{})
+		integ = integrations.NewService(q, integrations.Config{}, settings)
 	}
 	if m == nil {
 		m = metrics.New("")
@@ -44,7 +45,19 @@ func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.S
 	if a == nil {
 		a = auth.NewService(auth.Config{})
 	}
-	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes, cmds: agentrpc.New(q), auth: a}
+	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes, cmds: agentrpc.New(q), auth: a, settings: settings}
+}
+
+// metricClient builds the VictoriaMetrics client from the current interactive
+// settings (falling back to the bootstrap env value), so changing vm_url on
+// the Integrations page takes effect immediately.
+func (h *Handler) metricClient(ctx context.Context) *metrics.Client {
+	if h.settings != nil {
+		if url := h.settings(ctx, integrations.SettingVMURL); url != "" {
+			return metrics.New(url)
+		}
+	}
+	return h.metrics
 }
 
 // Mount registers the UI routes on the given router.
@@ -59,6 +72,9 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Post("/settings/domains", h.createManagedDomain)
 	r.Post("/settings/domains/delete", h.deleteManagedDomain)
 	r.Post("/workspaces/{workspace}/domain", h.updateWorkspaceDomain)
+	// interactive integration configuration (Cloudflare/GlitchTip/VictoriaMetrics).
+	r.Get("/settings/integrations", h.integrationsPage)
+	r.Post("/settings/integrations", h.saveIntegrations)
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
@@ -466,7 +482,7 @@ func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName s
 		log.Printf("access view: load workspace %s: %v", wsName, err)
 	}
 	hostname := envHostname(wsBaseDomain(ws), appName, env.Name)
-	if h.integ != nil && h.integ.GlitchTipEnabled() {
+	if h.integ != nil && h.integ.GlitchTipEnabled(ctx) {
 		if _, err := h.integ.EnsureGlitchTip(ctx, env.ID, wsName, appName, env.Name); err != nil {
 			log.Printf("glitchtip provisioning %s/%s/%s: %v", wsName, appName, env.Name, err)
 		}
@@ -474,7 +490,7 @@ func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName s
 	access := AccessView{
 		Provider:          "public",
 		Hostname:          hostname,
-		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(),
+		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(ctx),
 	}
 	if h.integ != nil {
 		if pol, err := h.integ.AccessPolicy(ctx, env.ID); err != nil {
@@ -503,7 +519,8 @@ func wsBaseDomain(ws store.Workspace) string {
 // environmentMetrics queries VictoriaMetrics for the environment's built-in
 // metric cards over the last 30 minutes.
 func (h *Handler) environmentMetrics(ctx context.Context, wsName, appName, envName, namespace string) []MetricView {
-	if h.metrics == nil || !h.metrics.Enabled() {
+	mc := h.metricClient(ctx)
+	if mc == nil || !mc.Enabled() {
 		return nil
 	}
 	end := time.Now()
@@ -513,7 +530,7 @@ func (h *Handler) environmentMetrics(ctx context.Context, wsName, appName, envNa
 	views := make([]MetricView, 0, len(queries))
 	for _, q := range queries {
 		view := MetricView{Key: q.Key, Title: q.Title, Unit: q.Unit, URL: base + q.Key}
-		series, err := h.metrics.QueryRange(ctx, q.PromQL, start, end, 30*time.Second)
+		series, err := mc.QueryRange(ctx, q.PromQL, start, end, 30*time.Second)
 		if err != nil {
 			view.Error = "metrics unavailable: " + err.Error()
 		} else if len(series.Points) > 0 {

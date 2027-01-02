@@ -302,7 +302,7 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 			log.Printf("provisioning environment %s/%s: %v", wsName, name, err)
 		}
 	}
-	if h.integ != nil && h.integ.GlitchTipEnabled() {
+	if h.integ != nil && h.integ.GlitchTipEnabled(r.Context()) {
 		if _, err := h.integ.EnsureGlitchTip(r.Context(), env.ID, wsName, appName, name); err != nil {
 			log.Printf("glitchtip provisioning environment %s/%s: %v", wsName, name, err)
 		}
@@ -633,7 +633,7 @@ func (h *Handler) currentAccessView(ctx context.Context, ws store.Workspace, app
 	access := AccessView{
 		Provider:          "public",
 		Hostname:          envHostname(ws.BaseDomain, app.Name, env.Name),
-		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(),
+		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(ctx),
 	}
 	if h.integ != nil {
 		if pol, err := h.integ.AccessPolicy(ctx, env.ID); err == nil && pol != nil {

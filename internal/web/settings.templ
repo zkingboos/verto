@@ -65,3 +65,47 @@ templ DomainsPage(chrome Chrome, domains []ManagedDomainView, clusters []string)
 		</div>
 	}
 }
+
+// IntegrationsPage: interactive configuration for the per-environment
+// integrations (values take precedence over the bootstrap env vars).
+templ IntegrationsPage(chrome Chrome, settings []integrationsSetting) {
+	@Layout("Integrations", "integrations", AgentCensus{}, false, chrome) {
+		<div class="crumb"><a href="/">‹ Workspaces</a> / <b>Integrations</b></div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:4px">Integration settings</h3>
+			<div class="sub" style="margin-bottom:10px">
+				Saved values take effect immediately (no restart) and take precedence over the
+				bootstrap environment variables. Secrets are write-only: leave a field empty to
+				keep the current value.
+			</div>
+			<form method="post" action="/settings/integrations">
+				<div class="tscroll">
+					<table>
+						<tr><th>setting</th><th>value</th><th>status</th></tr>
+						for _, s := range settings {
+							<tr>
+								<td><code>{ s.Key }</code><div class="sub">{ s.Label }</div></td>
+								<td>
+									if s.Secret {
+										<input type="password" name={ s.Key } autocomplete="new-password" placeholder={ map[bool]string{true: "(keep current)", false: "not set"}[s.Set] } style="min-width:260px">
+									} else {
+										<input type="text" name={ s.Key } value={ s.Value } autocomplete="off" placeholder="not set" style="min-width:260px">
+									}
+								</td>
+								<td>
+									if s.Set {
+										<span class="badge">configured</span>
+									} else {
+										<span class="badge">not set</span>
+									}
+								</td>
+							</tr>
+						}
+					</table>
+				</div>
+				<div class="actions" style="margin-top:10px"><button type="submit" class="btn primary">Save settings</button></div>
+			</form>
+		</div>
+		<div class="sub">Cloudflare Access uses these on every environment's Access card; GlitchTip projects are provisioned per environment with the DSN injected as <code>SENTRY_DSN</code>; the metrics panel queries VictoriaMetrics.</div>
+	}
+}
