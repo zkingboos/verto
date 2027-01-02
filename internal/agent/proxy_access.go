@@ -5,19 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"gopkg.in/yaml.v3"
-)
-
-var (
-	reHostMatcher        = regexp.MustCompile(`(?i)\bhost\s*\(`)
-	reNegatedHostMatcher = regexp.MustCompile(`(?i)!\s*host\s*\(`)
-	reHostRegexpMatcher  = regexp.MustCompile(`(?i)\bhostregexp\s*\(`)
 )
 
 // rbacHint is added when the cluster refuses one of the calls below.
@@ -263,16 +257,17 @@ func (a *Agent) competingRouters(ctx context.Context, p agentrpc.ProxyAccessPayl
 		}
 		for _, it := range routes.Items {
 			for _, r := range it.Spec.Routes {
-				lower := strings.ToLower(r.Match)
-				if reHostRegexpMatcher.MatchString(r.Match) {
-					add(fmt.Sprintf("ingressroute %s/%s (HostRegexp)", it.Metadata.Namespace, it.Metadata.Name))
-				}
-				if routeHasHostlessBranch(r.Match) {
-					add(fmt.Sprintf("ingressroute %s/%s (catch-all)", it.Metadata.Namespace, it.Metadata.Name))
+				expr, err := parseTraefikRule(r.Match)
+				if err != nil {
+					add(fmt.Sprintf("ingressroute %s/%s (unparsed rule)", it.Metadata.Namespace, it.Metadata.Name))
+					continue
 				}
 				for h := range hosts {
-					if routeMentionsHost(lower, h) {
+					switch evalTraefikRule(expr, h) {
+					case ruleMatchHost:
 						add(fmt.Sprintf("ingressroute %s/%s (%s)", it.Metadata.Namespace, it.Metadata.Name, h))
+					case ruleUnknown:
+						add(fmt.Sprintf("ingressroute %s/%s (catch-all)", it.Metadata.Namespace, it.Metadata.Name))
 					}
 				}
 			}
@@ -301,67 +296,355 @@ func ingressHostMatches(pattern, target string) bool {
 	return false
 }
 
-// routeMentionsHost checks whether a lowercased Traefik IngressRoute match
-// string references host in backticks or single quotes (with or without a
-// trailing dot).
-func routeMentionsHost(lowerMatch, host string) bool {
-	for _, q := range []string{"`", "'"} {
-		if strings.Contains(lowerMatch, q+host+q) || strings.Contains(lowerMatch, q+host+"."+q) {
-			return true
-		}
-	}
-	return false
+// ruleMatch is a 3-valued result for whether a Traefik IngressRoute rule
+// matches a given normalized target host.
+type ruleMatch uint8
+
+const (
+	ruleNoMatch ruleMatch = iota
+	ruleMatchHost
+	ruleUnknown
+)
+
+type ruleTokKind uint8
+
+const (
+	tokEOF ruleTokKind = iota
+	tokIdent
+	tokString
+	tokLParen
+	tokRParen
+	tokComma
+	tokNot
+	tokAnd
+	tokOr
+)
+
+type ruleTok struct {
+	kind ruleTokKind
+	val  string
 }
 
-// routeHasHostlessBranch reports whether a Traefik IngressRoute match rule is
-// empty or contains a top-level OR branch that lacks a positive Host(...)
-// matcher (for example PathPrefix(`/admin`), Host(`a`) || PathPrefix(`/b`),
-// or !Host(`other`)).
-func routeHasHostlessBranch(match string) bool {
-	for _, branch := range splitTopLevelOR(match) {
-		if !reHostMatcher.MatchString(branch) || reNegatedHostMatcher.MatchString(branch) {
-			return true
-		}
-	}
-	return false
-}
-
-func splitTopLevelOR(s string) []string {
-	var parts []string
-	depth := 0
-	var quote byte
-	start := 0
-	for i := 0; i < len(s); i++ {
+func lexTraefikRule(s string) ([]ruleTok, error) {
+	var toks []ruleTok
+	for i := 0; i < len(s); {
 		c := s[i]
-		if quote != 0 {
-			if c == '\\' && i+1 < len(s) {
+		switch c {
+		case ' ', '\t', '\n', '\r':
+			i++
+		case '(':
+			toks = append(toks, ruleTok{kind: tokLParen})
+			i++
+		case ')':
+			toks = append(toks, ruleTok{kind: tokRParen})
+			i++
+		case ',':
+			toks = append(toks, ruleTok{kind: tokComma})
+			i++
+		case '!':
+			toks = append(toks, ruleTok{kind: tokNot})
+			i++
+		case '&':
+			if i+1 >= len(s) || s[i+1] != '&' {
+				return nil, fmt.Errorf("unexpected '&' at %d", i)
+			}
+			toks = append(toks, ruleTok{kind: tokAnd})
+			i += 2
+		case '|':
+			if i+1 >= len(s) || s[i+1] != '|' {
+				return nil, fmt.Errorf("unexpected '|' at %d", i)
+			}
+			toks = append(toks, ruleTok{kind: tokOr})
+			i += 2
+		case '`':
+			end := strings.IndexByte(s[i+1:], '`')
+			if end < 0 {
+				return nil, fmt.Errorf("unterminated backtick string at %d", i)
+			}
+			toks = append(toks, ruleTok{kind: tokString, val: s[i+1 : i+1+end]})
+			i += end + 2
+		case '"':
+			start := i
+			i++
+			closed := false
+			for i < len(s) {
+				if s[i] == '\\' {
+					i += 2
+					continue
+				}
+				if s[i] == '"' {
+					i++
+					closed = true
+					break
+				}
 				i++
+			}
+			if !closed {
+				return nil, fmt.Errorf("unterminated double-quoted string at %d", start)
+			}
+			val, err := strconv.Unquote(s[start:i])
+			if err != nil {
+				return nil, fmt.Errorf("invalid double-quoted string at %d: %w", start, err)
+			}
+			toks = append(toks, ruleTok{kind: tokString, val: val})
+		case '\'':
+			start := i
+			i++
+			var b strings.Builder
+			closed := false
+			for i < len(s) {
+				if s[i] == '\\' {
+					if i+1 >= len(s) {
+						return nil, fmt.Errorf("unterminated escape in single-quoted string at %d", start)
+					}
+					next := s[i+1]
+					switch next {
+					case '\'', '\\', '"':
+						b.WriteByte(next)
+					default:
+						return nil, fmt.Errorf("unsupported escape in single-quoted string at %d", i)
+					}
+					i += 2
+					continue
+				}
+				if s[i] == '\'' {
+					i++
+					closed = true
+					break
+				}
+				b.WriteByte(s[i])
+				i++
+			}
+			if !closed {
+				return nil, fmt.Errorf("unterminated single-quoted string at %d", start)
+			}
+			toks = append(toks, ruleTok{kind: tokString, val: b.String()})
+		default:
+			if isRuleIdentStart(c) {
+				start := i
+				i++
+				for i < len(s) && isRuleIdentPart(s[i]) {
+					i++
+				}
+				toks = append(toks, ruleTok{kind: tokIdent, val: s[start:i]})
 				continue
 			}
-			if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch c {
-		case '`', '\'', '"':
-			quote = c
-		case '(':
-			depth++
-		case ')':
-			if depth > 0 {
-				depth--
-			}
-		case '|':
-			if depth == 0 && i+1 < len(s) && s[i+1] == '|' {
-				parts = append(parts, s[start:i])
-				i++
-				start = i + 1
-			}
+			return nil, fmt.Errorf("unexpected character %q at %d", c, i)
 		}
 	}
-	parts = append(parts, s[start:])
-	return parts
+	toks = append(toks, ruleTok{kind: tokEOF})
+	return toks, nil
+}
+
+func isRuleIdentStart(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+func isRuleIdentPart(c byte) bool {
+	return isRuleIdentStart(c) || (c >= '0' && c <= '9')
+}
+
+type ruleNodeKind uint8
+
+const (
+	nodeMatcher ruleNodeKind = iota
+	nodeNot
+	nodeAnd
+	nodeOr
+)
+
+type ruleNode struct {
+	kind  ruleNodeKind
+	name  string
+	args  []string
+	left  *ruleNode
+	right *ruleNode
+}
+
+type ruleParser struct {
+	toks []ruleTok
+	pos  int
+}
+
+func (p *ruleParser) peek() ruleTok {
+	if p.pos >= len(p.toks) {
+		return ruleTok{kind: tokEOF}
+	}
+	return p.toks[p.pos]
+}
+
+func (p *ruleParser) next() ruleTok {
+	t := p.peek()
+	if p.pos < len(p.toks) {
+		p.pos++
+	}
+	return t
+}
+
+// parseTraefikRule parses a Traefik IngressRoute boolean matcher expression.
+func parseTraefikRule(s string) (*ruleNode, error) {
+	if strings.TrimSpace(s) == "" {
+		return nil, errors.New("empty rule")
+	}
+	toks, err := lexTraefikRule(s)
+	if err != nil {
+		return nil, err
+	}
+	p := &ruleParser{toks: toks}
+	node, err := p.parseOr()
+	if err != nil {
+		return nil, err
+	}
+	if p.peek().kind != tokEOF {
+		return nil, fmt.Errorf("unexpected trailing token %q", p.peek().val)
+	}
+	return node, nil
+}
+
+func (p *ruleParser) parseOr() (*ruleNode, error) {
+	left, err := p.parseAnd()
+	if err != nil {
+		return nil, err
+	}
+	for p.peek().kind == tokOr {
+		p.next()
+		right, err := p.parseAnd()
+		if err != nil {
+			return nil, err
+		}
+		left = &ruleNode{kind: nodeOr, left: left, right: right}
+	}
+	return left, nil
+}
+
+func (p *ruleParser) parseAnd() (*ruleNode, error) {
+	left, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	for p.peek().kind == tokAnd {
+		p.next()
+		right, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		left = &ruleNode{kind: nodeAnd, left: left, right: right}
+	}
+	return left, nil
+}
+
+func (p *ruleParser) parseUnary() (*ruleNode, error) {
+	switch p.peek().kind {
+	case tokNot:
+		p.next()
+		operand, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &ruleNode{kind: nodeNot, left: operand}, nil
+	case tokLParen:
+		p.next()
+		expr, err := p.parseOr()
+		if err != nil {
+			return nil, err
+		}
+		if p.next().kind != tokRParen {
+			return nil, errors.New("missing closing parenthesis")
+		}
+		return expr, nil
+	case tokIdent:
+		return p.parseMatcher()
+	default:
+		return nil, fmt.Errorf("unexpected token in rule")
+	}
+}
+
+func (p *ruleParser) parseMatcher() (*ruleNode, error) {
+	name := p.next().val
+	if p.next().kind != tokLParen {
+		return nil, fmt.Errorf("expected '(' after matcher %q", name)
+	}
+	var args []string
+	if p.peek().kind != tokRParen {
+		for {
+			t := p.next()
+			if t.kind != tokString {
+				return nil, fmt.Errorf("expected string argument in matcher %q", name)
+			}
+			args = append(args, t.val)
+			if p.peek().kind == tokComma {
+				p.next()
+				continue
+			}
+			break
+		}
+	}
+	if p.next().kind != tokRParen {
+		return nil, fmt.Errorf("expected ')' to close matcher %q", name)
+	}
+	return &ruleNode{kind: nodeMatcher, name: name, args: args}, nil
+}
+
+// evalTraefikRule evaluates a parsed Traefik rule for a normalized target host
+// using Kleene 3-valued logic. Only Host(...) matchers produce definite
+// matches or mismatches; HostRegexp, HostHeader, and all other matchers
+// evaluate to ruleUnknown so callers fail closed.
+func evalTraefikRule(n *ruleNode, target string) ruleMatch {
+	if n == nil {
+		return ruleUnknown
+	}
+	switch n.kind {
+	case nodeNot:
+		switch evalTraefikRule(n.left, target) {
+		case ruleMatchHost:
+			return ruleNoMatch
+		case ruleNoMatch:
+			return ruleMatchHost
+		default:
+			return ruleUnknown
+		}
+	case nodeAnd:
+		a := evalTraefikRule(n.left, target)
+		b := evalTraefikRule(n.right, target)
+		if a == ruleNoMatch || b == ruleNoMatch {
+			return ruleNoMatch
+		}
+		if a == ruleMatchHost && b == ruleMatchHost {
+			return ruleMatchHost
+		}
+		return ruleUnknown
+	case nodeOr:
+		a := evalTraefikRule(n.left, target)
+		b := evalTraefikRule(n.right, target)
+		if a == ruleMatchHost || b == ruleMatchHost {
+			return ruleMatchHost
+		}
+		if a == ruleNoMatch && b == ruleNoMatch {
+			return ruleNoMatch
+		}
+		return ruleUnknown
+	case nodeMatcher:
+		if !strings.EqualFold(n.name, "host") || len(n.args) == 0 {
+			return ruleUnknown
+		}
+		hasUnknown := false
+		for _, arg := range n.args {
+			h := normalizeHost(arg)
+			if h == "" {
+				hasUnknown = true
+				continue
+			}
+			if h == target {
+				return ruleMatchHost
+			}
+		}
+		if hasUnknown {
+			return ruleUnknown
+		}
+		return ruleNoMatch
+	default:
+		return ruleUnknown
+	}
 }
 
 func protectedByVerto(o liveObject) bool {
