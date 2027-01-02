@@ -402,9 +402,23 @@ function ClusterCard({ ag, query, defaultExpanded }) {
                 <Layers className="size-3.5 text-primary" />
                 Effective services &amp; providers ({clusterServices.length})
               </div>
-              <ButtonLink href="/settings/services" variant="ghost" size="xs">
-                Manage services
-              </ButtonLink>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ButtonLink
+                  href={
+                    "/settings/services?scope=in_cluster&cluster=" +
+                    encodeURIComponent(ag.Cluster) +
+                    "&add=1"
+                  }
+                  variant="outline"
+                  size="xs"
+                >
+                  <Plus className="size-3" />
+                  Add in-cluster service
+                </ButtonLink>
+                <ButtonLink href="/settings/services" variant="ghost" size="xs">
+                  Manage services
+                </ButtonLink>
+              </div>
             </div>
             {clusterServices.length === 0 ? (
               <Sub>

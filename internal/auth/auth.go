@@ -89,6 +89,14 @@ func (s *Service) Enabled() bool {
 	return s != nil && s.cfg.ClientID != "" && s.cfg.ClientSecret != "" && s.cfg.Secret != ""
 }
 
+// APIURL returns the configured GitHub API base URL (defaults to https://api.github.com).
+func (s *Service) APIURL() string {
+	if s == nil || s.cfg.APIURL == "" {
+		return "https://api.github.com"
+	}
+	return s.cfg.APIURL
+}
+
 // Config returns the service configuration.
 func (s *Service) Config() Config { return s.cfg }
 

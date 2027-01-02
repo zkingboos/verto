@@ -249,11 +249,14 @@ Both work with the disk source and the GitHub source
 The repo is also a reusable composite action (`action.yml` at the root), so
 any workflow deploys with one step — build + push + POST, nothing else.
 
-**Keyless authentication via GitHub Actions OIDC (recommended):** add an OIDC
-trust rule under **Verto UI → project → Deploy tokens** (repository e.g.
-`acme/api`, plus optional branch/ref pattern, GitHub environment, or actor),
-set `VERTO_PUBLIC_URL` (or `VERTO_OIDC_AUDIENCE`) on the central, and grant
-`id-token: write` in your workflow — no static secret needed:
+**Zero-config keyless authentication via GitHub Actions OIDC (recommended):**
+bind each environment to its Git branch (e.g. `staging` -> `staging`, `prod` ->
+`main`) and optional image template (e.g.
+`registry.acme.example.com/acme/api:{{sha}}`), add an OIDC trust rule under
+**Verto UI → project → Deploy tokens** (repository e.g. `acme/api`), set
+`VERTO_PUBLIC_URL` (or `VERTO_OIDC_AUDIENCE`) on the central, and grant
+`id-token: write` in your workflow. One input — no static secrets, no branch
+conditionals:
 
 ```yaml
 deploy:
@@ -263,15 +266,29 @@ deploy:
     contents: read
     id-token: write
   steps:
-    - uses: actions/checkout@v5
     - uses: zkingboos/verto@main   # pin a tag (v0.1.0+) for production
       with:
         central: https://verto.acme.example.com
-        environment: staging
+```
+
+Verto resolves the app from the verified OIDC `repository` claim, resolves the
+target environment from the verified `ref` (`refs/heads/<branch>` → matching
+environment `branch`), and expands `{{sha}}`, `{{short_sha}}`, and `{{branch}}`
+in the environment's `image_template` when `image:` is omitted. Separate
+frontend and backend repositories (`acme/web` and `acme/api`) can share the
+exact same 1-input workflow snippet with zero extra config — each repo maps to
+its own Verto app and branch-bound environments.
+
+Explicit `app:`, `environment:`, and `image:` inputs remain fully supported as
+overrides (100% backwards compatible):
+
+```yaml
+    - uses: zkingboos/verto@main
+      with:
+        central: https://verto.acme.example.com
+        environment: staging       # optional override (defaults to branch binding)
         # app: api                 # optional: only needed if multiple apps trust the same repo
-        # image: registry.example.com/acme/api:${{ github.sha }}  # optional:
-        # pins this image at apply time (rollback without rebuild). Empty = the
-        # manifests' own image is applied as-is.
+        # image: registry.acme.example.com/acme/api:${{ github.sha }}
 ```
 
 **Static deploy token (fallback):** if you prefer a static secret or are

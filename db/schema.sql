@@ -25,16 +25,22 @@ CREATE TABLE apps (
 );
 
 CREATE TABLE environments (
-    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    app_id       uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
-    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    name       text NOT NULL,
-    namespace  text NOT NULL,
-    mode       text NOT NULL DEFAULT 'auto',
-    created_at timestamptz NOT NULL DEFAULT now(),
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id         uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name           text NOT NULL,
+    namespace      text NOT NULL,
+    mode           text NOT NULL DEFAULT 'auto',
+    branch         text NOT NULL DEFAULT '',
+    image_template text NOT NULL DEFAULT '',
+    created_at     timestamptz NOT NULL DEFAULT now(),
     UNIQUE (app_id, name),
     CONSTRAINT environments_mode_check CHECK (mode IN ('auto', 'manual'))
 );
+
+CREATE UNIQUE INDEX environments_app_branch_unique_idx
+    ON environments (app_id, lower(branch))
+    WHERE branch <> '';
 
 CREATE TABLE deploy_tokens (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),

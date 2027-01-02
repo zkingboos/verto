@@ -267,3 +267,50 @@ func TestActionDeployMissingTokenAndOIDC(t *testing.T) {
 		t.Errorf("output missing id-token: write guidance: %s", out)
 	}
 }
+
+func TestActionDeployOIDCZeroConfigOmittedEnvironment(t *testing.T) {
+	var gotEnvPresent atomic.Bool
+	var gotAuth atomic.Value
+
+	oidcSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count":1,"value":"hdr.pay.sig"}`))
+	}))
+	defer oidcSrv.Close()
+
+	centralSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/deploy" {
+			gotAuth.Store(r.Header.Get("Authorization"))
+			var raw map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&raw)
+			if _, ok := raw["env"]; ok {
+				gotEnvPresent.Store(true)
+			}
+			_, _ = w.Write([]byte(`{"deploy_id":"dep-zero","app":"api","env":"staging","state":"pending","environment_url":"https://api-staging.acme.example.com"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"deploy_id":"dep-zero","state":"done"}`))
+	}))
+	defer centralSrv.Close()
+
+	env := baseEnv(centralSrv.URL)
+	env["VERTO_TOKEN"] = ""
+	env["VERTO_ENVIRONMENT"] = ""
+	env["VERTO_IMAGE"] = ""
+	env["ACTIONS_ID_TOKEN_REQUEST_URL"] = oidcSrv.URL + "/token"
+	env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"] = "gh-req-token"
+
+	code, out, outputs := runScript(t, env)
+	if code != 0 {
+		t.Fatalf("exit %d, out: %s", code, out)
+	}
+	if gotAuth.Load() != "Bearer hdr.pay.sig" {
+		t.Errorf("deploy Authorization = %v, want Bearer hdr.pay.sig", gotAuth.Load())
+	}
+	if gotEnvPresent.Load() {
+		t.Errorf("expected env key to be omitted when VERTO_ENVIRONMENT is empty")
+	}
+	if !strings.Contains(outputs, "deploy-id=dep-zero") || !strings.Contains(outputs, "state=done") {
+		t.Errorf("outputs wrong:\n%s", outputs)
+	}
+}

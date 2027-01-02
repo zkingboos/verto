@@ -20,6 +20,8 @@ var (
 	ErrOIDCUnauthorized = errors.New("no oidc trust policy authorizes this repository or workflow")
 	ErrAmbiguousApp     = errors.New("multiple apps match this oidc trust policy; specify app in the request")
 	ErrUnknownEnv       = errors.New("unknown environment for this app")
+	ErrCannotResolveEnv = errors.New("environment not specified and no environment matches the workflow branch")
+	ErrMissingSHA       = errors.New("sha is required")
 	ErrTokenScope       = errors.New("token does not cover this environment")
 	ErrNoJob            = errors.New("no pending job")
 )
@@ -81,6 +83,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		return CreateResult{}, ErrTokenScope
 	}
 
+	image := strings.TrimSpace(in.Image)
+	if image == "" && strings.TrimSpace(env.ImageTemplate) != "" {
+		image = ExpandImageTemplate(env.ImageTemplate, in.Sha, env.Branch)
+	}
+
 	if err := s.q.SupersedePendingForEnvironment(ctx, env.ID); err != nil {
 		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
 	}
@@ -89,7 +96,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		AppID:         tok.AppID,
 		EnvironmentID: env.ID,
 		Sha:           in.Sha,
-		Image:         in.Image,
+		Image:         image,
 		RunUrl:        optString(in.RunURL),
 		Actor:         optString(in.Actor),
 	})
@@ -148,37 +155,82 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 	}
 
 	type deployTarget struct {
-		appID   pgtype.UUID
-		appName string
-		env     store.GetEnvironmentByNameWithDomainRow
+		appID         pgtype.UUID
+		appName       string
+		envID         pgtype.UUID
+		envName       string
+		branch        string
+		imageTemplate string
+		baseDomain    string
+		cluster       string
 	}
 	targets := make([]deployTarget, 0, 1)
 	seenEnv := make(map[string]bool)
 	var sawScopeMismatch bool
 
-	for _, p := range matched {
-		env, err := s.q.GetEnvironmentByNameWithDomain(ctx, store.GetEnvironmentByNameWithDomainParams{
-			AppID: p.AppID,
-			Name:  in.EnvName,
-		})
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				continue
-			}
-			return CreateResult{}, fmt.Errorf("lookup environment: %w", err)
+	envName := strings.TrimSpace(in.EnvName)
+	var refBranch string
+	if envName == "" {
+		var ok bool
+		refBranch, ok = BranchFromRef(in.Claims.Ref)
+		if !ok {
+			return CreateResult{}, ErrCannotResolveEnv
 		}
-		if p.EnvironmentID.Valid && p.EnvironmentID != env.ID {
+	}
+
+	for _, p := range matched {
+		var target deployTarget
+		if envName != "" {
+			env, err := s.q.GetEnvironmentByNameWithDomain(ctx, store.GetEnvironmentByNameWithDomainParams{
+				AppID: p.AppID,
+				Name:  envName,
+			})
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				return CreateResult{}, fmt.Errorf("lookup environment: %w", err)
+			}
+			target = deployTarget{
+				appID:         p.AppID,
+				appName:       p.AppName,
+				envID:         env.ID,
+				envName:       env.Name,
+				branch:        env.Branch,
+				imageTemplate: env.ImageTemplate,
+				baseDomain:    env.BaseDomain,
+				cluster:       env.Cluster,
+			}
+		} else {
+			env, err := s.q.GetEnvironmentByBranchWithDomain(ctx, store.GetEnvironmentByBranchWithDomainParams{
+				AppID:  p.AppID,
+				Branch: refBranch,
+			})
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				return CreateResult{}, fmt.Errorf("lookup environment by branch: %w", err)
+			}
+			target = deployTarget{
+				appID:         p.AppID,
+				appName:       p.AppName,
+				envID:         env.ID,
+				envName:       env.Name,
+				branch:        env.Branch,
+				imageTemplate: env.ImageTemplate,
+				baseDomain:    env.BaseDomain,
+				cluster:       env.Cluster,
+			}
+		}
+		if p.EnvironmentID.Valid && p.EnvironmentID != target.envID {
 			sawScopeMismatch = true
 			continue
 		}
-		key := UUIDString(env.ID)
+		key := UUIDString(target.envID)
 		if !seenEnv[key] {
 			seenEnv[key] = true
-			targets = append(targets, deployTarget{
-				appID:   p.AppID,
-				appName: p.AppName,
-				env:     env,
-			})
+			targets = append(targets, target)
 		}
 	}
 
@@ -186,14 +238,34 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 		if sawScopeMismatch {
 			return CreateResult{}, ErrTokenScope
 		}
+		if envName == "" {
+			return CreateResult{}, ErrCannotResolveEnv
+		}
 		return CreateResult{}, ErrUnknownEnv
 	}
 	if len(targets) > 1 {
 		return CreateResult{}, ErrAmbiguousApp
 	}
 
+	sha := strings.TrimSpace(in.Sha)
+	if sha == "" {
+		sha = strings.TrimSpace(in.Claims.SHA)
+	}
+	if sha == "" {
+		return CreateResult{}, ErrMissingSHA
+	}
+
 	target := targets[0]
-	if err := s.q.SupersedePendingForEnvironment(ctx, target.env.ID); err != nil {
+	image := strings.TrimSpace(in.Image)
+	if image == "" && strings.TrimSpace(target.imageTemplate) != "" {
+		refForTemplate := in.Claims.Ref
+		if refForTemplate == "" {
+			refForTemplate = target.branch
+		}
+		image = ExpandImageTemplate(target.imageTemplate, sha, refForTemplate)
+	}
+
+	if err := s.q.SupersedePendingForEnvironment(ctx, target.envID); err != nil {
 		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
 	}
 
@@ -208,9 +280,9 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 
 	row, err := s.q.CreateDeploy(ctx, store.CreateDeployParams{
 		AppID:         target.appID,
-		EnvironmentID: target.env.ID,
-		Sha:           in.Sha,
-		Image:         in.Image,
+		EnvironmentID: target.envID,
+		Sha:           sha,
+		Image:         image,
 		RunUrl:        optString(runURL),
 		Actor:         optString(actor),
 	})
@@ -235,9 +307,79 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 	return CreateResult{
 		DeployID:   UUIDString(row.ID),
 		AppName:    target.appName,
-		EnvName:    target.env.Name,
-		BaseDomain: target.env.BaseDomain,
-		Cluster:    target.env.Cluster,
+		EnvName:    target.envName,
+		BaseDomain: target.baseDomain,
+		Cluster:    target.cluster,
+		State:      row.State,
+	}, nil
+}
+
+// CreateDirectInput enqueues a deploy directly for an already-authorized
+// workspace/app/environment (used by the authenticated web UI "Deploy now" action).
+type CreateDirectInput struct {
+	AppID         pgtype.UUID
+	AppName       string
+	EnvironmentID pgtype.UUID
+	EnvName       string
+	Branch        string
+	ImageTemplate string
+	BaseDomain    string
+	Cluster       string
+	Ref           string
+	Image         string
+	Actor         string
+}
+
+// CreateDirect supersedes pending deploys for the environment, expands
+// image_template when no explicit image override is provided, enqueues the
+// deploy job, and records a "ui" trigger event on the deploy timeline.
+func (s *Service) CreateDirect(ctx context.Context, in CreateDirectInput) (CreateResult, error) {
+	ref := strings.TrimSpace(in.Ref)
+	if ref == "" {
+		ref = strings.TrimSpace(in.Branch)
+	}
+	if ref == "" {
+		return CreateResult{}, ErrMissingSHA
+	}
+	image := strings.TrimSpace(in.Image)
+	if image == "" && strings.TrimSpace(in.ImageTemplate) != "" {
+		branchOrRef := in.Branch
+		if branchOrRef == "" {
+			branchOrRef = ref
+		}
+		image = ExpandImageTemplate(in.ImageTemplate, ref, branchOrRef)
+	}
+	actor := strings.TrimSpace(in.Actor)
+	if actor == "" {
+		actor = "ui"
+	}
+
+	if err := s.q.SupersedePendingForEnvironment(ctx, in.EnvironmentID); err != nil {
+		return CreateResult{}, fmt.Errorf("supersede pending: %w", err)
+	}
+	row, err := s.q.CreateDeploy(ctx, store.CreateDeployParams{
+		AppID:         in.AppID,
+		EnvironmentID: in.EnvironmentID,
+		Sha:           ref,
+		Image:         image,
+		RunUrl:        nil,
+		Actor:         optString(actor),
+	})
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("create deploy: %w", err)
+	}
+
+	detail := "triggered from UI (ref=" + ref + ", actor=" + actor + ")"
+	if err := s.AddEvent(ctx, row.ID, "ui", detail); err != nil {
+		return CreateResult{}, fmt.Errorf("record ui deploy event: %w", err)
+	}
+
+	return CreateResult{
+		DeployID:   UUIDString(row.ID),
+		AppName:    in.AppName,
+		EnvName:    in.EnvName,
+		BaseDomain: in.BaseDomain,
+		Cluster:    in.Cluster,
 		State:      row.State,
 	}, nil
 }

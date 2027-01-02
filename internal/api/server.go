@@ -151,13 +151,6 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 		return
 	}
-	if req.Env == "" || req.Sha == "" {
-		writeErr(w, http.StatusBadRequest, "env and sha are required")
-		return
-	}
-	// if the POST does not send an image, use the app's (set in the recipe/registration).
-	image := req.Image
-
 	var (
 		res deploy.CreateResult
 		err error
@@ -174,7 +167,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 			AppName: req.App,
 			EnvName: req.Env,
 			Sha:     req.Sha,
-			Image:   image,
+			Image:   req.Image,
 			RunURL:  req.RunURL,
 			Actor:   req.Actor,
 		})
@@ -183,11 +176,15 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 				res.DeployID, res.AppName, res.EnvName, claims.Repository, claims.Ref, claims.Actor, claims.Environment)
 		}
 	} else {
+		if req.Env == "" || req.Sha == "" {
+			writeErr(w, http.StatusBadRequest, "env and sha are required")
+			return
+		}
 		res, err = s.svc.Create(r.Context(), deploy.CreateInput{
 			TokenPlain: token,
 			EnvName:    req.Env,
 			Sha:        req.Sha,
-			Image:      image,
+			Image:      req.Image,
 			RunURL:     req.RunURL,
 			Actor:      req.Actor,
 		})
@@ -200,7 +197,10 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, deploy.ErrOIDCUnauthorized), errors.Is(err, deploy.ErrTokenScope):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
-	case errors.Is(err, deploy.ErrUnknownEnv), errors.Is(err, deploy.ErrAmbiguousApp):
+	case errors.Is(err, deploy.ErrUnknownEnv),
+		errors.Is(err, deploy.ErrCannotResolveEnv),
+		errors.Is(err, deploy.ErrMissingSHA),
+		errors.Is(err, deploy.ErrAmbiguousApp):
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	default:

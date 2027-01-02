@@ -9,12 +9,25 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
 )
 
 type orgInstallationLister interface {
 	ListOrgInstallations(ctx context.Context) ([]deploy.AppOrgInstallation, error)
+}
+
+type workflowRunsLister interface {
+	ListWorkflowRuns(ctx context.Context, repo, branch string, limit int) ([]deploy.WorkflowRun, error)
+}
+
+type githubActionsResponse struct {
+	Connected bool                 `json:"connected"`
+	Repo      string               `json:"repo"`
+	Branch    string               `json:"branch"`
+	Runs      []deploy.WorkflowRun `json:"runs"`
+	Error     string               `json:"error,omitempty"`
 }
 
 type githubOrgsResponse struct {
@@ -120,4 +133,75 @@ func (h *Handler) githubRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	githubJSON(w, http.StatusOK, repos)
+}
+
+// environmentActions returns recent GitHub Actions workflow runs for the app's
+// repository, filtered by the environment's bound branch when set. Degrades
+// gracefully with connected=false and an empty list when GitHub is not
+// configured.
+func (h *Handler) environmentActions(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, app, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+
+	const limit = 10
+	if lister, ok := h.recipes.(workflowRunsLister); ok {
+		runs, err := lister.ListWorkflowRuns(r.Context(), app.Repo, env.Branch, limit)
+		if err != nil {
+			githubJSON(w, http.StatusOK, githubActionsResponse{
+				Connected: true,
+				Repo:      app.Repo,
+				Branch:    env.Branch,
+				Runs:      []deploy.WorkflowRun{},
+				Error:     err.Error(),
+			})
+			return
+		}
+		if runs == nil {
+			runs = []deploy.WorkflowRun{}
+		}
+		githubJSON(w, http.StatusOK, githubActionsResponse{
+			Connected: true,
+			Repo:      app.Repo,
+			Branch:    env.Branch,
+			Runs:      runs,
+		})
+		return
+	}
+
+	if u, ok := h.sessionUser(r); ok {
+		runs, err := deploy.FetchWorkflowRuns(r.Context(), nil, h.auth.APIURL(), u.Token, app.Repo, env.Branch, limit)
+		if err != nil {
+			githubJSON(w, http.StatusOK, githubActionsResponse{
+				Connected: true,
+				Repo:      app.Repo,
+				Branch:    env.Branch,
+				Runs:      []deploy.WorkflowRun{},
+				Error:     err.Error(),
+			})
+			return
+		}
+		if runs == nil {
+			runs = []deploy.WorkflowRun{}
+		}
+		githubJSON(w, http.StatusOK, githubActionsResponse{
+			Connected: true,
+			Repo:      app.Repo,
+			Branch:    env.Branch,
+			Runs:      runs,
+		})
+		return
+	}
+
+	githubJSON(w, http.StatusOK, githubActionsResponse{
+		Connected: false,
+		Repo:      app.Repo,
+		Branch:    env.Branch,
+		Runs:      []deploy.WorkflowRun{},
+	})
 }

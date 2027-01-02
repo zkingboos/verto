@@ -30,12 +30,18 @@ inputs:
     required: false
     default: ''
   environment:
-    description: 'Environment name to deploy'
-    required: true
+    description: >
+      Optional environment name to deploy. Omit for keyless OIDC deploys when
+      the target environment has a matching branch binding (resolved from
+      github.ref); required when using a static deploy token or overriding the
+      branch mapping.
+    required: false
+    default: ''
   image:
     description: >
-      Optional container image to pin (registry/repo:tag). Empty = the
-      manifests' own image is applied as-is.
+      Optional container image to pin (registry/repo:tag). Empty = expands the
+      environment's image_template (if configured) or applies the manifests'
+      own image as-is.
     required: false
     default: ''
   sha:

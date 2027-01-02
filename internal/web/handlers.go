@@ -90,6 +90,9 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/deploy", h.triggerEnvironmentDeploy)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/binding", h.updateEnvironmentBinding)
+	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/actions", h.environmentActions)
 	r.Get("/deploys/{id}", h.deploy)
 	// agent RPC views: health, pod logs, live secrets, cluster snapshots
 	r.Post("/clusters/{cluster}/sync", h.syncCluster)
@@ -681,10 +684,12 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 // envView builds an environment card enriched with its latest deploy.
 func (h *Handler) envView(ctx context.Context, env store.Environment) EnvView {
 	view := EnvView{
-		ID:        deploy.UUIDString(env.ID),
-		Name:      env.Name,
-		Namespace: env.Namespace,
-		Mode:      env.Mode,
+		ID:            deploy.UUIDString(env.ID),
+		Name:          env.Name,
+		Namespace:     env.Namespace,
+		Mode:          env.Mode,
+		Branch:        env.Branch,
+		ImageTemplate: env.ImageTemplate,
 	}
 	deploys, err := h.q.ListDeploysForEnvironment(ctx, store.ListDeploysForEnvironmentParams{
 		EnvironmentID: env.ID, Limit: 1,
