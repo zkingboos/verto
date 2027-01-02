@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DatabaseBackup } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,13 @@ import { Field } from "../components";
 // receives this form as multipart: `backup` (file) and `passphrase`.
 export function RestorePanel({ action }) {
   const [busy, setBusy] = useState(false);
+  // Forms submit through Inertia, so a failed restore leaves this page mounted:
+  // re-enable the button once the request ends.
+  useEffect(() => {
+    const done = () => setBusy(false);
+    document.addEventListener("inertia:finish", done);
+    return () => document.removeEventListener("inertia:finish", done);
+  }, []);
   return (
     <form
       method="post"

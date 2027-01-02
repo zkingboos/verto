@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, usePage } from "@inertiajs/react";
+import { toast } from "@/components/ui/toast";
+import { AVATAR_ACCEPT, validateAvatarFile } from "@/lib/avatar";
 import {
   Activity,
   ArrowRight,
@@ -119,6 +121,18 @@ export function WorkspacesPage({ workspaces = [] }) {
 
 export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
   const can = useCan();
+
+  async function onAvatarPicked(e) {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    const problem = await validateAvatarFile(file);
+    if (problem) {
+      input.value = "";
+      toast.error(problem);
+    }
+  }
+
   return (
     <Layout>
       <PageBreadcrumb items={[{ label: "Workspaces", href: "/" }]} current={ws.Name}>
@@ -171,8 +185,10 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
             <Input
               type="file"
               name="avatar_file"
-              accept="image/png,image/jpeg,image/webp"
+              accept={AVATAR_ACCEPT}
+              data-avatar
               required
+              onChange={onAvatarPicked}
               className="max-w-xs"
             />
             <Button type="submit" variant="outline" size="sm">
@@ -276,9 +292,6 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
   );
 }
 
-const MAX_AVATAR_BYTES = 512 * 1024;
-const ALLOWED_AVATAR_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
 export function NewWorkspaceForm({ clusters = [], domains = [] }) {
   const [orgs, setOrgs] = useState([]);
   const [orgsNote, setOrgsNote] = useState("");
@@ -286,7 +299,6 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
   const [name, setName] = useState("");
   const [avatarURL, setAvatarURL] = useState("");
   const [filePreview, setFilePreview] = useState("");
-  const [fileError, setFileError] = useState("");
   const fileInputRef = useRef(null);
 
   useEffect(() => {
@@ -326,25 +338,20 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
       setFilePreview("");
     }
     if (fileInputRef.current) fileInputRef.current.value = "";
-    setFileError("");
   }
 
-  function handleFileChange(e) {
-    const file = e.target.files?.[0];
+  async function handleFileChange(e) {
+    const input = e.target;
+    const file = input.files?.[0];
     if (filePreview) {
       URL.revokeObjectURL(filePreview);
       setFilePreview("");
     }
-    setFileError("");
     if (!file) return;
-    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
-      setFileError("Unsupported image format. Please choose a PNG, JPEG, or WebP file.");
-      e.target.value = "";
-      return;
-    }
-    if (file.size > MAX_AVATAR_BYTES) {
-      setFileError("Image exceeds the 512 KB limit.");
-      e.target.value = "";
+    const problem = await validateAvatarFile(file);
+    if (problem) {
+      input.value = "";
+      toast.error(problem);
       return;
     }
     setAvatarURL("");
@@ -358,7 +365,6 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
       setFilePreview("");
     }
     if (fileInputRef.current) fileInputRef.current.value = "";
-    setFileError("");
   }
 
   const previewSrc = filePreview || avatarURL;
@@ -457,7 +463,8 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
                     id="avatar_file"
                     name="avatar_file"
                     type="file"
-                    accept="image/png,image/jpeg,image/webp"
+                    accept={AVATAR_ACCEPT}
+                    data-avatar
                     onChange={handleFileChange}
                     className="max-w-xs"
                   />
@@ -469,7 +476,6 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
                   ) : null}
                 </div>
               </div>
-              {fileError ? <p className="text-xs text-destructive">{fileError}</p> : null}
               <input type="hidden" name="avatar_url" value={avatarURL} />
             </Field>
 
