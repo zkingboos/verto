@@ -38,14 +38,17 @@ type Querier interface {
 	DeleteEnvironment(ctx context.Context, id pgtype.UUID) error
 	DeleteEnvironmentDomain(ctx context.Context, arg DeleteEnvironmentDomainParams) error
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
+	DeleteExpiredAccessTickets(ctx context.Context) error
+	// One batch of expired entries; unverified ones expire earlier.
+	DeleteExpiredAuditLogs(ctx context.Context, arg DeleteExpiredAuditLogsParams) (int64, error)
 	DeleteGrant(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedDomain(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	DeleteServiceProvider(ctx context.Context, id pgtype.UUID) error
 	DeleteSetting(ctx context.Context, key string) error
-	// An invitation pinned to a GitHub account id only matches that account, so a
-	// recycled username cannot claim it.
-	FindPendingInvitation(ctx context.Context, arg FindPendingInvitationParams) (UserInvitation, error)
+	// Invitations belong to a GitHub account id, never to a username: usernames can
+	// be renamed and taken over.
+	FindPendingInvitation(ctx context.Context, githubID int64) (UserInvitation, error)
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByCluster(ctx context.Context, cluster string) (Agent, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
@@ -76,7 +79,6 @@ type Querier interface {
 	GetSetting(ctx context.Context, key string) (string, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
 	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
-	GetUserByLogin(ctx context.Context, login string) (User, error)
 	GetWorkspaceAvatarByName(ctx context.Context, name string) (GetWorkspaceAvatarByNameRow, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
 	// Whether the instance already holds operator data (an installation that
@@ -135,6 +137,8 @@ type Querier interface {
 	// Serializes bootstrap, invitation acceptance and super-admin changes across
 	// every central replica until the surrounding transaction ends.
 	LockUserAdministration(ctx context.Context) error
+	// Returns 0 rows when the ticket was already redeemed.
+	RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error)
 	RevokeDeployToken(ctx context.Context, arg RevokeDeployTokenParams) error
 	RevokeInvitation(ctx context.Context, id pgtype.UUID) error
 	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error

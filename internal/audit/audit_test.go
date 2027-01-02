@@ -81,6 +81,7 @@ func TestBodyIsSanitizedAndPreserved(t *testing.T) {
 	sink := &memSink{}
 	var seen string
 	h := newRouter(sink, func(_ http.ResponseWriter, r *http.Request) {
+		SetActor(r.Context(), ActorUser, "42", "alice")
 		b, _ := io.ReadAll(r.Body)
 		seen = string(b)
 	})

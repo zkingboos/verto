@@ -24,3 +24,11 @@ WHERE right(sqlc.arg(host)::text, length(regexp_replace(lower(w.base_domain), '^
        SELECT 1 FROM environment_domains d
        WHERE d.environment_id = e.id AND lower(d.host) = sqlc.arg(host)::text
    );
+
+-- Returns 0 rows when the ticket was already redeemed.
+-- name: RedeemAccessTicket :execrows
+INSERT INTO access_tickets_used (id, expires_at) VALUES ($1, $2)
+ON CONFLICT (id) DO NOTHING;
+
+-- name: DeleteExpiredAccessTickets :exec
+DELETE FROM access_tickets_used WHERE expires_at < now();

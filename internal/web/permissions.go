@@ -63,11 +63,17 @@ func canOpenUsers(s rbac.Subject) bool {
 	return s.Can(rbac.SettingsUsersManage, rbac.Resource{}) || s.CanAnywhere(rbac.WorkspaceMembersManage)
 }
 
-// onboarding is open to anyone while the instance has no administrator (the
-// session middleware enforces that window) and to super admins afterwards.
+// onboarding is open to whoever entered the setup token while the instance has
+// no administrator, and to super admins afterwards.
 func onboarding(r *http.Request, s rbac.Subject, _ rbac.Resource) bool {
 	st, ok := instance.StateFrom(r.Context())
-	return ok && (st.OnboardingOpen || s.SuperAdmin)
+	return ok && (st.OnboardingOpen && st.Unlocked || s.SuperAdmin)
+}
+
+// onboardingEntry also admits visitors who still have to enter the setup token.
+func onboardingEntry(r *http.Request, s rbac.Subject, res rbac.Resource) bool {
+	st, ok := instance.StateFrom(r.Context())
+	return ok && st.OnboardingOpen || onboarding(r, s, res)
 }
 
 const (
@@ -90,7 +96,8 @@ var routes = map[string]route{
 	"GET /github/orgs":   {allow: always},
 	"GET /github/repos":  {allow: always},
 
-	"GET /onboarding":          {allow: onboarding, requires: "super admin"},
+	"GET /onboarding":          {allow: onboardingEntry, requires: "super admin"},
+	"POST /onboarding/unlock":  {allow: onboardingEntry, requires: "super admin", action: "onboarding.unlock", resource: "instance"},
 	"POST /onboarding/github":  {allow: onboarding, requires: "super admin", action: "onboarding.github_update", resource: "instance"},
 	"POST /onboarding/policy":  {allow: onboarding, requires: "super admin", action: "onboarding.policy_update", resource: "instance"},
 	"POST /onboarding/restore": {allow: onboarding, requires: "super admin", action: "onboarding.restore", resource: "instance"},

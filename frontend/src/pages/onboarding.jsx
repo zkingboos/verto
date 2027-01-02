@@ -84,13 +84,46 @@ function StartOption({ icon: Icon, title, children, badge, ...props }) {
   );
 }
 
+function UnlockStep() {
+  return (
+    <>
+      <StepHeading title="Enter the setup token">
+        This instance has no administrator yet. To prove that you run it, copy the setup token from the
+        server log.
+      </StepHeading>
+      <form method="post" action="/onboarding/unlock" className="grid gap-5">
+        <Field
+          label="Setup token"
+          htmlFor="setup_token"
+          hint="Look for the line starting with SETUP REQUIRED. It is printed again at every restart until setup is done."
+        >
+          <Input
+            id="setup_token"
+            name="setup_token"
+            type="password"
+            required
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Field>
+        <div>
+          <Button type="submit">
+            Continue
+            <ArrowRight />
+          </Button>
+        </div>
+      </form>
+    </>
+  );
+}
+
 function WelcomeStep({ restore }) {
   const [restoring, setRestoring] = useState(false);
   return (
     <>
       <StepHeading title="Set up Verto">
-        This instance has no administrator yet. Finish the setup now: until you do, anyone who can
-        open this page could claim it.
+        Connect GitHub and create the first administrator, or bring back an existing instance.
       </StepHeading>
       <div className="grid gap-3 sm:grid-cols-2">
         <StartOption href="/onboarding?step=github" icon={Rocket} title="New instance setup">
@@ -361,12 +394,13 @@ export function OnboardingPage({
           <LogoMark variant="dark" />
           <span className="text-base font-semibold tracking-tight text-white">Verto</span>
         </div>
-        <StepRail step={step} />
+        <StepRail step={step === "unlock" ? "welcome" : step} />
       </aside>
       <main className="flex justify-center bg-grid p-4 py-8 md:items-start md:p-10 lg:pt-20">
         <div className="grid w-full max-w-2xl content-start gap-6 rounded-2xl bg-card p-6 shadow-lg ring-1 ring-border/80 md:p-8">
           {errorMessage ? <ErrBanner>{errorMessage}</ErrBanner> : null}
           {saved ? <OkBanner>GitHub settings saved.</OkBanner> : null}
+          {step === "unlock" ? <UnlockStep /> : null}
           {step === "welcome" ? <WelcomeStep restore={restore} /> : null}
           {step === "github" ? <GitHubStep github={github} setupCompleted={setupCompleted} /> : null}
           {step === "admin" ? <AdminStep authURL={authURL} /> : null}

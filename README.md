@@ -382,6 +382,12 @@ and the claimed deploy job carries `SENTRY_DSN` and resolved
 A new instance sends every visitor to `/onboarding` until it has an
 administrator:
 
+0. **Setup token**: the server prints `SETUP REQUIRED: ... setup token: <token>`
+   to its log at every start until setup is done (`kubectl logs`, `docker logs`,
+   `journalctl`). Every step below needs it, the restore and the first sign-in
+   included, so only someone who operates the server can claim the instance. It
+   is created automatically, shared by all replicas and deleted once the
+   administrator exists.
 1. **Welcome**: set up a new instance, or restore a backup (shown as
    unavailable until a backup engine is plugged in, see below).
 2. **GitHub sign-in**: public URL and OAuth app, with the callback URL to copy,
@@ -390,9 +396,6 @@ administrator:
    admin. The check and the write share one locked transaction, so exactly one
    account wins, also with several replicas.
 4. **Access policy**: invite only (default) or self-signup.
-
-Until step 3 is done, anyone who can reach the instance can claim it: finish the
-wizard right after the first boot, or keep the instance private until then.
 
 Settings live in `central_settings`. Environment variables
 ([`.env.example`](.env.example)) override them, and secrets are write-only: the
@@ -403,7 +406,8 @@ admins, and an instance without sign-in that already holds data stays open until
 someone completes `/onboarding`.
 
 The restore hook is `api.Server.OnboardingRestore`, an `http.Handler` set before
-`Routes()`. While the instance is unclaimed it receives `POST
+`Routes()`. While the instance is unclaimed, and only after the setup token was
+entered, it receives `POST
 /onboarding/restore` as multipart (`backup`, optional `passphrase`) and answers
 with a redirect.
 
@@ -444,8 +448,28 @@ everything else answers 403.
   is a convenience on top.
 - Nobody can grant more than they hold, and the last active super admin cannot
   be removed or disabled.
-- An invitation is pinned to the GitHub account id when GitHub can be reached,
-  so a recycled username cannot claim it.
+- An invitation belongs to the GitHub account id, so a recycled username cannot
+  claim it. If GitHub cannot confirm the account, no invitation is created.
+
+#### Upgrading: review the promoted users
+
+Migration 0017 makes **every account that ever signed in** a super admin,
+because all of them had full access before. People who have since left are
+included. Review the list right after the upgrade:
+
+1. Sign in and open `/settings/users`. Promoted accounts show **Super admin**;
+   a last sign-in of `—` means they have not signed in since the upgrade.
+2. **Disable** whoever should have no access. It applies to their next request,
+   also for sessions that are still open.
+3. For everyone else who is not an administrator, choose **Remove super admin**,
+   then **Edit access**. Without grants they see nothing.
+
+To review before upgrading, list the accounts and delete the ones that should
+not be promoted (they then need an invitation to come back):
+
+```sql
+SELECT github_id, login, created_at, updated_at FROM users ORDER BY created_at;
+```
 
 ### Audit log
 
@@ -454,7 +478,13 @@ PATCH and DELETE, allowed or rejected, with actor, action, resource, status, IP
 and user agent. Reads are ignored unless a handler marks them (Redis and S3
 browsing are marked), and idle agent polls are skipped. Request fields are
 recorded from an allowlist; any other field appears by name with its value
-redacted. Query strings, headers and cookies are never recorded.
+redacted. Query strings, cookies and other headers are never recorded.
+
+Callers without access (anonymous, unauthorized OIDC tokens, accounts without
+grants) are limited to 10 entries per minute and address and 60 in total per
+replica, without their field names. Entries expire after
+`VERTO_AUDIT_RETENTION_DAYS` (default 180, `0` keeps them forever); those of
+callers without access after at most 30 days.
 
 ### Verto Access: protect an environment without Cloudflare
 
@@ -475,7 +505,7 @@ copy. **Protection starts only once the proxy uses one of them.**
   hostname has to belong to a registered environment.
 - `return_to` only accepts hostnames of environments in this mode, so the login
   cannot be used as an open redirect.
-- Signing in happens on the central's hostname. A one-minute, host-bound ticket
+- Signing in happens on the central's hostname. A single-use, one-minute, host-bound ticket
   then sets a cookie valid for that environment only (8 hours); the central's
   session never reaches a hosted app. Permissions are still checked on every
   request.

@@ -7,6 +7,8 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countAuditLogs = `-- name: CountAuditLogs :one
@@ -43,8 +45,8 @@ func (q *Queries) CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) 
 const createAuditLog = `-- name: CreateAuditLog :exec
 
 INSERT INTO audit_logs (actor_type, actor_id, actor_name, method, path, action,
-    resource_type, resource_id, status_code, ip, user_agent, metadata_json)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+    resource_type, resource_id, status_code, ip, user_agent, metadata_json, verified)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 `
 
 type CreateAuditLogParams struct {
@@ -60,6 +62,7 @@ type CreateAuditLogParams struct {
 	Ip           string
 	UserAgent    string
 	MetadataJson []byte
+	Verified     bool
 }
 
 // Append-only audit trail of mutating requests.
@@ -77,13 +80,38 @@ func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) 
 		arg.Ip,
 		arg.UserAgent,
 		arg.MetadataJson,
+		arg.Verified,
 	)
 	return err
 }
 
+const deleteExpiredAuditLogs = `-- name: DeleteExpiredAuditLogs :execrows
+DELETE FROM audit_logs WHERE id IN (
+    SELECT id FROM audit_logs
+    WHERE created_at < $1::timestamptz
+      AND (NOT verified OR created_at < $2::timestamptz)
+    LIMIT $3::int
+)
+`
+
+type DeleteExpiredAuditLogsParams struct {
+	UnverifiedBefore pgtype.Timestamptz
+	VerifiedBefore   pgtype.Timestamptz
+	BatchSize        int32
+}
+
+// One batch of expired entries; unverified ones expire earlier.
+func (q *Queries) DeleteExpiredAuditLogs(ctx context.Context, arg DeleteExpiredAuditLogsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredAuditLogs, arg.UnverifiedBefore, arg.VerifiedBefore, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listAuditLogs = `-- name: ListAuditLogs :many
 SELECT id, actor_type, actor_id, actor_name, method, path, action, resource_type,
-       resource_id, status_code, ip, user_agent, metadata_json, created_at
+       resource_id, status_code, ip, user_agent, metadata_json, verified, created_at
 FROM audit_logs
 WHERE ($1::text = '' OR strpos(lower(actor_name), lower($1::text)) > 0 OR actor_type = $1::text)
   AND ($2::text = '' OR method = $2::text)
@@ -136,6 +164,7 @@ func (q *Queries) ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([
 			&i.Ip,
 			&i.UserAgent,
 			&i.MetadataJson,
+			&i.Verified,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

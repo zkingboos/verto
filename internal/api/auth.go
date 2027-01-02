@@ -29,12 +29,20 @@ func (s *Server) uiAuth(next http.Handler) http.Handler {
 		if !ok {
 			return
 		}
+		st.Unlocked = st.SetupUnlocked(r)
 		ctx := instance.WithState(r.Context(), st)
 		onboarding := r.URL.Path == "/onboarding" || strings.HasPrefix(r.URL.Path, "/onboarding/")
 
 		switch {
 		case onboarding && st.OnboardingOpen:
-			// Nobody administers the instance yet: setup is anonymous.
+			// Nobody administers the instance yet: the setup token stands in
+			// for a session. Without it only the form asking for it works.
+			if st.Unlocked {
+				audit.SetActor(ctx, audit.ActorSystem, "", "setup")
+			} else if r.URL.Path != "/onboarding" && r.URL.Path != "/onboarding/unlock" {
+				http.Error(w, "the setup token is required; open /onboarding", http.StatusForbidden)
+				return
+			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		case st.Gate == instance.GateOnboarding:
@@ -59,14 +67,18 @@ func (s *Server) uiAuth(next http.Handler) http.Handler {
 			if errors.Is(err, instance.ErrUnknownUser) && st.NeedsSetup() {
 				// A valid session already passed GitHub login and the org allow
 				// list, so it bootstraps the instance like a fresh login would.
-				if _, err = s.inst.CompleteLogin(r.Context(), u); err == nil {
+				if _, err = s.inst.CompleteLogin(r.Context(), u, !st.OnboardingOpen); err == nil {
 					subject, row, err = s.inst.Subject(r.Context(), u.GitHubID)
 				}
 			}
 			switch {
 			case err == nil:
 				u.Login, u.AvatarURL = row.Login, row.AvatarUrl
-				audit.SetActor(ctx, audit.ActorUser, deploy.UUIDString(row.ID), row.Login)
+				if subject.SuperAdmin || len(subject.Grants) > 0 {
+					audit.SetActor(ctx, audit.ActorUser, deploy.UUIDString(row.ID), row.Login)
+				} else { // with open registration this can be anyone
+					audit.SetUnverifiedActor(ctx, audit.ActorUser, deploy.UUIDString(row.ID), row.Login)
+				}
 				ctx = auth.WithRequestAuth(ctx, auth.RequestAuth{Enabled: true, Authenticated: true, User: u})
 				next.ServeHTTP(w, r.WithContext(rbac.WithSubject(ctx, subject)))
 				return
@@ -129,7 +141,7 @@ func (s *Server) loginState(w http.ResponseWriter, r *http.Request) (instance.St
 	case st.Gate == instance.GateLocked:
 		signInUnavailable(w)
 		return st, false
-	case !st.Auth.Enabled():
+	case !st.Auth.Enabled(), st.OnboardingOpen && !st.SetupUnlocked(r):
 		http.Redirect(w, r, "/onboarding", http.StatusSeeOther)
 		return st, false
 	}
@@ -263,11 +275,14 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=not_allowed", http.StatusSeeOther)
 		return
 	}
-	login, err := s.inst.CompleteLogin(ctx, ghUser)
+	login, err := s.inst.CompleteLogin(ctx, ghUser, !inst.OnboardingOpen || inst.SetupUnlocked(r))
 	switch {
 	case errors.Is(err, instance.ErrNotInvited):
 		log.Printf("github oauth: user %s is not invited", ghUser.Login)
 		http.Redirect(w, r, "/login?error=not_invited", http.StatusSeeOther)
+		return
+	case errors.Is(err, instance.ErrSetupLocked):
+		http.Redirect(w, r, "/onboarding", http.StatusSeeOther)
 		return
 	case errors.Is(err, instance.ErrDisabled):
 		http.Redirect(w, r, "/login?error=disabled", http.StatusSeeOther)
@@ -284,6 +299,7 @@ func (s *Server) oauthCallback(w http.ResponseWriter, r *http.Request) {
 		audit.Mark(ctx, "onboarding.first_admin")
 		audit.SetResource(ctx, "user", login.User.Login)
 		log.Printf("first administrator created: %s", login.User.Login)
+		http.SetCookie(w, &http.Cookie{Name: instance.SetupCookie, Path: "/", MaxAge: -1, HttpOnly: true})
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     auth.SessionCookie,

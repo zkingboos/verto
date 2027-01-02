@@ -16,6 +16,7 @@ const maxOnboardingFormBytes = 64 << 10
 
 // Onboarding steps, in order.
 const (
+	stepUnlock  = "unlock" // asks for the setup token first
 	stepWelcome = "welcome"
 	stepGitHub  = "github"
 	stepAdmin   = "admin"
@@ -45,6 +46,10 @@ func onboardingStep(st instance.State, requested string) string {
 
 func (h *Handler) renderOnboarding(w http.ResponseWriter, r *http.Request, status int, step, message string, form *instance.GitHubSettings) {
 	st, _ := instance.StateFrom(r.Context())
+	if st.OnboardingOpen && !st.Unlocked { // reveal nothing about the instance yet
+		renderBare(w, r, status, "OnboardingPage", "Set up Verto", httpx.Props{"step": stepUnlock, "errorMessage": message})
+		return
+	}
 	// Secrets are write-only: the page only learns whether one is stored.
 	github := map[string]any{
 		"publicURL": st.PublicURL, "publicURLFromEnv": st.PublicURLFromEnv,
@@ -94,6 +99,27 @@ func (h *Handler) onboardingPage(w http.ResponseWriter, r *http.Request) {
 		message = "The backup could not be restored. Check the file and the passphrase, then try again."
 	}
 	h.renderOnboarding(w, r, http.StatusOK, onboardingStep(st, r.URL.Query().Get("step")), message, nil)
+}
+
+// unlockOnboarding exchanges the setup token from the server log for a cookie
+// that the following steps, including the GitHub sign-in, require.
+func (h *Handler) unlockOnboarding(w http.ResponseWriter, r *http.Request) {
+	st, _ := instance.StateFrom(r.Context())
+	if !st.OnboardingOpen {
+		redirect(w, r, "/onboarding")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxOnboardingFormBytes)
+	if !st.CheckSetupToken(r.FormValue("setup_token")) {
+		h.renderOnboarding(w, r, http.StatusForbidden, stepUnlock, "That is not the setup token. Copy it from the latest server log.", nil)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: instance.SetupCookie, Value: st.SetupCookieValue(), Path: "/",
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: strings.HasPrefix(requestOrigin(r), "https://"),
+	})
+	redirect(w, r, "/onboarding")
 }
 
 func (h *Handler) saveOnboardingGitHub(w http.ResponseWriter, r *http.Request) {

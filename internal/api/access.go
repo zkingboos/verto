@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log"
 	"net/http"
@@ -9,16 +10,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/instance"
 	"github.com/zkingboos/verto/internal/rbac"
+	"github.com/zkingboos/verto/internal/store"
 )
 
 // Verto-native access. A reverse proxy asks accessVerify about every request
 // to an environment (Traefik ForwardAuth, Nginx auth_request). Visitors sign
 // in on the central's hostname, and accessAuthorize then carries the result
-// to the environment's hostname in a one-minute ticket, which accessVerify
+// to the environment's hostname in a single-use one-minute ticket, which accessVerify
 // swaps for a cookie valid on that hostname only. The central's own session
 // cookie, which holds the GitHub token, never reaches a hosted app.
 
@@ -121,6 +124,19 @@ func (s *Server) accessCallback(w http.ResponseWriter, r *http.Request, a *auth.
 		http.Error(w, "invalid sign-in ticket", http.StatusForbidden)
 		return
 	}
+	// A leaked callback URL (history, proxy log) must not sign anyone in.
+	first, err := s.q.RedeemAccessTicket(r.Context(), store.RedeemAccessTicketParams{
+		ID: ticket.Nonce, ExpiresAt: pgtype.Timestamptz{Time: time.Unix(ticket.Exp, 0), Valid: true},
+	})
+	if err != nil {
+		log.Printf("access callback: redeem ticket: %v", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	if first == 0 || ticket.Nonce == "" {
+		http.Error(w, "this sign-in ticket was already used; open the page again", http.StatusForbidden)
+		return
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: auth.AccessCookie,
 		Value: a.SignAccess(auth.PurposeAccessCookie, auth.AccessClaims{
@@ -167,6 +183,7 @@ func (s *Server) accessAuthorize(w http.ResponseWriter, r *http.Request) {
 	host, _, _ := access.SplitHost(target.Host)
 	ticket := st.Auth.SignAccess(auth.PurposeAccessTicket, auth.AccessClaims{
 		GitHubID: u.GitHubID, Host: host, ReturnTo: target.String(), Exp: time.Now().Add(auth.AccessTicketTTL).Unix(),
+		Nonce: rand.Text(),
 	})
 	callback := url.URL{Scheme: target.Scheme, Host: target.Host, Path: access.CallbackPath,
 		RawQuery: url.Values{"ticket": {ticket}}.Encode()}

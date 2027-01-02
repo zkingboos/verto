@@ -25,12 +25,6 @@ SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin,
 FROM users
 WHERE id = $1;
 
--- name: GetUserByLogin :one
-SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
-FROM users
-WHERE lower(login) = lower(sqlc.arg(login)::text)
-LIMIT 1;
-
 -- name: ListUsers :many
 SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
 FROM users

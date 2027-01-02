@@ -78,6 +78,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 		WriteTimeout: 90 * time.Second, // > PollHold, so long-poll has room to breathe
 	}
 
+	if err := srv.AnnounceSetup(ctx); err != nil {
+		return fmt.Errorf("instance setup: %w", err)
+	}
+	go srv.RunMaintenance(ctx)
+
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

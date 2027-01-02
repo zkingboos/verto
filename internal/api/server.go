@@ -143,6 +143,29 @@ func splitCommaList(raw string) []string {
 	return out
 }
 
+// AnnounceSetup prints the setup token while the instance is unclaimed.
+func (s *Server) AnnounceSetup(ctx context.Context) error { return s.inst.AnnounceSetup(ctx) }
+
+// RunMaintenance deletes expired audit entries and access tickets, now and
+// then every hour, until ctx ends.
+func (s *Server) RunMaintenance(ctx context.Context) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if err := audit.Prune(ctx, s.q, s.cfg.AuditRetentionDays, time.Now()); err != nil && ctx.Err() == nil {
+			log.Printf("maintenance: %v", err)
+		}
+		if err := s.q.DeleteExpiredAccessTickets(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("maintenance: delete expired access tickets: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
 	r.Use(audit.Middleware(s.q, web.DescribeRoute))
@@ -219,7 +242,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusUnauthorized, "invalid oidc token: "+verr.Error())
 			return
 		}
-		audit.SetActor(r.Context(), audit.ActorOIDC, claims.Subject, claims.Repository+" ("+claims.Actor+")")
+		audit.SetUnverifiedActor(r.Context(), audit.ActorOIDC, claims.Subject, claims.Repository+" ("+claims.Actor+")")
 		res, err = s.svc.CreateFromOIDC(r.Context(), deploy.CreateOIDCInput{
 			Claims:  claims,
 			AppName: req.App,
@@ -230,6 +253,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 			Actor:   req.Actor,
 		})
 		if err == nil {
+			audit.SetActor(r.Context(), audit.ActorOIDC, claims.Subject, claims.Repository+" ("+claims.Actor+")")
 			log.Printf("oidc deploy accepted: deploy_id=%s app=%s env=%s repo=%s ref=%s actor=%s gh_env=%s",
 				res.DeployID, res.AppName, res.EnvName, claims.Repository, claims.Ref, claims.Actor, claims.Environment)
 		}

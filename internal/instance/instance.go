@@ -33,11 +33,12 @@ const (
 	KeyAppID             = "github_app_id"
 	KeyAppInstallationID = "github_app_installation_id"
 	KeyAppPrivateKey     = "github_app_private_key"
+	KeySetupToken        = "setup_token"
 )
 
 var stateKeys = []string{
 	KeySetupCompleted, KeyRegistrationMode, KeyPublicURL, KeyOAuthClientID, KeyOAuthClientSecret,
-	KeySessionSecret, KeyAppID, KeyAppInstallationID, KeyAppPrivateKey,
+	KeySessionSecret, KeyAppID, KeyAppInstallationID, KeyAppPrivateKey, KeySetupToken,
 }
 
 // Registration modes.
@@ -56,6 +57,8 @@ const (
 var (
 	ErrNotInvited = errors.New("this instance is invite-only and the account has no invitation")
 	ErrDisabled   = errors.New("this account is disabled")
+	// ErrSetupLocked: the first administrator must enter the setup token.
+	ErrSetupLocked = errors.New("the setup token is required to create the first administrator")
 )
 
 // Gate is what the UI requires from a request right now.
@@ -73,9 +76,12 @@ type State struct {
 	Gate           Gate
 	SetupCompleted bool
 	HasSuperAdmin  bool
-	// OnboardingOpen is true while anyone may run first-access setup: the
-	// instance has no administrator yet and was not started in open mode.
-	OnboardingOpen   bool
+	// OnboardingOpen is true while first-access setup may run: the instance
+	// has no administrator yet and was not started in open mode.
+	OnboardingOpen bool
+	// Unlocked is set per request once the setup token was entered.
+	Unlocked         bool
+	setupToken       string
 	RegistrationMode string
 
 	PublicURL        string
@@ -134,6 +140,11 @@ func (s *Service) Load(ctx context.Context) (State, error) {
 	}
 
 	st.OnboardingOpen = s.autoMode() && st.NeedsSetup()
+	if st.OnboardingOpen {
+		if st.setupToken, err = s.ensureSetupToken(ctx, db[KeySetupToken]); err != nil {
+			return State{}, err
+		}
+	}
 
 	st.PublicURL = strings.TrimRight(strings.TrimSpace(s.cfg.PublicURL), "/")
 	st.PublicURLFromEnv = st.PublicURL != ""
@@ -366,8 +377,9 @@ type Login struct {
 // CompleteLogin decides whether a GitHub account may use the instance and
 // records it. On an instance that was never set up, exactly one account wins
 // the super-admin role: the check and the write share a transaction that
-// holds an advisory lock across all replicas.
-func (s *Service) CompleteLogin(ctx context.Context, gh auth.User) (Login, error) {
+// holds an advisory lock across all replicas. mayBootstrap tells whether this
+// browser is allowed to claim that role.
+func (s *Service) CompleteLogin(ctx context.Context, gh auth.User, mayBootstrap bool) (Login, error) {
 	var out Login
 	err := s.q.InTx(ctx, func(q *store.Queries) error {
 		if err := q.LockUserAdministration(ctx); err != nil {
@@ -390,10 +402,13 @@ func (s *Service) CompleteLogin(ctx context.Context, gh auth.User) (Login, error
 			return fmt.Errorf("check setup: %w", err)
 		}
 		bootstrap := !hasAdmin && done != "true"
+		if bootstrap && !mayBootstrap {
+			return ErrSetupLocked
+		}
 
 		var invitation *store.UserInvitation
 		if !bootstrap && !known {
-			inv, err := q.FindPendingInvitation(ctx, store.FindPendingInvitationParams{GithubID: gh.GitHubID, Login: gh.Login})
+			inv, err := q.FindPendingInvitation(ctx, gh.GitHubID)
 			switch {
 			case err == nil:
 				invitation = &inv
@@ -420,6 +435,9 @@ func (s *Service) CompleteLogin(ctx context.Context, gh auth.User) (Login, error
 			}
 			if err := q.UpsertSetting(ctx, store.UpsertSettingParams{Key: KeySetupCompleted, Value: "true"}); err != nil {
 				return fmt.Errorf("complete setup: %w", err)
+			}
+			if err := q.DeleteSetting(ctx, KeySetupToken); err != nil {
+				return fmt.Errorf("discard setup token: %w", err)
 			}
 			user.IsSuperAdmin = true
 		}

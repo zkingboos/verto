@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zkingboos/verto/internal/access"
+	"github.com/zkingboos/verto/internal/audit"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/store"
@@ -144,6 +146,49 @@ func TestAuditTrailOverHTTP(t *testing.T) {
 	}
 }
 
+func TestAuditLimitsAndExpiresUnauthenticatedEntries(t *testing.T) {
+	q, _ := governanceDB(t)
+	seedGovernance(t, q)
+	_, ts := governanceServer(t, q, envAuthConfig(multiGitHub(t, nil)))
+	anon := newVisitor(t, ts.URL)
+	for range 40 {
+		req := mustReq(t, http.MethodPost, ts.URL+"/api/deploy", strings.NewReader(`{"attacker_chosen_name":"x"}`))
+		req.Header.Set("Content-Type", "application/json")
+		anon.do(req)
+	}
+	// Authenticated work is recorded regardless of the flood.
+	as(t, ts.URL, 1, "root").post("/workspaces/acme/apps/web/environments/prod/variables", url.Values{"key": {"K"}, "value": {"v"}})
+	rows := auditRows(t, q)
+	if len(rows) != 11 || rows[0].ActorName != "root" || !rows[0].Verified {
+		t.Fatalf("recorded %d entries, want 10 anonymous and root's: %+v", len(rows), rows[0])
+	}
+	for _, r := range rows[1:] {
+		if r.Verified || string(r.MetadataJson) != "{}" {
+			t.Errorf("anonymous entry = verified %v, %s", r.Verified, r.MetadataJson)
+		}
+	}
+
+	count := func(days, age int) int {
+		t.Helper()
+		if err := audit.Prune(context.Background(), q, days, time.Now().AddDate(0, 0, age)); err != nil {
+			t.Fatal(err)
+		}
+		return len(auditRows(t, q))
+	}
+	if n := count(180, 29); n != 11 {
+		t.Errorf("after 29 days: %d entries, want all 11", n)
+	}
+	if n := count(180, 31); n != 1 {
+		t.Errorf("after 31 days: %d entries, want only the verified one", n)
+	}
+	if n := count(0, 4000); n != 1 {
+		t.Errorf("retention 0 must keep verified entries, got %d", n)
+	}
+	if n := count(180, 181); n != 0 {
+		t.Errorf("after 181 days: %d entries, want none", n)
+	}
+}
+
 const webHost = "web-prod-dev-a.apps.example.com"
 
 func protect(t *testing.T, q *store.Queries, env store.Environment, provider, permission string) {
@@ -235,6 +280,9 @@ func TestAccessVerify(t *testing.T) {
 		t.Fatalf("callback = %d %q %s", r.status, r.location, r.body)
 	}
 	cookie := (&http.Response{Header: r.header}).Cookies()
+	if again := anon.verify(webHost, callback.RequestURI()); again.status != http.StatusForbidden || again.header.Get("Set-Cookie") != "" {
+		t.Errorf("redeemed ticket worked again: %d", again.status)
+	}
 	if len(cookie) != 1 || cookie[0].Name != auth.AccessCookie || !cookie[0].HttpOnly || !cookie[0].Secure || cookie[0].Domain != "" {
 		t.Fatalf("cookies = %+v", cookie)
 	}

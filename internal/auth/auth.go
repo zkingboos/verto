@@ -164,7 +164,9 @@ func (s *Service) apiGet(ctx context.Context, token, path string, out any) error
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" { // public data is readable without one
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "verto")
 	resp, err := s.client.Do(req)

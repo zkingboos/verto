@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteExpiredAccessTickets = `-- name: DeleteExpiredAccessTickets :exec
+DELETE FROM access_tickets_used WHERE expires_at < now()
+`
+
+func (q *Queries) DeleteExpiredAccessTickets(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredAccessTickets)
+	return err
+}
+
 const listAccessCandidatesForHost = `-- name: ListAccessCandidatesForHost :many
 
 SELECT e.id AS environment_id, e.name AS env_name,
@@ -81,4 +90,23 @@ func (q *Queries) ListAccessCandidatesForHost(ctx context.Context, host string) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const redeemAccessTicket = `-- name: RedeemAccessTicket :execrows
+INSERT INTO access_tickets_used (id, expires_at) VALUES ($1, $2)
+ON CONFLICT (id) DO NOTHING
+`
+
+type RedeemAccessTicketParams struct {
+	ID        string
+	ExpiresAt pgtype.Timestamptz
+}
+
+// Returns 0 rows when the ticket was already redeemed.
+func (q *Queries) RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error) {
+	result, err := q.db.Exec(ctx, redeemAccessTicket, arg.ID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

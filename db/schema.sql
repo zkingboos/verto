@@ -278,7 +278,7 @@ CREATE TABLE central_settings (
 CREATE TABLE user_invitations (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     login       text NOT NULL,
-    github_id   bigint,
+    github_id   bigint NOT NULL,
     avatar_url  text NOT NULL DEFAULT '',
     status      text NOT NULL DEFAULT 'pending',
     invited_by  uuid REFERENCES users(id) ON DELETE SET NULL,
@@ -288,7 +288,7 @@ CREATE TABLE user_invitations (
     CONSTRAINT user_invitations_status_check CHECK (status IN ('pending', 'accepted', 'revoked'))
 );
 
-CREATE UNIQUE INDEX user_invitations_pending_login_idx ON user_invitations (lower(login)) WHERE status = 'pending';
+CREATE UNIQUE INDEX user_invitations_pending_idx ON user_invitations (github_id) WHERE status = 'pending';
 
 -- Scoped permission grants. Permission keys come from the internal/rbac
 -- catalog; a parent key grants every child below it on the same scope.
@@ -329,8 +329,18 @@ CREATE TABLE audit_logs (
     ip            text NOT NULL DEFAULT '',
     user_agent    text NOT NULL DEFAULT '',
     metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    -- false: the caller was unauthenticated or had no access to anything. Such
+    -- rows are rate limited and kept for a shorter time.
+    verified      boolean NOT NULL DEFAULT true,
     created_at    timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT audit_logs_actor_type_check CHECK (actor_type IN ('user', 'oidc', 'deploy_token', 'system'))
 );
 
 CREATE INDEX audit_logs_created_at_idx ON audit_logs (created_at DESC);
+
+-- Tickets of the Verto Access login handshake that were already redeemed: each
+-- one works once, across all replicas. Rows are dropped once expired.
+CREATE TABLE access_tickets_used (
+    id         text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+);

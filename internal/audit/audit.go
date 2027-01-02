@@ -45,6 +45,7 @@ type entry struct {
 	resourceID                    string
 	meta                          map[string]any
 	marked, skipped               bool
+	verified                      bool // the actor is known and has access here
 }
 
 type ctxKey struct{}
@@ -59,7 +60,15 @@ func from(ctx context.Context) *entry {
 // SetActor records who is acting. Call it as soon as the caller is known.
 func SetActor(ctx context.Context, actorType, id, name string) {
 	e := from(ctx)
-	e.actorType, e.actorID, e.actorName = actorType, id, name
+	e.actorType, e.actorID, e.actorName, e.verified = actorType, id, name, true
+}
+
+// SetUnverifiedActor names a caller who proved an identity that has no access
+// here (any GitHub workflow can mint an OIDC token). The entry is limited like
+// an anonymous one.
+func SetUnverifiedActor(ctx context.Context, actorType, id, name string) {
+	SetActor(ctx, actorType, id, name)
+	from(ctx).verified = false
 }
 
 // SetResource overrides the resource derived from the route parameters.
@@ -115,6 +124,7 @@ func mutating(method string) bool {
 // Middleware records every mutating request and every marked read. Install it
 // on the root router so it sees the final route pattern, status and actor.
 func Middleware(sink Sink, describe DescribeFunc) func(http.Handler) http.Handler {
+	limit := newLimiter()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			e := &entry{actorType: ActorSystem, actorName: "anonymous", meta: map[string]any{}}
@@ -131,6 +141,12 @@ func Middleware(sink Sink, describe DescribeFunc) func(http.Handler) http.Handle
 			defer func() {
 				if (!isMutation && !e.marked) || e.skipped {
 					return
+				}
+				if !e.verified {
+					if !limit.allow(ClientIP(r), time.Now()) {
+						return
+					}
+					delete(e.meta, "fields") // names are chosen by the client too
 				}
 				status := ww.Status()
 				if !finished { // panicking; net/http aborts the response
@@ -179,6 +195,7 @@ func write(r *http.Request, sink Sink, describe DescribeFunc, e *entry, status i
 		Ip:           ClientIP(r),
 		UserAgent:    Scrub(r.UserAgent()),
 		MetadataJson: meta,
+		Verified:     e.verified,
 	}); err != nil {
 		log.Printf("audit: record %s %s: %v", r.Method, e.action, err)
 	}

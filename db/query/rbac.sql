@@ -32,16 +32,12 @@ INSERT INTO user_invitations (login, github_id, avatar_url, invited_by)
 VALUES ($1, $2, $3, $4)
 RETURNING id, login, github_id, avatar_url, status, invited_by, accepted_by, created_at, accepted_at;
 
--- An invitation pinned to a GitHub account id only matches that account, so a
--- recycled username cannot claim it.
+-- Invitations belong to a GitHub account id, never to a username: usernames can
+-- be renamed and taken over.
 -- name: FindPendingInvitation :one
 SELECT id, login, github_id, avatar_url, status, invited_by, accepted_by, created_at, accepted_at
 FROM user_invitations
-WHERE status = 'pending'
-  AND ((github_id IS NOT NULL AND github_id = sqlc.arg(github_id)::bigint)
-       OR (github_id IS NULL AND lower(login) = lower(sqlc.arg(login)::text)))
-ORDER BY created_at
-LIMIT 1;
+WHERE status = 'pending' AND github_id = $1;
 
 -- name: GetInvitation :one
 SELECT id, login, github_id, avatar_url, status, invited_by, accepted_by, created_at, accepted_at

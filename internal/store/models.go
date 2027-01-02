@@ -22,6 +22,11 @@ type AccessPolicy struct {
 	RequiredPermission string
 }
 
+type AccessTicketsUsed struct {
+	ID        string
+	ExpiresAt pgtype.Timestamptz
+}
+
 type Agent struct {
 	ID             pgtype.UUID
 	Cluster        string
@@ -68,6 +73,7 @@ type AuditLog struct {
 	Ip           string
 	UserAgent    string
 	MetadataJson []byte
+	Verified     bool
 	CreatedAt    pgtype.Timestamptz
 }
 
@@ -231,7 +237,7 @@ type User struct {
 type UserInvitation struct {
 	ID         pgtype.UUID
 	Login      string
-	GithubID   *int64
+	GithubID   int64
 	AvatarUrl  string
 	Status     string
 	InvitedBy  pgtype.UUID

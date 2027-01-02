@@ -270,3 +270,17 @@ func newTestServer(t *testing.T, srv *Server) string {
 	t.Cleanup(ts.Close)
 	return ts.URL
 }
+
+// unlockSetup enters the setup token the way an operator reading the log does.
+func (v *visitor) unlockSetup(q *store.Queries) *visitor {
+	v.t.Helper()
+	v.get("/onboarding") // creates the token on first use
+	token, err := q.GetSetting(context.Background(), "setup_token")
+	if err != nil {
+		v.t.Fatalf("setup token: %v", err)
+	}
+	if r := v.post("/onboarding/unlock", url.Values{"setup_token": {token}}); r.status != http.StatusSeeOther {
+		v.t.Fatalf("unlock = %d %s", r.status, r.body)
+	}
+	return v
+}

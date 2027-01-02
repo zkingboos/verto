@@ -33,6 +33,7 @@ type AccessClaims struct {
 	Host     string `json:"h"`
 	ReturnTo string `json:"r,omitempty"` // tickets only
 	Exp      int64  `json:"e"`
+	Nonce    string `json:"n,omitempty"` // tickets only: identifies the single use
 }
 
 func (s *Service) accessMAC(purpose, payload string) []byte {

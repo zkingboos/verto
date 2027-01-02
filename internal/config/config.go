@@ -81,6 +81,9 @@ type Config struct {
 	OIDCIssuer   string
 	OIDCJWKSURL  string
 
+	// AuditRetentionDays is how long audit entries are kept (0 = forever).
+	AuditRetentionDays int
+
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
 }
@@ -158,6 +161,7 @@ func Load() Config {
 		OIDCAudience:            getenv("VERTO_OIDC_AUDIENCE", ""),
 		OIDCIssuer:              getenv("VERTO_OIDC_ISSUER", "https://token.actions.githubusercontent.com"),
 		OIDCJWKSURL:             getenv("VERTO_OIDC_JWKS_URL", "https://token.actions.githubusercontent.com/.well-known/jwks"),
+		AuditRetentionDays:      int(getenvInt64("VERTO_AUDIT_RETENTION_DAYS", 180)),
 		PollHold:                25 * time.Second,
 	}
 }

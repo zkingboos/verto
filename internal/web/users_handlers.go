@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -302,29 +303,27 @@ func (h *Handler) createInvitation(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "select at least one permission")
 		return
 	}
-	params := store.CreateInvitationParams{Login: login, InvitedBy: subject.UserID}
-	// Pin the invitation to the account that owns the username today. This is
-	// best effort: GitHub being unreachable must not block invitations.
-	if ra := auth.RequestAuthFromContext(ctx); ra.User.Token != "" {
-		gh, err := h.auth.LookupUser(ctx, ra.User.Token, login)
-		switch {
-		case err == nil:
-			params.Login, params.GithubID, params.AvatarUrl = gh.Login, &gh.GitHubID, gh.AvatarURL
-			if _, err := h.q.GetUserByGitHubID(ctx, gh.GitHubID); err == nil {
-				badRequest(w, login+" already has an account here")
-				return
-			}
-		case errors.Is(err, auth.ErrNotFound):
-			badRequest(w, "GitHub user "+login+" does not exist")
-			return
-		}
+	// An invitation always belongs to a confirmed GitHub account id: by name
+	// alone, whoever takes the username over could claim it.
+	gh, err := h.auth.LookupUser(ctx, auth.RequestAuthFromContext(ctx).User.Token, login)
+	if errors.Is(err, auth.ErrNotFound) {
+		badRequest(w, "GitHub user "+login+" does not exist")
+		return
 	}
-	if _, err := h.q.GetUserByLogin(ctx, params.Login); err == nil {
+	if err != nil {
+		log.Printf("invite %s: %v", login, err)
+		http.Error(w, "GitHub could not confirm the username, so nobody was invited. Try again in a moment.", http.StatusBadGateway)
+		return
+	}
+	if _, err := h.q.GetUserByGitHubID(ctx, gh.GitHubID); err == nil {
 		badRequest(w, login+" already has an account here")
 		return
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		serverError(w, err)
 		return
+	}
+	params := store.CreateInvitationParams{
+		Login: gh.Login, GithubID: gh.GitHubID, AvatarUrl: gh.AvatarURL, InvitedBy: subject.UserID,
 	}
 	err = h.q.InTx(ctx, func(q *store.Queries) error {
 		inv, err := q.CreateInvitation(ctx, params)

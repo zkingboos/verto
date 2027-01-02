@@ -117,6 +117,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/deploys/{id}", h.deploy)
 	// first-access onboarding, users + permissions, audit trail
 	r.Get("/onboarding", h.onboardingPage)
+	r.Post("/onboarding/unlock", h.unlockOnboarding)
 	r.Post("/onboarding/github", h.saveOnboardingGitHub)
 	r.Post("/onboarding/policy", h.saveOnboardingPolicy)
 	r.Post("/onboarding/restore", h.restoreOnboarding)

@@ -63,7 +63,7 @@ RETURNING id, login, github_id, avatar_url, status, invited_by, accepted_by, cre
 
 type CreateInvitationParams struct {
 	Login     string
-	GithubID  *int64
+	GithubID  int64
 	AvatarUrl string
 	InvitedBy pgtype.UUID
 }
@@ -102,22 +102,13 @@ func (q *Queries) DeleteGrant(ctx context.Context, id pgtype.UUID) error {
 const findPendingInvitation = `-- name: FindPendingInvitation :one
 SELECT id, login, github_id, avatar_url, status, invited_by, accepted_by, created_at, accepted_at
 FROM user_invitations
-WHERE status = 'pending'
-  AND ((github_id IS NOT NULL AND github_id = $1::bigint)
-       OR (github_id IS NULL AND lower(login) = lower($2::text)))
-ORDER BY created_at
-LIMIT 1
+WHERE status = 'pending' AND github_id = $1
 `
 
-type FindPendingInvitationParams struct {
-	GithubID int64
-	Login    string
-}
-
-// An invitation pinned to a GitHub account id only matches that account, so a
-// recycled username cannot claim it.
-func (q *Queries) FindPendingInvitation(ctx context.Context, arg FindPendingInvitationParams) (UserInvitation, error) {
-	row := q.db.QueryRow(ctx, findPendingInvitation, arg.GithubID, arg.Login)
+// Invitations belong to a GitHub account id, never to a username: usernames can
+// be renamed and taken over.
+func (q *Queries) FindPendingInvitation(ctx context.Context, githubID int64) (UserInvitation, error) {
+	row := q.db.QueryRow(ctx, findPendingInvitation, githubID)
 	var i UserInvitation
 	err := row.Scan(
 		&i.ID,

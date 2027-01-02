@@ -68,30 +68,6 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	return i, err
 }
 
-const getUserByLogin = `-- name: GetUserByLogin :one
-SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
-FROM users
-WHERE lower(login) = lower($1::text)
-LIMIT 1
-`
-
-func (q *Queries) GetUserByLogin(ctx context.Context, login string) (User, error) {
-	row := q.db.QueryRow(ctx, getUserByLogin, login)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.GithubID,
-		&i.Login,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AvatarUrl,
-		&i.IsSuperAdmin,
-		&i.Status,
-		&i.LastLoginAt,
-	)
-	return i, err
-}
-
 const hasInstanceData = `-- name: HasInstanceData :one
 SELECT (EXISTS (SELECT 1 FROM workspaces) OR EXISTS (SELECT 1 FROM agents))::boolean AS has_data
 `
