@@ -11,3 +11,6 @@
 # local secrets (OAuth client secret, auth secret) — never commit
 verto-oauth.env
 *.env.local
+
+# local env files (never commit real configuration)
+.env
