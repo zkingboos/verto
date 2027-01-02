@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge as UIBadge } from "@/components/ui/badge";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -171,6 +172,7 @@ export function Layout({ children }) {
     can = {},
   } = props;
   const activeWs = sidebarWorkspaces.find((w) => w.Name === currentWorkspace);
+  const isMobile = useIsMobile();
 
   const online = census?.Online ?? 0;
   const total = census?.Total ?? 0;
@@ -249,10 +251,11 @@ export function Layout({ children }) {
                         </SidebarMenuButton>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent
-                        className="w-56 rounded-lg"
+                        className="w-64 max-w-[calc(100vw-1rem)] rounded-lg"
                         align="start"
-                        side="right"
+                        side={isMobile ? "bottom" : "right"}
                         sideOffset={6}
+                        collisionPadding={8}
                       >
                         <DropdownMenuLabel className="text-xs text-muted-foreground">
                           Workspaces
@@ -262,7 +265,7 @@ export function Layout({ children }) {
                             <Link href={"/workspaces/" + ws.Name} className="flex items-center gap-2">
                               <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="sm" />
                               <span className="min-w-0 flex-1 truncate font-medium">{ws.Name}</span>
-                              <span className="font-mono text-[10px] text-muted-foreground">
+                              <span className="max-w-20 truncate font-mono text-[10px] text-muted-foreground">
                                 {ws.Cluster}
                               </span>
                             </Link>
@@ -536,10 +539,10 @@ export function ButtonLink({ href, children, external, ...props }) {
 export function PageBreadcrumb({ items = [], current, children, className }) {
   return (
     <Breadcrumb className={cn("mb-4", className)}>
-      <BreadcrumbList>
+      <BreadcrumbList className="min-w-0">
         {items.map((item, i) => (
           <Fragment key={i}>
-            <BreadcrumbItem>
+            <BreadcrumbItem className="max-w-full min-w-0 [overflow-wrap:anywhere]">
               {item.href ? (
                 <BreadcrumbLink asChild>
                   <Link href={item.href}>{item.label}</Link>
@@ -552,7 +555,7 @@ export function PageBreadcrumb({ items = [], current, children, className }) {
           </Fragment>
         ))}
         {current !== undefined && current !== null && current !== "" ? (
-          <BreadcrumbItem className="gap-2">
+          <BreadcrumbItem className="max-w-full min-w-0 flex-wrap gap-2 [overflow-wrap:anywhere]">
             <BreadcrumbPage className="font-medium text-foreground">{current}</BreadcrumbPage>
             {children}
           </BreadcrumbItem>
@@ -610,14 +613,14 @@ export function WarnBanner({ children, className = "" }) {
 }
 
 export function Sub({ children, className = "" }) {
-  return <div className={cn("text-xs leading-relaxed text-muted-foreground", className)}>{children}</div>;
+  return <div className={cn("min-w-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]", className)}>{children}</div>;
 }
 
 export function Code({ children, className = "" }) {
   return (
     <code
       className={cn(
-        "rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-foreground/85",
+        "rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-foreground/85 [overflow-wrap:anywhere]",
         className,
       )}
     >

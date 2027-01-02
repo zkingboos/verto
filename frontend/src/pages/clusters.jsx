@@ -194,7 +194,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
               )}
             />
             <Dot tone={ag.Online ? "ok" : "warn"} />
-            <span className="font-mono text-[15px] font-semibold tracking-tight text-foreground">
+            <span className="min-w-0 font-mono text-[15px] font-semibold tracking-tight [overflow-wrap:anywhere] text-foreground">
               {ag.Cluster}
             </span>
           </div>

@@ -54,7 +54,7 @@ function Entry({ e }) {
           </time>
         </TableCell>
         <TableCell>
-          <div className="font-medium">{e.actorName || "—"}</div>
+          <div className="max-w-[14rem] font-medium [overflow-wrap:anywhere]">{e.actorName || "—"}</div>
           <div className="text-[11px] text-muted-foreground">{ACTOR_LABELS[e.actorType] || e.actorType}</div>
         </TableCell>
         <TableCell className="max-w-xs">

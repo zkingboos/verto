@@ -381,7 +381,7 @@ export function UsersPage({
                     <TableCell>
                       <span className="flex items-center gap-2.5">
                         <PersonAvatar login={u.login} src={u.avatarURL} />
-                        <span className="font-medium">{u.login}</span>
+                        <span className="min-w-0 max-w-[16rem] font-medium [overflow-wrap:anywhere]">{u.login}</span>
                         {u.self ? <Badge>you</Badge> : null}
                         {u.status === "disabled" ? <Badge tone="err">disabled</Badge> : null}
                       </span>
@@ -452,7 +452,7 @@ export function UsersPage({
                     <TableCell>
                       <span className="flex items-center gap-2.5">
                         <PersonAvatar login={inv.login} src={inv.avatarURL} />
-                        <span className="font-medium">{inv.login}</span>
+                        <span className="min-w-0 max-w-[16rem] font-medium [overflow-wrap:anywhere]">{inv.login}</span>
                       </span>
                     </TableCell>
                     <TableCell className="whitespace-normal">

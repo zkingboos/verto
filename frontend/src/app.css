@@ -110,6 +110,13 @@
     @apply border-border outline-ring/50;
   }
 
+  /* Implicit grid tracks are `auto` (min-content), so one wide child (table,
+     long unbroken name) would stretch the whole grid past its container.
+     Default to a single shrinkable column; grid-cols-* utilities override. */
+  :where(.grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   html {
     @apply font-sans antialiased;
   }

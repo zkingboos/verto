@@ -77,7 +77,7 @@ export function WorkspacesPage({ workspaces = [] }) {
           <Link
             key={ws.Name}
             href={"/workspaces/" + ws.Name}
-            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group block min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Card className="h-full gap-3 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
               <CardHeader className="gap-2">
@@ -143,11 +143,11 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
       </PageBreadcrumb>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 max-w-full items-center gap-3">
           <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="lg" />
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">{ws.Name}</h2>
-            <p className="text-xs text-muted-foreground">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{ws.Name}</h2>
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {ws.Cluster} · {ws.BaseDomain}
             </p>
           </div>
@@ -261,7 +261,7 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
           <Link
             key={app.Name}
             href={"/workspaces/" + ws.Name + "/apps/" + app.Name}
-            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group block min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Card className="h-full gap-2 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
               <CardHeader className="gap-1.5">
@@ -815,7 +815,7 @@ export function WorkspaceHealthPage({ view }) {
       <div className="space-y-4">
         <Section title="Dependency map">
           {(v.RecipeErrors || []).map((re, i) => (
-            <div key={i} className="mb-2 text-xs text-amber-700">
+            <div key={i} className="mb-2 text-xs text-amber-700 [overflow-wrap:anywhere]">
               {re}
             </div>
           ))}
