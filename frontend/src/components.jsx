@@ -6,6 +6,7 @@ import {
   ChevronsUpDown,
   CircleAlert,
   Copy,
+  DatabaseBackup,
   Globe,
   Layers,
   LayoutGrid,
@@ -87,6 +88,7 @@ const navItems = [
   },
   { key: "users", href: "/settings/users", label: "Users", icon: Users, show: (_, chrome) => chrome.ManageUsers },
   { key: "audit", href: "/settings/audit", label: "Audit log", icon: ScrollText, show: (can) => can["settings:audit_read"] },
+  { key: "backups", href: "/settings/backups", label: "Backups", icon: DatabaseBackup, show: (_, chrome) => chrome.SuperAdmin },
 ];
 
 // useCan returns the permissions held on the current page's resource.

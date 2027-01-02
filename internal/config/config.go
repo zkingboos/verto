@@ -49,6 +49,8 @@ type Config struct {
 	// BackupDir receives prior pg_dump backups before an environment's
 	// Postgres database is dropped on removal.
 	BackupDir string
+	// BackupMaxUploadMB caps a control-plane backup file uploaded for restore.
+	BackupMaxUploadMB int64
 
 	// per-environment integrations (empty disables the integration).
 	CloudflareAccountID string
@@ -140,6 +142,7 @@ func Load() Config {
 		RedisPublicHost:         getenv("VERTO_REDIS_PUBLIC_HOST", ""),
 		RedisPublicPort:         getenv("VERTO_REDIS_PUBLIC_PORT", ""),
 		BackupDir:               getenv("VERTO_BACKUP_DIR", "backups"),
+		BackupMaxUploadMB:       getenvInt64("VERTO_BACKUP_MAX_UPLOAD_MB", 50),
 		CloudflareAccountID:     getenv("VERTO_CF_ACCOUNT_ID", ""),
 		CloudflareAPIToken:      getenv("VERTO_CF_API_TOKEN", ""),
 		CloudflareAPIURL:        getenv("VERTO_CF_API_URL", ""),

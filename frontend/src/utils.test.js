@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { formatK8sCPU, formatK8sMemory } from "./utils.js";
+import { formatBytes, formatK8sCPU, formatK8sMemory } from "./utils.js";
 
 test("formatK8sMemory formats binary and decimal Kubernetes quantities", () => {
   assert.equal(formatK8sMemory("19380904Ki"), "18.5 GiB");
@@ -31,4 +31,11 @@ test("formatK8sCPU formats millicores, nanocores, and whole cores", () => {
   assert.equal(formatK8sCPU(""), "");
   assert.equal(formatK8sCPU("-"), "-");
   assert.equal(formatK8sCPU("n/a"), "n/a");
+});
+
+test("formatBytes uses IEC units", () => {
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(1536), "1.5 KiB");
+  assert.equal(formatBytes(50 * 1024 * 1024), "50 MiB");
 });

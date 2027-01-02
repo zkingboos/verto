@@ -47,7 +47,6 @@ const (
 	Settings                   = "settings"
 	SettingsIntegrationsManage = "settings:integrations_manage"
 	SettingsServicesManage     = "settings:services_manage"
-	SettingsBackupsManage      = "settings:backups_manage"
 	SettingsAuditRead          = "settings:audit_read"
 	SettingsUsersManage        = "settings:users_manage"
 )
@@ -109,7 +108,6 @@ var catalog = []Permission{
 	{Settings, All, "Settings", "All instance settings", globalScope},
 	{SettingsIntegrationsManage, Settings, "Manage integrations", "Configure integrations and base domains", globalScope},
 	{SettingsServicesManage, Settings, "Manage services", "Configure every service provider", globalScope},
-	{SettingsBackupsManage, Settings, "Manage backups", "Configure, run and restore backups", globalScope},
 	{SettingsAuditRead, Settings, "Read audit log", "See who changed what", globalScope},
 	{SettingsUsersManage, Settings, "Manage users", "Invite people and change their access", globalScope},
 }

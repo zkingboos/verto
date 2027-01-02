@@ -110,6 +110,7 @@ func (h *Handler) chrome(r *http.Request) Chrome {
 	c := Chrome{
 		CreateWorkspace: subject.Can(rbac.Workspace, rbac.Resource{}),
 		ManageUsers:     canOpenUsers(subject),
+		SuperAdmin:      subject.SuperAdmin,
 	}
 	if ra := auth.RequestAuthFromContext(r.Context()); ra.Enabled {
 		c.AuthEnabled, c.User, c.AvatarURL = true, ra.User.Login, ra.User.AvatarURL
@@ -185,6 +186,7 @@ type Chrome struct {
 	// the current page's resource, so the server decides them.
 	CreateWorkspace bool
 	ManageUsers     bool
+	SuperAdmin      bool
 }
 
 // ManagedDomainView is one pre-registered base domain in the registry page.

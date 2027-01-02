@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Badge, ButtonLink, CopyBox, ErrBanner, Field, GitHubMark, LogoMark, OkBanner } from "../components";
-import { RestorePanel } from "./onboarding-restore";
+import { RestoreBackupCard } from "./backups";
 import { RegistrationChoices } from "./users";
 
 const STEPS = [
@@ -139,10 +139,20 @@ function WelcomeStep({ restore }) {
         >
           {restore.available
             ? "Bring back workspaces, settings and users from a Verto backup."
-            : "This build does not include the backup engine."}
+            : restore.hasData
+              ? "This instance already holds data. Finish the setup, then restore under Backups."
+              : "This build does not include the backup engine."}
         </StartOption>
       </div>
-      {restoring ? <RestorePanel action={restore.action} /> : null}
+      {restoring ? (
+        <RestoreBackupCard
+          action={restore.action}
+          maxUploadBytes={restore.maxUploadBytes}
+          confirm={false}
+          title="Restore from a backup"
+          description="Afterwards, sign in with an account that exists in the backup."
+        />
+      ) : null}
     </>
   );
 }

@@ -15,6 +15,7 @@ func TestEveryRouteIsDeclared(t *testing.T) {
 	r := chi.NewRouter()
 	h.Mount(r)
 	h.MountOnboarding(r)
+	h.MountBackups(r, nil)
 	mounted := map[string]bool{}
 	_ = chi.Walk(r, func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		mounted[method+" "+pattern] = true

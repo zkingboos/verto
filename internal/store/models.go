@@ -77,6 +77,42 @@ type AuditLog struct {
 	CreatedAt    pgtype.Timestamptz
 }
 
+type BackupConfig struct {
+	Singleton            bool
+	Enabled              bool
+	IntervalHours        int32
+	RetentionCount       int32
+	ProviderID           pgtype.UUID
+	S3Endpoint           string
+	S3Region             string
+	S3Bucket             string
+	S3Prefix             string
+	S3AccessKey          string
+	S3SecretKey          string
+	EncryptionEnabled    bool
+	EncryptionPassphrase string
+	UpdatedAt            pgtype.Timestamptz
+}
+
+type BackupRun struct {
+	ID              pgtype.UUID
+	Trigger         string
+	Status          string
+	S3Endpoint      string
+	S3Bucket        string
+	S3Key           string
+	SizeBytes       int64
+	Sha256          string
+	Encrypted       bool
+	ContentSha256   string
+	ConfigUpdatedAt pgtype.Timestamptz
+	DuplicateOf     pgtype.UUID
+	ErrorMessage    string
+	StartedAt       pgtype.Timestamptz
+	FinishedAt      pgtype.Timestamptz
+	PrunedAt        pgtype.Timestamptz
+}
+
 type CentralSetting struct {
 	Key       string
 	Value     string

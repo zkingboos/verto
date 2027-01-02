@@ -62,7 +62,8 @@ func (h *Handler) WithInstance(inst *instance.Service) *Handler {
 // WithRestore plugs the backup engine into onboarding Step 1. The handler
 // receives POST /onboarding/restore as multipart/form-data (file field
 // "backup", optional "passphrase") while the instance has no administrator
-// yet, and answers with a redirect. Without one, Step 1 explains that restore
+// yet, and after the setup token was entered. It answers with JSON or a
+// redirect. Without one, Step 1 explains that restore
 // is unavailable.
 func (h *Handler) WithRestore(restore http.Handler) *Handler {
 	h.restore = restore

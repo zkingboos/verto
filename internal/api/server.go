@@ -18,6 +18,7 @@ import (
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/audit"
 	"github.com/zkingboos/verto/internal/auth"
+	"github.com/zkingboos/verto/internal/backup"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/instance"
@@ -55,6 +56,7 @@ type Server struct {
 	// onboarding Step 1; see web.Handler.WithRestore for the contract. Set it
 	// before calling Routes. Nil hides the option.
 	OnboardingRestore http.Handler
+	backups           *backup.Service
 }
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
@@ -133,6 +135,14 @@ func newOIDCVerifier(cfg config.Config, audience string) *oidc.Verifier {
 	return oidc.NewVerifier(oidc.Config{Issuer: cfg.OIDCIssuer, JWKSURL: cfg.OIDCJWKSURL, Audience: audience})
 }
 
+// WithBackups enables /settings/backups and "Restore from backup" in
+// onboarding Step 1. Call it before Routes.
+func (s *Server) WithBackups(b *backup.Service) *Server {
+	s.backups = b
+	s.OnboardingRestore = web.NewFirstAccessRestore(b)
+	return s
+}
+
 func splitCommaList(raw string) []string {
 	var out []string
 	for _, part := range strings.Split(raw, ",") {
@@ -198,6 +208,9 @@ func (s *Server) Routes() http.Handler {
 	ui.Use(wh.Authorize(ui))
 	wh.Mount(ui)
 	wh.MountOnboarding(ui)
+	if s.backups != nil {
+		wh.MountBackups(ui, s.backups)
+	}
 	r.Mount("/", ui)
 	return r
 }
