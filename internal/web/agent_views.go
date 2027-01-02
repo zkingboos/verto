@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -251,5 +252,5 @@ func (h *Handler) podPage(w http.ResponseWriter, r *http.Request) {
 			view.Pending = true
 		}
 	}
-	render(r, w, PodPage(h.chrome(r), wsName, appName, envName, view))
+	h.renderPage(r, w, "PodPage", "Pod "+view.PodName, "workspaces", view.Follow, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "p": view})
 }

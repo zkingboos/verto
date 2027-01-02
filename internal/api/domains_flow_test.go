@@ -181,7 +181,8 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 
 	// 1. the environment page shows the automatic hostname.
 	page := readAll(t, get(envPath))
-	if !strings.Contains(page, "backend-staging-domains-cluster.domains.example.com") {
+	envPage := requirePage(t, page, "EnvironmentPage")
+	if !strings.Contains(propJSON(t, envPage, "access"), "backend-staging-domains-cluster.domains.example.com") {
 		t.Error("environment page missing automatic hostname")
 	}
 
@@ -223,15 +224,26 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 	// 4. domain form -> preview -> confirm.
 	resp := get(envPath + "/domains/new")
 	formBody := readAll(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(formBody, "/domains/preview") ||
-		!strings.Contains(formBody, "backend-staging-domains-cluster.domains.example.com") {
+	if resp.StatusCode != http.StatusOK {
 		t.Errorf("domain form: status %d body:\n%s", resp.StatusCode, formBody)
+	} else {
+		formPage := requirePage(t, formBody, "DomainForm")
+		if formPage.Props["autoHost"] != "backend-staging-domains-cluster.domains.example.com" ||
+			formPage.Props["wsName"] != "acme-domains" || formPage.Props["appName"] != "backend" ||
+			formPage.Props["envName"] != "staging" {
+			t.Errorf("domain form props = %+v", formPage.Props)
+		}
 	}
 	resp = postForm(envPath+"/domains/preview", url.Values{"host": {"App.Example.com."}, "path": {"/api"}})
 	confirmBody := readAll(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(confirmBody, "app.example.com") ||
-		!strings.Contains(confirmBody, "/api") || !strings.Contains(confirmBody, "Confirm domain") {
+	if resp.StatusCode != http.StatusOK {
 		t.Errorf("domain preview: status %d body:\n%s", resp.StatusCode, confirmBody)
+	} else {
+		confirmPage := requirePage(t, confirmBody, "ConfirmDomain")
+		if confirmPage.Props["host"] != "app.example.com" || confirmPage.Props["path"] != "/api" ||
+			confirmPage.Props["autoHost"] != "backend-staging-domains-cluster.domains.example.com" {
+			t.Errorf("domain preview props = %+v", confirmPage.Props)
+		}
 	}
 	resp = postForm(envPath+"/domains", url.Values{"host": {"app.example.com"}, "path": {"/api"}})
 	if resp.StatusCode != http.StatusSeeOther {
@@ -248,8 +260,14 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 
 	// 5. page lists the custom domain; next deploy's Ingress has both hosts.
 	page = readAll(t, get(envPath))
-	if !strings.Contains(page, "<code>app.example.com</code>") || !strings.Contains(page, "/api") {
-		t.Error("environment page missing custom domain")
+	envPage = requirePage(t, page, "EnvironmentPage")
+	domains := decodeProp[[]struct {
+		ID   string
+		Host string
+		Path string
+	}](t, envPage, "domains")
+	if len(domains) != 1 || domains[0].Host != "app.example.com" || domains[0].Path != "/api" {
+		t.Errorf("environment domains prop = %+v", domains)
 	}
 	ing = ingressOf(deployAndPoll("domsha002"))
 	for _, want := range []string{
@@ -264,22 +282,22 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 
 	// 6. remove goes through a confirmation page and the next Ingress drops it.
 	domainID := ""
-	for _, line := range strings.Split(page, "\n") {
-		if strings.Contains(line, "/domains/") && strings.Contains(line, "/delete") && strings.Contains(line, "href=") {
-			start := strings.Index(line, "/domains/")
-			end := strings.Index(line, "/delete")
-			domainID = strings.TrimSpace(line[start+len("/domains/") : end])
-			break
-		}
+	if len(domains) == 1 {
+		domainID = domains[0].ID
 	}
 	if domainID == "" {
-		t.Fatalf("could not find domain delete link in page:\n%s", page)
+		t.Fatalf("could not find domain id in props: %+v", domains)
 	}
 	resp = get(envPath + "/domains/" + domainID + "/delete")
 	confirmDel := readAll(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(confirmDel, "Remove domain") ||
-		!strings.Contains(confirmDel, "app.example.com") || !strings.Contains(confirmDel, "Confirm removal") {
+	if resp.StatusCode != http.StatusOK {
 		t.Errorf("delete confirm page: status %d body:\n%s", resp.StatusCode, confirmDel)
+	} else {
+		confirmDelPage := requirePage(t, confirmDel, "ConfirmDeleteDomain")
+		if confirmDelPage.Props["host"] != "app.example.com" || confirmDelPage.Props["path"] != "/api" ||
+			confirmDelPage.Props["id"] != domainID {
+			t.Errorf("delete confirm props = %+v", confirmDelPage.Props)
+		}
 	}
 	resp = postForm(envPath+"/domains/"+domainID+"/delete", nil)
 	if resp.StatusCode != http.StatusSeeOther {
@@ -287,8 +305,11 @@ func TestDomainsFlowEndToEnd(t *testing.T) {
 	}
 	resp.Body.Close()
 	page = readAll(t, get(envPath))
-	if strings.Contains(page, "app.example.com") {
-		t.Error("custom domain still shown after removal")
+	envPage = requirePage(t, page, "EnvironmentPage")
+	if got := decodeProp[[]struct {
+		ID string
+	}](t, envPage, "domains"); len(got) != 0 {
+		t.Errorf("custom domain still shown after removal: %+v", got)
 	}
 	ing = ingressOf(deployAndPoll("domsha003"))
 	if strings.Contains(ing, "app.example.com") {

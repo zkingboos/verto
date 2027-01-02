@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-h/templ"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
@@ -92,6 +92,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/postgres", h.browsePostgres)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/redis", h.browseRedis)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/s3", h.browseS3)
+	r.Handle("/assets/app.js", http.HandlerFunc(serveJS))
 	r.Handle("/assets/app.css", http.HandlerFunc(serveCSS))
 }
 
@@ -114,12 +115,7 @@ func (h *Handler) workspaces(w http.ResponseWriter, r *http.Request) {
 			AppCount: len(apps),
 		})
 	}
-	census, err := h.agentCensus(r.Context())
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	render(r, w, WorkspacesPage(h.chrome(r), views, census))
+	h.renderPage(r, w, "WorkspacesPage", "Workspaces", "workspaces", false, httpx.Props{"workspaces": views})
 }
 
 func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
@@ -152,7 +148,7 @@ func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
 			Snapshot: h.clusterSnapshot(r.Context(), ag.Cluster),
 		})
 	}
-	render(r, w, ClustersPage(h.chrome(r), views, census))
+	h.renderPage(r, w, "ClustersPage", "Clusters", "clusters", false, httpx.Props{"agents": views})
 }
 
 func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
@@ -191,12 +187,16 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 	for _, d := range allDomains {
 		domainOptions = append(domainOptions, d.Host)
 	}
-	render(r, w, WorkspacePage(h.chrome(r), WorkspaceView{
-		Name:       ws.Name,
-		Cluster:    ws.Cluster,
-		BaseDomain: ws.BaseDomain,
-		AppCount:   len(views),
-	}, views, domainOptions))
+	h.renderPage(r, w, "WorkspacePage", ws.Name, "workspaces", false, httpx.Props{
+		"ws": WorkspaceView{
+			Name:       ws.Name,
+			Cluster:    ws.Cluster,
+			BaseDomain: ws.BaseDomain,
+			AppCount:   len(views),
+		},
+		"apps":          views,
+		"domainOptions": domainOptions,
+	})
 }
 
 // updateWorkspaceDomain switches the workspace's default (automatic-hostname)
@@ -254,7 +254,7 @@ func (h *Handler) app(w http.ResponseWriter, r *http.Request) {
 	for _, env := range envs {
 		views = append(views, h.envView(r.Context(), env))
 	}
-	render(r, w, AppPage(h.chrome(r), wsName, app.Name, app.Repo, views))
+	h.renderPage(r, w, "AppPage", appName, "workspaces", false, httpx.Props{"wsName": wsName, "appName": app.Name, "repo": app.Repo, "envs": views})
 }
 
 func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
@@ -326,7 +326,20 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	}
 	secretsView := h.environmentSecrets(ctx, ws.Cluster, env.Namespace, app, deploys, resourceViews, variableViews, integrationViews)
 	health := h.healthView(ctx, ws.Cluster, env.Namespace)
-	render(r, w, EnvironmentPage(h.chrome(r), wsName, appName, h.envView(ctx, env), resourceViews, access, integrationViews, domainViews, variableViews, secretsView, health, metricViews, rows))
+	h.renderPage(r, w, "EnvironmentPage", appName+" · "+envName, "workspaces", false, httpx.Props{
+		"wsName":       wsName,
+		"appName":      appName,
+		"env":          h.envView(ctx, env),
+		"resources":    resourceViews,
+		"access":       access,
+		"integrations": integrationViews,
+		"domains":      domainViews,
+		"variables":    variableViews,
+		"secrets":      secretsView,
+		"health":       health,
+		"metricViews":  metricViews,
+		"deploys":      rows,
+	})
 }
 
 // environmentSecrets inventories the recipe's Secret/SealedSecret names and
@@ -516,12 +529,12 @@ func wsBaseDomain(ws store.Workspace) string {
 // metric cards over the last 30 minutes.
 func (h *Handler) environmentMetrics(ctx context.Context, wsName, appName, envName, namespace string) []MetricView {
 	mc := h.metricClient(ctx)
+	queries := metrics.DefaultQueries(namespace)
 	if mc == nil || !mc.Enabled() {
-		return nil
+		return make([]MetricView, 0)
 	}
 	end := time.Now()
 	start := end.Add(-30 * time.Minute)
-	queries := metrics.DefaultQueries(namespace)
 	base := "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName + "/metrics/"
 	views := make([]MetricView, 0, len(queries))
 	for _, q := range queries {
@@ -565,21 +578,23 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	inFlight := d.State == deploy.StatePending || d.State == deploy.StateClaimed || d.State == deploy.StateRunning
-	render(r, w, DeployPage(h.chrome(r), DeployDetailView{
-		ID:            deploy.UUIDString(d.ID),
-		WorkspaceName: d.WorkspaceName,
-		AppName:       d.AppName,
-		EnvName:       d.EnvName,
-		Namespace:     d.Namespace,
-		SHA:           d.Sha,
-		Image:         d.Image,
-		State:         d.State,
-		Actor:         orDash(d.Actor),
-		RunURL:        orDash(d.RunUrl),
-		Created:       timeAgo(d.CreatedAt),
-		Refresh:       inFlight,
-		Events:        eventViews,
-	}))
+	h.renderPage(r, w, "DeployPage", "Deploy "+d.Sha, "workspaces", inFlight, httpx.Props{
+		"d": DeployDetailView{
+			ID:            deploy.UUIDString(d.ID),
+			WorkspaceName: d.WorkspaceName,
+			AppName:       d.AppName,
+			EnvName:       d.EnvName,
+			Namespace:     d.Namespace,
+			SHA:           d.Sha,
+			Image:         d.Image,
+			State:         d.State,
+			Actor:         orDash(d.Actor),
+			RunURL:        orDash(d.RunUrl),
+			Created:       timeAgo(d.CreatedAt),
+			Refresh:       inFlight,
+			Events:        eventViews,
+		},
+	})
 }
 
 // envView builds an environment card enriched with its latest deploy.
@@ -613,13 +628,6 @@ func (h *Handler) agentCensus(ctx context.Context) (AgentCensus, error) {
 		}
 	}
 	return census, nil
-}
-
-func render(r *http.Request, w http.ResponseWriter, cmp templ.Component) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := cmp.Render(r.Context(), w); err != nil {
-		serverError(w, err)
-	}
 }
 
 func serverError(w http.ResponseWriter, err error) {

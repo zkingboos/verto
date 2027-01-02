@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -24,7 +25,7 @@ type integrationsSetting struct {
 // Access, GlitchTip and VictoriaMetrics; saved values take precedence over
 // the bootstrap environment variables (no restart needed).
 func (h *Handler) integrationsPage(w http.ResponseWriter, r *http.Request) {
-	render(r, w, IntegrationsPage(h.chrome(r), h.integrationSettings(r.Context())))
+	h.renderPage(r, w, "IntegrationsPage", "Integrations", "integrations", false, httpx.Props{"settings": h.integrationSettings(r.Context())})
 }
 
 func (h *Handler) integrationSettings(ctx context.Context) []integrationsSetting {
@@ -46,9 +47,14 @@ func (h *Handler) integrationSettings(ctx context.Context) []integrationsSetting
 	views := make([]integrationsSetting, 0, len(defs))
 	for _, d := range defs {
 		value := h.integ.Setting(ctx, d.key)
+		display := value
+		if d.secret {
+			// Secrets are write-only: never send the stored value to the client.
+			display = ""
+		}
 		views = append(views, integrationsSetting{
 			Key: d.key, Label: d.label, Secret: d.secret,
-			Value: value, Set: value != "",
+			Value: display, Set: value != "",
 		})
 	}
 	return views

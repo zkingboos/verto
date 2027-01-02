@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -154,7 +155,7 @@ func (h *Handler) workspaceHealth(w http.ResponseWriter, r *http.Request) {
 			When:   ev.CreatedAt.Time.UTC().Format("15:04:05"),
 		})
 	}
-	render(r, w, WorkspaceHealthPage(h.chrome(r), view))
+	h.renderPage(r, w, "WorkspaceHealthPage", "Health · "+view.Workspace, "workspaces", false, httpx.Props{"view": view})
 }
 
 const (

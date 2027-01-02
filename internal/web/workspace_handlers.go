@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -75,7 +76,7 @@ func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
 	for _, d := range domains {
 		options = append(options, d.Host)
 	}
-	render(r, w, NewWorkspaceForm(h.chrome(r), clusters, options))
+	h.renderPage(r, w, "NewWorkspaceForm", "New workspace", "workspaces", false, httpx.Props{"clusters": clusters, "domains": options})
 }
 
 func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +95,7 @@ func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	render(r, w, ConfirmWorkspace(h.chrome(r), name, cluster, domain))
+	h.renderPage(r, w, "ConfirmWorkspace", "Confirm workspace", "workspaces", false, httpx.Props{"name": name, "cluster": cluster, "baseDomain": domain})
 }
 
 // ErrClusterHasNoAgent and ErrDomainNotRegistered are the sentinel causes of

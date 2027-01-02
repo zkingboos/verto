@@ -138,27 +138,38 @@ func TestWorkspaceHealthDependencyMap(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	wsPage := getPage(t, ts.URL+"/workspaces/acme-deps")
-	if !strings.Contains(wsPage, "/workspaces/acme-deps/health") {
-		t.Errorf("workspace page missing health link")
+	wsView := requirePage(t, wsPage, "WorkspacePage")
+	if !strings.Contains(propJSON(t, wsView, "ws"), "acme-deps") {
+		t.Errorf("workspace page missing acme-deps: %s", propJSON(t, wsView, "ws"))
 	}
-	health := getPage(t, ts.URL+"/workspaces/acme-deps/health")
+	healthBody := getPage(t, ts.URL+"/workspaces/acme-deps/health")
+	healthPage := requirePage(t, healthBody, "WorkspaceHealthPage")
+	health := propJSON(t, healthPage, "view")
 	for _, want := range []string{
-		"Dependency map",
 		"pwa → api",
 		"pwa → Redis",
 		"api → PostgreSQL",
 		"api → S3",
-		"<svg",
 		"abcdef1",
 		"rollout",
 		"rollout started",
-		"/deploys/" + deploy.UUIDString(dep.ID),
+		deploy.UUIDString(dep.ID),
 	} {
 		if !strings.Contains(health, want) {
-			t.Errorf("health page missing %q:\n%s", want, health)
+			t.Errorf("health view prop missing %q:\n%s", want, health)
 		}
 	}
-	if strings.Contains(health, "secret-app") || strings.Contains(health, "example/secret") {
+	decodeGraph := decodeProp[struct {
+		Graph struct {
+			HasData bool
+			Nodes   []map[string]any
+			Edges   []map[string]any
+		}
+	}](t, healthPage, "view")
+	if !decodeGraph.Graph.HasData || len(decodeGraph.Graph.Nodes) == 0 || len(decodeGraph.Graph.Edges) == 0 {
+		t.Errorf("health dependency graph empty: %+v", decodeGraph.Graph)
+	}
+	if strings.Contains(healthBody, "secret-app") || strings.Contains(healthBody, "example/secret") {
 		t.Errorf("health page leaked another workspace's app")
 	}
 }

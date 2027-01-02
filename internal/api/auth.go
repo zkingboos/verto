@@ -59,10 +59,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		msg = "GitHub sign-in failed. Please try again."
 	}
 	next := safeRedirect(r.URL.Query().Get("next"))
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := web.LoginPage(msg, next).Render(r.Context(), w); err != nil {
-		http.Error(w, "render error: "+err.Error(), http.StatusInternalServerError)
-	}
+	web.RenderLogin(w, r, msg, next)
 }
 
 // authGitHub starts the OAuth flow: signed state cookie + redirect to GitHub.

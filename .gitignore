@@ -14,3 +14,6 @@ verto-oauth.env
 
 # local env files (never commit real configuration)
 .env
+
+# frontend dependencies
+frontend/node_modules/

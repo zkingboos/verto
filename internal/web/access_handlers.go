@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -58,7 +59,7 @@ func (h *Handler) accessForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := h.currentAccessView(r.Context(), ws, app, env)
-	render(r, w, AccessForm(h.chrome(r), wsName, appName, envName, cur))
+	h.renderPage(r, w, "AccessForm", "Access", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "cur": cur})
 }
 
 func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +86,7 @@ func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
 	if provider != "public" {
 		_, canonical, _ = integrations.ParseAllowList(emails)
 	}
-	render(r, w, ConfirmAccess(h.chrome(r), wsName, appName, envName, provider, canonical, hostname))
+	h.renderPage(r, w, "ConfirmAccess", "Confirm access", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "provider": provider, "allowedEmails": canonical, "hostname": hostname})
 }
 
 func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {

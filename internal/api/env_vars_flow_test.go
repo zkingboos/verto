@@ -178,10 +178,24 @@ func TestEnvVarsFlowEndToEnd(t *testing.T) {
 
 	// 3. environment page lists variables with the resolved preview.
 	page := readAll(t, mustDo(t, http.MethodGet, ts.URL+envPath, nil))
-	for _, want := range []string{"LOG_LEVEL", "info", "APP_DATABASE", provision.PlaceholderDatabase, "→", "postgres://"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("environment page missing %q", want)
-		}
+	envPage := requirePage(t, page, "EnvironmentPage")
+	type variableProp struct {
+		Key      string
+		Value    string
+		Resolved string
+		Runtime  bool
+	}
+	variables := decodeProp[[]variableProp](t, envPage, "variables")
+	byKey := map[string]variableProp{}
+	for _, v := range variables {
+		byKey[v.Key] = v
+	}
+	if v, ok := byKey["LOG_LEVEL"]; !ok || v.Value != "info" {
+		t.Errorf("LOG_LEVEL variable prop = %+v, ok=%v", v, ok)
+	}
+	if v, ok := byKey["APP_DATABASE"]; !ok || v.Value != provision.PlaceholderDatabase ||
+		!strings.Contains(v.Resolved, "postgres://") {
+		t.Errorf("APP_DATABASE variable prop = %+v, ok=%v", v, ok)
 	}
 
 	// 4. deploy job Secret carries the variables with placeholders resolved.
@@ -244,10 +258,15 @@ func TestEnvVarsFlowEndToEnd(t *testing.T) {
 	}
 	resp.Body.Close()
 	page = readAll(t, mustDo(t, http.MethodGet, ts.URL+envPath, nil))
-	if strings.Contains(page, "<code>LOG_LEVEL</code>") {
+	envPage = requirePage(t, page, "EnvironmentPage")
+	varKeys := map[string]bool{}
+	for _, v := range decodeProp[[]variableProp](t, envPage, "variables") {
+		varKeys[v.Key] = true
+	}
+	if varKeys["LOG_LEVEL"] {
 		t.Error("LOG_LEVEL still shown after delete")
 	}
-	if !strings.Contains(page, "<code>APP_DATABASE</code>") {
+	if !varKeys["APP_DATABASE"] {
 		t.Error("APP_DATABASE missing after deleting LOG_LEVEL")
 	}
 	job = deployAndPoll("varsha002")
@@ -272,10 +291,15 @@ func TestEnvVarsFlowEndToEnd(t *testing.T) {
 	}
 	resp.Body.Close()
 	page = readAll(t, mustDo(t, http.MethodGet, ts.URL+envPath, nil))
-	for _, want := range []string{"NEXT_PUBLIC_API_URL", `<span class="badge">runtime</span>`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("environment page missing %q", want)
+	envPage = requirePage(t, page, "EnvironmentPage")
+	foundRuntime := false
+	for _, v := range decodeProp[[]variableProp](t, envPage, "variables") {
+		if v.Key == "NEXT_PUBLIC_API_URL" && v.Runtime {
+			foundRuntime = true
 		}
+	}
+	if !foundRuntime {
+		t.Errorf("environment page missing runtime variable: %s", propJSON(t, envPage, "variables"))
 	}
 	job = deployAndPoll("varsha003")
 	var runtimeEnv string

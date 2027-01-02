@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/browser"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -45,7 +46,7 @@ func (h *Handler) sharedServices(w http.ResponseWriter, r *http.Request) {
 			BrowseURL: browseURL(wsName, row.AppName, row.EnvName, row.Kind),
 		})
 	}
-	render(r, w, SharedServicesPage(h.chrome(r), view))
+	h.renderPage(r, w, "SharedServicesPage", "Shared services · "+view.Workspace, "workspaces", false, httpx.Props{"view": view})
 }
 
 // environmentResource returns the managed resource of the given kind for the
@@ -108,7 +109,7 @@ func (h *Handler) browsePostgres(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	render(r, w, SQLBrowsePage(h.chrome(r), view))
+	h.renderPage(r, w, "SQLBrowsePage", "PostgreSQL · "+view.Resource, "workspaces", false, httpx.Props{"v": view})
 }
 
 func (h *Handler) browseRedis(w http.ResponseWriter, r *http.Request) {
@@ -182,7 +183,7 @@ func (h *Handler) browseRedis(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	render(r, w, RedisBrowsePage(h.chrome(r), view))
+	h.renderPage(r, w, "RedisBrowsePage", "Redis · "+view.Resource, "workspaces", false, httpx.Props{"v": view})
 }
 
 func (h *Handler) browseS3(w http.ResponseWriter, r *http.Request) {
@@ -248,7 +249,7 @@ func (h *Handler) browseS3(w http.ResponseWriter, r *http.Request) {
 			view.Truncated = obj.Truncated
 		}
 	}
-	render(r, w, S3BrowsePage(h.chrome(r), view))
+	h.renderPage(r, w, "S3BrowsePage", "S3 · "+view.Bucket, "workspaces", false, httpx.Props{"v": view})
 }
 
 func formatBytes(n int64) string {

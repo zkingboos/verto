@@ -95,32 +95,77 @@ func TestMetricDetailExpandableChart(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	envBase := "/workspaces/acme-metrics/apps/backend/environments/staging"
-	envPage := getPage(t, ts.URL+envBase)
+	envPageBody := getPage(t, ts.URL+envBase)
+	envPage := requirePage(t, envPageBody, "EnvironmentPage")
+	metricViews := propJSON(t, envPage, "metricViews")
 	for _, want := range []string{
 		envBase + "/metrics/cpu",
 		envBase + "/metrics/memory",
-		"Expand chart ›",
 		"CPU cores",
 	} {
-		if !strings.Contains(envPage, want) {
-			t.Errorf("environment page missing %q", want)
+		if !strings.Contains(metricViews, want) {
+			t.Errorf("environment metricViews prop missing %q: %s", want, metricViews)
 		}
 	}
 
+	type metricRangeProp struct {
+		Key    string
+		Label  string
+		URL    string
+		Active bool
+	}
+	type metricDetailProp struct {
+		Title      string
+		Unit       string
+		PromQL     string
+		RangeKey   string
+		RangeLabel string
+		Ranges     []metricRangeProp
+		Points     string
+		Min        string
+		Max        string
+		Latest     string
+		Avg        string
+		Count      int
+		HasData    bool
+		NoData     bool
+		Error      string
+	}
+
 	// Default range (30m) detail page.
-	page := getPage(t, ts.URL+envBase+"/metrics/cpu")
-	for _, want := range []string{
-		"CPU cores",
-		"min <b>100</b>", "max <b>300</b>", "avg <b>200</b>", "latest <b>300</b>",
-		"<polyline", "min 100", "max 300",
-		"30m", "1h", "6h", "24h",
-		"?range=1h", "?range=24h",
-		"PromQL", "container_cpu_usage_seconds_total",
-		"acme-metrics-staging",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("metric detail missing %q:\n%s", want, page)
+	pageBody := getPage(t, ts.URL+envBase+"/metrics/cpu")
+	detailPage := requirePage(t, pageBody, "MetricDetailPage")
+	detail := decodeProp[metricDetailProp](t, detailPage, "v")
+	if detail.Title != "CPU cores" || detail.Min != "100" || detail.Max != "300" ||
+		detail.Avg != "200" || detail.Latest != "300" || !detail.HasData || detail.Points == "" {
+		t.Errorf("metric detail props = %+v", detail)
+	}
+	if detail.RangeKey != "30m" || len(detail.Ranges) != 4 {
+		t.Errorf("metric ranges = %+v", detail.Ranges)
+	}
+	for _, rg := range detail.Ranges {
+		switch rg.Key {
+		case "30m":
+			if !rg.Active {
+				t.Errorf("default range 30m should be active: %+v", rg)
+			}
+		case "1h", "6h", "24h":
+			if rg.Active {
+				t.Errorf("range %s should not be active on default page: %+v", rg.Key, rg)
+			}
+		default:
+			t.Errorf("unexpected range button %+v", rg)
 		}
+		if rg.Key == "1h" && !strings.Contains(rg.URL, "?range=1h") {
+			t.Errorf("1h range URL = %q", rg.URL)
+		}
+		if rg.Key == "24h" && !strings.Contains(rg.URL, "?range=24h") {
+			t.Errorf("24h range URL = %q", rg.URL)
+		}
+	}
+	if !strings.Contains(detail.PromQL, "container_cpu_usage_seconds_total") ||
+		!strings.Contains(detail.PromQL, `namespace="acme-metrics-staging"`) {
+		t.Errorf("metric PromQL = %q", detail.PromQL)
 	}
 	mu.Lock()
 	step30 := lastStep
@@ -137,9 +182,16 @@ func TestMetricDetailExpandableChart(t *testing.T) {
 	mu.Lock()
 	lastStep = ""
 	mu.Unlock()
-	hourPage := getPage(t, ts.URL+envBase+"/metrics/cpu?range=1h")
-	if !strings.Contains(hourPage, `class="btn sm primary"`) || !strings.Contains(hourPage, "min <b>100</b>") {
-		t.Errorf("1h page missing active range or chart data:\n%s", hourPage)
+	hourPageBody := getPage(t, ts.URL+envBase+"/metrics/cpu?range=1h")
+	hourPage := requirePage(t, hourPageBody, "MetricDetailPage")
+	hour := decodeProp[metricDetailProp](t, hourPage, "v")
+	if hour.Min != "100" || !hour.HasData || hour.RangeKey != "1h" {
+		t.Errorf("1h metric props = %+v", hour)
+	}
+	for _, rg := range hour.Ranges {
+		if rg.Active != (rg.Key == "1h") {
+			t.Errorf("1h page range active mismatch: %+v", rg)
+		}
 	}
 	mu.Lock()
 	stepHour := lastStep
@@ -149,9 +201,11 @@ func TestMetricDetailExpandableChart(t *testing.T) {
 	}
 
 	// Invalid range falls back to 30m; unknown metric key is 404.
-	fallback := getPage(t, ts.URL+envBase+"/metrics/memory?range=bogus")
-	if !strings.Contains(fallback, "Memory working set") || !strings.Contains(fallback, `<b>100</b>`) {
-		t.Errorf("fallback range page unexpected:\n%s", fallback)
+	fallbackBody := getPage(t, ts.URL+envBase+"/metrics/memory?range=bogus")
+	fallbackPage := requirePage(t, fallbackBody, "MetricDetailPage")
+	fallback := decodeProp[metricDetailProp](t, fallbackPage, "v")
+	if fallback.Title != "Memory working set" || fallback.Min != "100" || fallback.RangeKey != "30m" {
+		t.Errorf("fallback range props = %+v", fallback)
 	}
 	resp, err := http.Get(ts.URL + envBase + "/metrics/nope")
 	if err != nil {
