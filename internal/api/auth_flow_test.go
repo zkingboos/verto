@@ -220,9 +220,20 @@ func TestAuthFlowEndToEnd(t *testing.T) {
 	// 2. login page renders the GitHub button with the next target.
 	resp = do(mustReq(t, http.MethodGet, ts.URL+"/login?next="+url.QueryEscape("/workspaces/acme-auth"), nil))
 	loginBody := readAll(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(loginBody, "Sign in with GitHub") ||
-		!strings.Contains(loginBody, "/auth/github?next=%2Fworkspaces%2Facme-auth") {
+	if resp.StatusCode != http.StatusOK {
 		t.Errorf("GET /login: status %d body:\n%s", resp.StatusCode, loginBody)
+	} else {
+		login := requirePage(t, loginBody, "LoginPage")
+		if login.Props["authURL"] != "/auth/github?next=%2Fworkspaces%2Facme-auth" {
+			t.Errorf("GET /login: authURL = %v", login.Props["authURL"])
+		}
+	}
+	// The embedded React bundle carries the static UI chrome and actions.
+	bundle := getPage(t, ts.URL+"/assets/app.js")
+	for _, want := range []string{"Sign in with GitHub", "signed in as", "/logout", "From GitHub", "/github/repos"} {
+		if !strings.Contains(bundle, want) {
+			t.Errorf("app.js bundle missing %q", want)
+		}
 	}
 
 	// 3. start OAuth: redirect to GitHub authorize with signed state cookie.
@@ -317,9 +328,14 @@ func TestAuthFlowEndToEnd(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("authenticated workspace page status = %d", resp.StatusCode)
 	}
-	for _, want := range []string{"acme-auth", "signed in as", "alice", `action="/logout"`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("authenticated page missing %q", want)
+	wsPage := requirePage(t, page, "WorkspacePage")
+	if !strings.Contains(propJSON(t, wsPage, "ws"), "acme-auth") {
+		t.Error("authenticated workspace page missing acme-auth")
+	}
+	chrome := propJSON(t, wsPage, "chrome")
+	for _, want := range []string{`"AuthEnabled":true`, `"User":"alice"`} {
+		if !strings.Contains(chrome, want) {
+			t.Errorf("authenticated page chrome missing %q: %s", want, chrome)
 		}
 	}
 
@@ -355,8 +371,13 @@ func TestAuthFlowEndToEnd(t *testing.T) {
 	appFormReq.AddCookie(sessionCookie)
 	resp = do(appFormReq)
 	formBody := readAll(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(formBody, "From GitHub") || !strings.Contains(formBody, "/github/repos") {
-		t.Errorf("app form missing GitHub picker: status %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("app form: status %d", resp.StatusCode)
+	} else {
+		form := requirePage(t, formBody, "NewAppForm")
+		if form.Props["wsName"] != "acme-auth" {
+			t.Errorf("app form wsName = %v, want acme-auth", form.Props["wsName"])
+		}
 	}
 	// a valid session without a stored token gets a 401 JSON (not a redirect).
 	tokenless := auth.NewService(auth.Config{

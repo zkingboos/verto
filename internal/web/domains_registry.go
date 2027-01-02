@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -42,7 +43,7 @@ func (h *Handler) domainsPage(w http.ResponseWriter, r *http.Request) {
 			Added:    timeAgo(d.CreatedAt),
 		})
 	}
-	render(r, w, DomainsPage(h.chrome(r), views))
+	h.renderPage(r, w, "DomainsPage", "Domains", "domains", false, httpx.Props{"domains": views})
 }
 
 // createManagedDomain registers a base domain for workspace creation. A

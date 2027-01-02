@@ -121,15 +121,37 @@ metadata:
 	t.Cleanup(ts.Close)
 
 	body := getPage(t, ts.URL+"/workspaces/acme-secrets/apps/backend/environments/staging")
-	for _, want := range []string{
-		"Secrets", "stripe", "api_key", "db-creds", "SealedSecret", "password, username",
-		"verto-managed", "LOG_LEVEL",
-		"https://github.com/example/backend/commit/" + sha,
-		"never stores or shows values",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("environment page missing %q", want)
-		}
+	envPage := requirePage(t, body, "EnvironmentPage")
+	type secretItem struct {
+		Kind string
+		Name string
+		Keys string
+	}
+	secrets := decodeProp[struct {
+		Items        []secretItem
+		InjectedKeys []string
+		CommitURL    string
+	}](t, envPage, "secrets")
+	items := map[string]secretItem{}
+	for _, it := range secrets.Items {
+		items[it.Name] = it
+	}
+	if it, ok := items["stripe"]; !ok || it.Kind != "Secret" || it.Keys != "api_key" {
+		t.Errorf("stripe secret item = %+v, ok=%v", it, ok)
+	}
+	if it, ok := items["db-creds"]; !ok || it.Kind != "SealedSecret" || it.Keys != "password, username" {
+		t.Errorf("db-creds secret item = %+v, ok=%v", it, ok)
+	}
+	injected := map[string]bool{}
+	for _, k := range secrets.InjectedKeys {
+		injected[k] = true
+	}
+	if !injected["LOG_LEVEL"] {
+		t.Errorf("injected keys = %v, want LOG_LEVEL", secrets.InjectedKeys)
+	}
+	wantCommit := "https://github.com/example/backend/commit/" + sha
+	if secrets.CommitURL != wantCommit {
+		t.Errorf("commit url = %q, want %q", secrets.CommitURL, wantCommit)
 	}
 	for _, secret := range []string{"super-secret-plain-value", "encrypted-sealed-blob", "encrypted-user-blob"} {
 		if strings.Contains(body, secret) {

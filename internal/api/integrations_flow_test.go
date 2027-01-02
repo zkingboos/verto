@@ -261,7 +261,7 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 	// GlitchTip project is provisioned on creation.
 	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/preview", url.Values{
 		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
-	}, "Confirm creation")
+	}, "ConfirmEnvironment")
 	postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments", url.Values{
 		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
 	}, "")
@@ -271,21 +271,29 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 
 	// environment page: access (public), integrations (DSN) and metrics.
 	page := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging")
-	for _, want := range []string{
-		"backend-staging-int-cluster.int.example.com", "public", dsn, "acme-int-backend-staging",
-		"CPU cores", "2.00", "<polyline", "SENTRY_DSN",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("environment page missing %q", want)
-		}
+	envPage := requirePage(t, page, "EnvironmentPage")
+	if got := propJSON(t, envPage, "access"); !strings.Contains(got, "backend-staging-int-cluster.int.example.com") ||
+		!strings.Contains(got, `"Provider":"public"`) {
+		t.Errorf("environment access prop = %s", got)
+	}
+	if got := propJSON(t, envPage, "integrations"); !strings.Contains(got, dsn) ||
+		!strings.Contains(got, "acme-int-backend-staging") || !strings.Contains(got, `"Kind":"glitchtip"`) {
+		t.Errorf("environment integrations prop = %s", got)
+	}
+	if got := propJSON(t, envPage, "metricViews"); !strings.Contains(got, "CPU cores") ||
+		!strings.Contains(got, "2.00") || !strings.Contains(got, `"HasData":true`) {
+		t.Errorf("environment metricViews prop = %s", got)
+	}
+	if got := propJSON(t, envPage, "secrets"); !strings.Contains(got, "SENTRY_DSN") {
+		t.Errorf("environment secrets prop missing SENTRY_DSN: %s", got)
 	}
 
 	// access form renders current state.
-	formPage := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging/access")
-	for _, want := range []string{"Access protection", `name="provider"`, "backend-staging-int-cluster.int.example.com"} {
-		if !strings.Contains(formPage, want) {
-			t.Errorf("access form missing %q", want)
-		}
+	formPageBody := getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging/access")
+	formPage := requirePage(t, formPageBody, "AccessForm")
+	if got := propJSON(t, formPage, "cur"); !strings.Contains(got, "backend-staging-int-cluster.int.example.com") ||
+		!strings.Contains(got, `"Provider":"public"`) {
+		t.Errorf("access form cur prop = %s", got)
 	}
 
 	// access preview requires provider-specific fields: non-public without
@@ -313,11 +321,12 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 	// preview -> confirm page shows canonical allow list and hostname.
 	previewPage := postForm(t, ts.URL, "/workspaces/acme-int/apps/backend/environments/staging/access/preview", url.Values{
 		"provider": {"github"}, "allowed_emails": {" Alice@Example.com , @Example.org "},
-	}, "Confirm access change")
-	for _, want := range []string{"alice@example.com, @example.org", "github", "backend-staging-int-cluster.int.example.com"} {
-		if !strings.Contains(previewPage, want) {
-			t.Errorf("confirm access missing %q", want)
-		}
+	}, "ConfirmAccess")
+	confirmAccess := parseInertiaPage(t, previewPage)
+	if confirmAccess.Props["allowedEmails"] != "alice@example.com, @example.org" ||
+		confirmAccess.Props["provider"] != "github" ||
+		confirmAccess.Props["hostname"] != "backend-staging-int-cluster.int.example.com" {
+		t.Errorf("confirm access props = %+v", confirmAccess.Props)
 	}
 
 	// apply -> Cloudflare app/policy created with GitHub IdP, row persisted.
@@ -355,9 +364,11 @@ func TestIntegrationFlowEndToEnd(t *testing.T) {
 
 	// environment page reflects the stored policy.
 	page = getPage(t, ts.URL+"/workspaces/acme-int/apps/backend/environments/staging")
+	envPage = requirePage(t, page, "EnvironmentPage")
+	accessJSON := propJSON(t, envPage, "access")
 	for _, want := range []string{"github", "alice@example.com, @example.org", pol.AppID} {
-		if !strings.Contains(page, want) {
-			t.Errorf("environment page after access update missing %q", want)
+		if !strings.Contains(accessJSON, want) {
+			t.Errorf("environment access prop after update missing %q: %s", want, accessJSON)
 		}
 	}
 
@@ -544,8 +555,21 @@ func TestInteractiveIntegrationsSettings(t *testing.T) {
 
 	// 1. the page starts with everything unset.
 	page := getPage(t, ts.URL+"/settings/integrations")
-	if !strings.Contains(page, "not set") || strings.Contains(page, "configured") {
-		t.Errorf("integrations page should start unset:\n%s", truncate(page))
+	integrationsPage := requirePage(t, page, "IntegrationsPage")
+	type settingProp struct {
+		Key    string
+		Secret bool
+		Value  string
+		Set    bool
+	}
+	settings := decodeProp[[]settingProp](t, integrationsPage, "settings")
+	if len(settings) == 0 {
+		t.Fatal("integrations page has no settings")
+	}
+	for _, s := range settings {
+		if s.Set || s.Value != "" {
+			t.Errorf("integration setting %s should start unset: %+v", s.Key, s)
+		}
 	}
 
 	// 2. save the GlitchTip settings interactively.
@@ -569,10 +593,17 @@ func TestInteractiveIntegrationsSettings(t *testing.T) {
 
 	// 3. the page shows the saved state; the secret is masked (never echoed).
 	page = getPage(t, ts.URL+"/settings/integrations")
-	for _, want := range []string{"configured", "glitchtip_url", gtSrv.URL} {
-		if !strings.Contains(page, want) {
-			t.Errorf("integrations page missing %q", want)
-		}
+	integrationsPage = requirePage(t, page, "IntegrationsPage")
+	settings = decodeProp[[]settingProp](t, integrationsPage, "settings")
+	byKey := map[string]settingProp{}
+	for _, s := range settings {
+		byKey[s.Key] = s
+	}
+	if s := byKey["glitchtip_url"]; !s.Set || s.Value != gtSrv.URL {
+		t.Errorf("glitchtip_url setting = %+v", s)
+	}
+	if s := byKey["glitchtip_token"]; !s.Set || s.Value != "" {
+		t.Errorf("glitchtip_token setting should be set and masked: %+v", s)
 	}
 	if strings.Contains(page, "gt-interactive") {
 		t.Error("secret token echoed back on the page")

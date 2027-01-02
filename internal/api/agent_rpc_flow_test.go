@@ -121,35 +121,45 @@ func TestAgentRPCFlowEndToEnd(t *testing.T) {
 	// 1. Environment health refresh via the agent.
 	post(envPath+"/health/refresh", nil)
 	page := getPage(t, ts.URL+envPath)
+	envPage := requirePage(t, page, "EnvironmentPage")
+	health := propJSON(t, envPage, "health")
 	for _, want := range []string{
-		"Health", "api-abc123", "Running", "1/1", "node-1", "Started container api",
-		"api-abc123", envPath + "/pods/api-abc123",
+		"api-abc123", "Running", "1/1", "node-1", "Started container api",
 	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("environment page missing health %q", want)
+		if !strings.Contains(health, want) {
+			t.Errorf("environment health prop missing %q: %s", want, health)
 		}
 	}
 
 	// 2. Pod page: current logs, then previous (crash) container logs.
 	podPage := getPage(t, ts.URL+envPath+"/pods/api-abc123?container=api")
-	if !strings.Contains(podPage, "CURRENT LOG LINE") || !strings.Contains(podPage, "container api") {
-		t.Errorf("pod page missing current logs:\n%s", podPage)
+	pod := requirePage(t, podPage, "PodPage")
+	podProps := propJSON(t, pod, "p")
+	if !strings.Contains(podProps, "CURRENT LOG LINE") || !strings.Contains(podProps, `"Container":"api"`) ||
+		!strings.Contains(podProps, `"Containers":["api"]`) {
+		t.Errorf("pod page missing current logs: %s", podProps)
 	}
 	prevPage := getPage(t, ts.URL+envPath+"/pods/api-abc123?container=api&previous=1")
-	if !strings.Contains(prevPage, "PREVIOUS LOG LINE") || !strings.Contains(prevPage, "previous (crash) logs") {
-		t.Errorf("pod page missing previous logs:\n%s", prevPage)
+	prev := requirePage(t, prevPage, "PodPage")
+	prevProps := propJSON(t, prev, "p")
+	if !strings.Contains(prevProps, "PREVIOUS LOG LINE") || !strings.Contains(prevProps, `"Previous":true`) {
+		t.Errorf("pod page missing previous logs: %s", prevProps)
 	}
 	followPage := getPage(t, ts.URL+envPath+"/pods/api-abc123?container=api&follow=1")
-	if !strings.Contains(followPage, `http-equiv="refresh"`) || !strings.Contains(followPage, "CURRENT LOG LINE") {
-		t.Errorf("pod page missing follow refresh/current logs")
+	follow := requirePage(t, followPage, "PodPage")
+	if follow.Props["refresh"] != true || !strings.Contains(propJSON(t, follow, "p"), "CURRENT LOG LINE") ||
+		!strings.Contains(propJSON(t, follow, "p"), `"Follow":true`) {
+		t.Errorf("pod page missing follow refresh/current logs: %s", followPage)
 	}
 
 	// 3. Live secrets refresh via the agent (names/keys only).
 	post(envPath+"/secrets/refresh", nil)
 	page = getPage(t, ts.URL+envPath)
-	for _, want := range []string{"Live in cluster", "stripe", "Opaque", "api_key"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("environment page missing live secret %q", want)
+	envPage = requirePage(t, page, "EnvironmentPage")
+	secrets := propJSON(t, envPage, "secrets")
+	for _, want := range []string{"LiveItems", "stripe", "Opaque", "api_key"} {
+		if !strings.Contains(secrets, want) {
+			t.Errorf("environment secrets prop missing %q: %s", want, secrets)
 		}
 	}
 	if strings.Contains(page, "super-secret-value") {
@@ -159,9 +169,11 @@ func TestAgentRPCFlowEndToEnd(t *testing.T) {
 	// 4. Cluster snapshot: nodes shown; workloads/events only for workspace namespaces.
 	post("/clusters/rpc-cluster/sync", nil)
 	clusters := getPage(t, ts.URL+"/clusters")
-	for _, want := range []string{"node-1", "control-plane", "v1.30.0+k3s1", "Deployment/api", "acme-rpc-staging", "pulled image"} {
-		if !strings.Contains(clusters, want) {
-			t.Errorf("clusters page missing %q", want)
+	clustersPage := requirePage(t, clusters, "ClustersPage")
+	agents := propJSON(t, clustersPage, "agents")
+	for _, want := range []string{"node-1", "control-plane", "v1.30.0+k3s1", `"Kind":"Deployment"`, `"Name":"api"`, "acme-rpc-staging", "pulled image"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("clusters agents prop missing %q: %s", want, agents)
 		}
 	}
 	for _, secret := range []string{"foreign app", "foreign event message", "other-ws-staging"} {

@@ -110,13 +110,12 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 		t.Fatalf("GET /workspaces/new: %v", err)
 	}
 	formBody := readAll(t, formResp)
-	for _, want := range []string{
-		`<option value="onboard-cluster"`,
-		`<option value="*.ui.example.com">*.ui.example.com</option>`,
-	} {
-		if !strings.Contains(formBody, want) {
-			t.Errorf("workspace form missing drop-down option %q", want)
-		}
+	form := requirePage(t, formBody, "NewWorkspaceForm")
+	if clusters := decodeProp[[]string](t, form, "clusters"); len(clusters) != 1 || clusters[0] != "onboard-cluster" {
+		t.Errorf("workspace form clusters = %v, want [onboard-cluster]", clusters)
+	}
+	if domains := decodeProp[[]string](t, form, "domains"); len(domains) != 1 || domains[0] != "*.ui.example.com" {
+		t.Errorf("workspace form domains = %v, want [*.ui.example.com]", domains)
 	}
 
 	// a domain is shared across clusters: a second registered cluster can pick
@@ -124,7 +123,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	postForm(t, ts.URL, "/clusters", url.Values{"cluster": {"second-cluster"}}, "vt_")
 	postForm(t, ts.URL, "/workspaces/preview", url.Values{
 		"name": {"acme-second"}, "cluster": {"second-cluster"}, "base_domain": {"*.ui.example.com"},
-	}, "Confirm creation")
+	}, "ConfirmWorkspace")
 
 	// unregistered domain / unknown cluster are rejected with a hint.
 	noRedirect := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -152,7 +151,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	// 2. workspace: form -> preview/confirm -> create (registered values only).
 	postForm(t, ts.URL, "/workspaces/preview", url.Values{
 		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.ui.example.com"},
-	}, "Confirm creation")
+	}, "ConfirmWorkspace")
 	postForm(t, ts.URL, "/workspaces", url.Values{
 		"name": {"acme-ui"}, "cluster": {"onboard-cluster"}, "base_domain": {"*.ui.example.com"},
 	}, "")
@@ -170,10 +169,18 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 		t.Fatalf("GET /workspaces/acme-ui: %v", err)
 	}
 	pageBody := readAll(t, pageResp)
-	for _, want := range []string{"Default domain", `<option value="*.ui.example.com" selected>`, `<option value="*.alt.example.com">`} {
-		if !strings.Contains(pageBody, want) {
-			t.Errorf("workspace page missing %q", want)
-		}
+	wsPage := requirePage(t, pageBody, "WorkspacePage")
+	type wsView struct {
+		Name       string
+		Cluster    string
+		BaseDomain string
+	}
+	if ws := decodeProp[wsView](t, wsPage, "ws"); ws.BaseDomain != "*.ui.example.com" || ws.Name != "acme-ui" {
+		t.Errorf("workspace view = %+v", ws)
+	}
+	domainOpts := decodeProp[[]string](t, wsPage, "domainOptions")
+	if len(domainOpts) != 2 || domainOpts[0] != "*.ui.example.com" || domainOpts[1] != "*.alt.example.com" {
+		t.Errorf("workspace domainOptions = %v, want [*.ui.example.com *.alt.example.com]", domainOpts)
 	}
 	// switching the default domain rewrites automatic hostnames on next deploys.
 	postForm(t, ts.URL, "/workspaces/acme-ui/domain", url.Values{"base_domain": {"*.alt.example.com"}}, "")
@@ -210,7 +217,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	postForm(t, ts.URL, "/workspaces/acme-ui/apps/preview", url.Values{
 		"name": {"backend"}, "repo": {"acme/backend"}, "recipe_path": {"deploy.yaml"},
 		"image": {"registry.example.com/acme/backend"},
-	}, "Confirm creation")
+	}, "ConfirmApp")
 	postForm(t, ts.URL, "/workspaces/acme-ui/apps", url.Values{
 		"name": {"backend"}, "repo": {"acme/backend"}, "recipe_path": {"deploy.yaml"},
 		"image": {"registry.example.com/acme/backend"},
@@ -220,7 +227,7 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	// 3. environment (namespace defaults to <workspace>-<name>)
 	postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/environments/preview", url.Values{
 		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
-	}, "Confirm creation")
+	}, "ConfirmEnvironment")
 	postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/environments", url.Values{
 		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
 	}, "")
@@ -249,7 +256,16 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	}
 
 	// 7. the token page lists it as active; revoking makes POST fail with 401
-	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens", "active")
+	tokensBody := getPage(t, ts.URL+"/workspaces/acme-ui/apps/backend/tokens")
+	tokensPage := requirePage(t, tokensBody, "TokensPage")
+	type tokenProp struct {
+		ID      string
+		Revoked bool
+	}
+	tokens := decodeProp[[]tokenProp](t, tokensPage, "tokens")
+	if len(tokens) == 0 || tokens[0].Revoked {
+		t.Fatalf("tokens before revoke = %+v, want at least one active", tokens)
+	}
 	tokenID := extractTokenID(t, ts.URL, q, ctx)
 	postForm(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens/"+tokenID+"/revoke", url.Values{}, "")
 
@@ -265,7 +281,12 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("POST with revoked token: status %d, expected 401", resp.StatusCode)
 	}
-	checkUIPage(t, ts.URL, "/workspaces/acme-ui/apps/backend/tokens", "revoked")
+	tokensBody = getPage(t, ts.URL+"/workspaces/acme-ui/apps/backend/tokens")
+	tokensPage = requirePage(t, tokensBody, "TokensPage")
+	tokens = decodeProp[[]tokenProp](t, tokensPage, "tokens")
+	if len(tokens) == 0 || !tokens[0].Revoked {
+		t.Errorf("tokens after revoke = %+v, want revoked", tokens)
+	}
 }
 
 // postForm posts an form-urlencoded body and returns the response body,
@@ -298,17 +319,8 @@ func postForm(t *testing.T, baseURL, path string, form url.Values, want string) 
 
 func extractSecret(t *testing.T, page string) string {
 	t.Helper()
-	// the secret lives inside <div class="code-block"><code>...</code></div>
-	start := strings.Index(page, `<div class="code-block"><code>`)
-	if start < 0 {
-		t.Fatalf("secret page without code-block:\n%s", truncate(page))
-	}
-	rest := page[start+len(`<div class="code-block"><code>`):]
-	end := strings.Index(rest, "</code>")
-	if end < 0 {
-		t.Fatalf("secret page without closing code tag:\n%s", truncate(page))
-	}
-	secret := rest[:end]
+	secretPage := requirePage(t, page, "SecretPage")
+	secret, _ := secretPage.Props["secret"].(string)
 	if !strings.HasPrefix(secret, "vt_") {
 		t.Fatalf("secret does not look like a token: %q", truncate(secret))
 	}

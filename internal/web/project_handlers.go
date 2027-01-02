@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -18,7 +19,7 @@ func (h *Handler) newAppForm(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, NewAppForm(h.chrome(r), wsName))
+	h.renderPage(r, w, "NewAppForm", "New project", "workspaces", false, httpx.Props{"wsName": wsName})
 }
 
 func (h *Handler) previewApp(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +39,7 @@ func (h *Handler) previewApp(w http.ResponseWriter, r *http.Request) {
 	if recipe == "" {
 		recipe = "deploy.yaml"
 	}
-	render(r, w, ConfirmApp(h.chrome(r), wsName, name, repo, recipe, image))
+	h.renderPage(r, w, "ConfirmApp", "Confirm project", "workspaces", false, httpx.Props{"wsName": wsName, "name": name, "repo": repo, "recipePath": recipe, "image": image})
 }
 
 func (h *Handler) createApp(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +111,7 @@ func (h *Handler) tokensPage(w http.ResponseWriter, r *http.Request) {
 			Revoked:    t.RevokedAt.Valid,
 		})
 	}
-	render(r, w, TokensPage(h.chrome(r), wsName, appName, views))
+	h.renderPage(r, w, "TokensPage", appName+" · tokens", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "tokens": views})
 }
 
 func (h *Handler) newTokenForm(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +131,7 @@ func (h *Handler) newTokenForm(w http.ResponseWriter, r *http.Request) {
 	for _, env := range envs {
 		views = append(views, h.envView(r.Context(), env))
 	}
-	render(r, w, NewTokenForm(h.chrome(r), wsName, appName, views))
+	h.renderPage(r, w, "NewTokenForm", "New deploy token", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envs": views})
 }
 
 func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
@@ -166,8 +167,12 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Show the plain token exactly once; only the hash is stored.
-	render(r, w, SecretPage(h.chrome(r), "Deploy token", plain,
-		"/workspaces/"+wsName+"/apps/"+appName+"/tokens", "Back to tokens"))
+	h.renderPage(r, w, "SecretPage", "Deploy token", "workspaces", false, httpx.Props{
+		"title":     "Deploy token",
+		"secret":    plain,
+		"backURL":   "/workspaces/" + wsName + "/apps/" + appName + "/tokens",
+		"backLabel": "Back to tokens",
+	})
 }
 
 func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +197,7 @@ func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
 // ---- agent registration ----
 
 func (h *Handler) newAgentForm(w http.ResponseWriter, r *http.Request) {
-	render(r, w, NewAgentForm(h.chrome(r)))
+	h.renderPage(r, w, "NewAgentForm", "Register agent", "clusters", false, nil)
 }
 
 func (h *Handler) previewAgent(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +210,7 @@ func (h *Handler) previewAgent(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "cluster is required")
 		return
 	}
-	render(r, w, ConfirmAgent(h.chrome(r), cluster))
+	h.renderPage(r, w, "ConfirmAgent", "Confirm agent", "clusters", false, httpx.Props{"cluster": cluster})
 }
 
 func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
@@ -230,5 +235,10 @@ func (h *Handler) createAgent(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	render(r, w, SecretPage(h.chrome(r), "Agent token", plain, "/clusters", "Back to clusters"))
+	h.renderPage(r, w, "SecretPage", "Agent token", "clusters", false, httpx.Props{
+		"title":     "Agent token",
+		"secret":    plain,
+		"backURL":   "/clusters",
+		"backLabel": "Back to clusters",
+	})
 }

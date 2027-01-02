@@ -161,7 +161,7 @@ func TestEnvironmentRemovalFlowEndToEnd(t *testing.T) {
 	// 1. create the environment through the UI (provisioning + GlitchTip).
 	postForm(t, ts.URL, "/workspaces/acme-rem/apps/backend/environments/preview", url.Values{
 		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
-	}, "Confirm creation")
+	}, "ConfirmEnvironment")
 	postForm(t, ts.URL, "/workspaces/acme-rem/apps/backend/environments", url.Values{
 		"name": {"staging"}, "mode": {"auto"}, "namespace": {""},
 	}, "")
@@ -195,20 +195,34 @@ func TestEnvironmentRemovalFlowEndToEnd(t *testing.T) {
 
 	// 3. confirmation page summarizes everything that will be removed.
 	page := getPage(t, ts.URL+envPath+"/delete")
-	for _, want := range []string{
-		"Remove environment staging", pgName, redisName, bucket,
-		"pg_dump", "ACL user deleted", "bucket and scoped key deleted",
-		"1 deleted", "custom domains", "Type", "Remove environment",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("remove page missing %q", want)
-		}
+	removePage := requirePage(t, page, "RemoveEnvironment")
+	view := decodeProp[struct {
+		Environment  string
+		Resources    []struct{ Kind, Name, Ref string }
+		Variables    int
+		Domains      int
+		AccessAppID  string
+		Integrations []struct{ Kind, ExternalID, Value string }
+	}](t, removePage, "view")
+	if view.Environment != "staging" || view.Variables != 1 || view.Domains != 1 {
+		t.Errorf("remove view = %+v", view)
+	}
+	if view.AccessAppID == "" {
+		t.Error("remove view missing access app id")
+	}
+	foundKinds := map[string]string{}
+	for _, res := range view.Resources {
+		foundKinds[res.Kind] = res.Name
+	}
+	if foundKinds["postgres"] != pgName || foundKinds["redis"] != redisName || foundKinds["s3"] != bucket {
+		t.Errorf("remove resources = %+v, want postgres=%s redis=%s s3=%s", view.Resources, pgName, redisName, bucket)
+	}
+	if len(view.Integrations) != 1 || view.Integrations[0].Kind != "glitchtip" {
+		t.Errorf("remove integrations = %+v, want one glitchtip", view.Integrations)
 	}
 	// environment page links to removal.
-	envPage := getPage(t, ts.URL+envPath)
-	if !strings.Contains(envPage, envPath+"/delete") || !strings.Contains(envPage, "Remove environment") {
-		t.Error("environment page missing remove link")
-	}
+	envBody := getPage(t, ts.URL+envPath)
+	requirePage(t, envBody, "EnvironmentPage")
 
 	// 4. wrong typed confirmation is rejected and nothing is removed.
 	noRedirect := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {

@@ -179,85 +179,156 @@ func TestBrowserFlowEndToEnd(t *testing.T) {
 	envPath := "/workspaces/acme-browse/apps/backend/environments/staging"
 
 	// 1. Environment page links every provisioned resource to its browser.
-	envPage := getPage(t, ts.URL+envPath)
+	envBody := getPage(t, ts.URL+envPath)
+	envPage := requirePage(t, envBody, "EnvironmentPage")
+	resourcesJSON := propJSON(t, envPage, "resources")
 	for _, want := range []string{
 		envPath + "/browse/postgres", envPath + "/browse/redis", envPath + "/browse/s3",
 		pgName, redisName, s3Bucket,
 	} {
-		if !strings.Contains(envPage, want) {
-			t.Errorf("environment page missing %q", want)
+		if !strings.Contains(resourcesJSON, want) {
+			t.Errorf("environment resources prop missing %q: %s", want, resourcesJSON)
 		}
 	}
 
 	// 2. PostgreSQL SQL console runs as the environment role (never the admin
 	// user) and returns columns/rows and the command tag.
 	sqlGET := getPage(t, ts.URL+envPath+"/browse/postgres")
-	if !strings.Contains(sqlGET, "PostgreSQL console") {
-		t.Errorf("SQL page missing console header")
+	sqlGetPage := requirePage(t, sqlGET, "SQLBrowsePage")
+	if got := propJSON(t, sqlGetPage, "v"); !strings.Contains(got, pgName) ||
+		!strings.Contains(got, envPath+"/browse/postgres") {
+		t.Errorf("SQL page props missing console details: %s", got)
 	}
 	form := url.Values{"query": {"SELECT current_user AS role, 42 AS answer"}}
 	resp, err := http.Post(ts.URL+envPath+"/browse/postgres", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatalf("POST sql: %v", err)
 	}
-	sqlPage := readAll(t, resp)
+	sqlPageBody := readAll(t, resp)
 	resp.Body.Close()
-	if !strings.Contains(sqlPage, "<th>role</th>") || !strings.Contains(sqlPage, "<th>answer</th>") ||
-		!strings.Contains(sqlPage, "<td>"+pgName+"</td>") || !strings.Contains(sqlPage, "<td>42</td>") ||
-		!strings.Contains(sqlPage, "SELECT 1") {
-		t.Errorf("SQL result page missing results:\n%s", sqlPage)
+	sqlPage := requirePage(t, sqlPageBody, "SQLBrowsePage")
+	sqlView := decodeProp[struct {
+		Query      string
+		Columns    []string
+		Rows       [][]string
+		CommandTag string
+		Error      string
+	}](t, sqlPage, "v")
+	if len(sqlView.Columns) != 2 || sqlView.Columns[0] != "role" || sqlView.Columns[1] != "answer" ||
+		len(sqlView.Rows) != 1 || len(sqlView.Rows[0]) != 2 || sqlView.Rows[0][0] != pgName ||
+		sqlView.Rows[0][1] != "42" || sqlView.CommandTag != "SELECT 1" || sqlView.Query == "" {
+		t.Errorf("SQL result props = %+v", sqlView)
 	}
-	if strings.Contains(sqlPage, "<td>verto</td>") {
-		t.Errorf("SQL console ran as the admin role:\n%s", sqlPage)
+	for _, row := range sqlView.Rows {
+		for _, cell := range row {
+			if cell == "verto" {
+				t.Errorf("SQL console ran as the admin role: %+v", sqlView.Rows)
+			}
+		}
 	}
 	badForm := url.Values{"query": {"SELECT FROM WHERE"}}
 	resp, err = http.Post(ts.URL+envPath+"/browse/postgres", "application/x-www-form-urlencoded", strings.NewReader(badForm.Encode()))
 	if err != nil {
 		t.Fatalf("POST bad sql: %v", err)
 	}
-	badPage := readAll(t, resp)
+	badPageBody := readAll(t, resp)
 	resp.Body.Close()
-	if !strings.Contains(badPage, "banner err") || !strings.Contains(badPage, "syntax error") {
-		t.Errorf("bad SQL page missing error:\n%s", badPage)
+	badPage := requirePage(t, badPageBody, "SQLBrowsePage")
+	badView := decodeProp[struct {
+		Error string
+	}](t, badPage, "v")
+	if !strings.Contains(badView.Error, "syntax error") {
+		t.Errorf("bad SQL error prop = %q", badView.Error)
 	}
 
 	// 3. Redis browser scans only the environment prefix and reads the key.
-	redisList := getPage(t, ts.URL+envPath+"/browse/redis?pattern="+url.QueryEscape(redisName+":*"))
-	if !strings.Contains(redisList, scopedKey) || !strings.Contains(redisList, "string") {
-		t.Errorf("redis scan missing %q:\n%s", scopedKey, redisList)
+	redisListBody := getPage(t, ts.URL+envPath+"/browse/redis?pattern="+url.QueryEscape(redisName+":*"))
+	redisListPage := requirePage(t, redisListBody, "RedisBrowsePage")
+	redisList := decodeProp[struct {
+		Keys []struct {
+			Key  string
+			Type string
+			URL  string
+		}
+	}](t, redisListPage, "v")
+	if len(redisList.Keys) != 1 || redisList.Keys[0].Key != scopedKey || redisList.Keys[0].Type != "string" {
+		t.Errorf("redis scan props = %+v", redisList.Keys)
 	}
 	redisAll := getPage(t, ts.URL+envPath+"/browse/redis")
 	if strings.Contains(redisAll, "other-workspace:secret") {
 		t.Errorf("redis browser leaked a key outside the ACL prefix:\n%s", redisAll)
 	}
-	redisDetail := getPage(t, ts.URL+envPath+"/browse/redis?pattern="+url.QueryEscape(redisName+":*")+"&key="+url.QueryEscape(scopedKey))
-	if !strings.Contains(redisDetail, "ok-value") || !strings.Contains(redisDetail, "value") {
-		t.Errorf("redis detail missing value:\n%s", redisDetail)
+	redisDetailBody := getPage(t, ts.URL+envPath+"/browse/redis?pattern="+url.QueryEscape(redisName+":*")+"&key="+url.QueryEscape(scopedKey))
+	redisDetailPage := requirePage(t, redisDetailBody, "RedisBrowsePage")
+	redisDetail := decodeProp[struct {
+		Selected  string
+		ValueType string
+		Entries   []struct {
+			Field string
+			Value string
+		}
+	}](t, redisDetailPage, "v")
+	if redisDetail.Selected != scopedKey || len(redisDetail.Entries) == 0 || redisDetail.Entries[0].Value != "ok-value" {
+		t.Errorf("redis detail props = %+v", redisDetail)
 	}
 
 	// 4. S3 browser lists and previews objects with the environment's key.
-	s3List := getPage(t, ts.URL+envPath+"/browse/s3")
-	if !strings.Contains(s3List, "hello.txt") || !strings.Contains(s3List, s3Bucket) {
-		t.Errorf("s3 list page missing object/bucket:\n%s", s3List)
+	s3ListBody := getPage(t, ts.URL+envPath+"/browse/s3")
+	s3ListPage := requirePage(t, s3ListBody, "S3BrowsePage")
+	s3List := decodeProp[struct {
+		Bucket  string
+		Objects []struct {
+			Key string
+		}
+	}](t, s3ListPage, "v")
+	if s3List.Bucket != s3Bucket || len(s3List.Objects) != 1 || s3List.Objects[0].Key != "hello.txt" {
+		t.Errorf("s3 list props = %+v", s3List)
 	}
-	s3Object := getPage(t, ts.URL+envPath+"/browse/s3?key=hello.txt")
-	if !strings.Contains(s3Object, "hello s3 object") || !strings.Contains(s3Object, "text/plain") {
-		t.Errorf("s3 object page missing preview:\n%s", s3Object)
+	s3ObjectBody := getPage(t, ts.URL+envPath+"/browse/s3?key=hello.txt")
+	s3ObjectPage := requirePage(t, s3ObjectBody, "S3BrowsePage")
+	s3Object := decodeProp[struct {
+		Preview     string
+		ContentType string
+		HasPreview  bool
+	}](t, s3ObjectPage, "v")
+	if !s3Object.HasPreview || !strings.Contains(s3Object.Preview, "hello s3 object") || s3Object.ContentType != "text/plain" {
+		t.Errorf("s3 object props = %+v", s3Object)
 	}
 
 	// 5. Workspace Shared services catalog lists all resources with links.
-	wsPage := getPage(t, ts.URL+"/workspaces/acme-browse")
-	if !strings.Contains(wsPage, "/workspaces/acme-browse/shared") {
-		t.Errorf("workspace page missing shared services link")
+	wsPageBody := getPage(t, ts.URL+"/workspaces/acme-browse")
+	wsPage := requirePage(t, wsPageBody, "WorkspacePage")
+	if !strings.Contains(propJSON(t, wsPage, "apps"), "backend") {
+		t.Errorf("workspace page apps prop missing backend: %s", propJSON(t, wsPage, "apps"))
 	}
-	shared := getPage(t, ts.URL+"/workspaces/acme-browse/shared")
-	for _, want := range []string{
-		"PostgreSQL", "Redis", "S3", pgName, redisName, s3Bucket,
-		envPath + "/browse/postgres", envPath + "/browse/redis", envPath + "/browse/s3",
-	} {
-		if !strings.Contains(shared, want) {
-			t.Errorf("shared services page missing %q", want)
+	sharedBody := getPage(t, ts.URL+"/workspaces/acme-browse/shared")
+	sharedPage := requirePage(t, sharedBody, "SharedServicesPage")
+	shared := decodeProp[struct {
+		Workspace string
+		Services  []struct {
+			Kind      string
+			Name      string
+			EnvURL    string
+			BrowseURL string
 		}
+	}](t, sharedPage, "view")
+	if shared.Workspace != "acme-browse" || len(shared.Services) != 3 {
+		t.Fatalf("shared services props = %+v", shared)
+	}
+	wantServices := map[string]struct{ name, browse string }{
+		"postgres": {pgName, envPath + "/browse/postgres"},
+		"redis":    {redisName, envPath + "/browse/redis"},
+		"s3":       {s3Bucket, envPath + "/browse/s3"},
+	}
+	for _, svc := range shared.Services {
+		want, ok := wantServices[svc.Kind]
+		if !ok || svc.Name != want.name || svc.BrowseURL != want.browse || svc.EnvURL != envPath {
+			t.Errorf("shared service = %+v, want %+v", svc, want)
+		}
+		delete(wantServices, svc.Kind)
+	}
+	if len(wantServices) != 0 {
+		t.Errorf("shared services missing kinds %v", wantServices)
 	}
 
 	// 6. Environments without a resource of that kind get 404.

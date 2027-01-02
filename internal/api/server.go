@@ -109,6 +109,7 @@ func (s *Server) Routes() http.Handler {
 	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes, s.auth, s.settings)
 	ui := chi.NewRouter()
 	ui.Use(s.uiAuth)
+	ui.Use(web.InertiaMiddleware)
 	wh.Mount(ui)
 	wh.MountOnboarding(ui)
 	r.Mount("/", ui)

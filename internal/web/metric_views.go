@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/metrics"
 )
 
@@ -63,5 +64,5 @@ func (h *Handler) metricDetail(w http.ResponseWriter, r *http.Request) {
 			view.HasData = true
 		}
 	}
-	render(r, w, MetricDetailPage(h.chrome(r), view))
+	h.renderPage(r, w, "MetricDetailPage", view.Title+" · "+view.Env, "workspaces", false, httpx.Props{"v": view})
 }

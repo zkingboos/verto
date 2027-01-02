@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
@@ -23,7 +24,7 @@ func (h *Handler) newEnvironmentForm(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, NewEnvironmentForm(h.chrome(r), wsName, appName))
+	h.renderPage(r, w, "NewEnvironmentForm", "New environment", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName})
 }
 
 func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +51,7 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 	if namespace == "" {
 		namespace = wsName + "-" + name
 	}
-	render(r, w, ConfirmEnvironment(h.chrome(r), wsName, appName, name, mode, namespace))
+	h.renderPage(r, w, "ConfirmEnvironment", "Confirm environment", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "name": name, "mode": mode, "namespace": namespace})
 }
 
 func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +205,7 @@ func (h *Handler) confirmRemoveEnvironment(w http.ResponseWriter, r *http.Reques
 			view.Integrations = append(view.Integrations, IntegrationView{Kind: in.Kind, ExternalID: in.ExternalID, Value: in.Value})
 		}
 	}
-	render(r, w, RemoveEnvironment(h.chrome(r), wsName, appName, envName, view))
+	h.renderPage(r, w, "RemoveEnvironment", "Remove "+envName, "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "view": view})
 }
 
 func (h *Handler) removeEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +299,7 @@ func (h *Handler) domainForm(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, DomainForm(h.chrome(r), wsName, appName, envName, envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)))
+	h.renderPage(r, w, "DomainForm", "Add domain", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "autoHost": envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)})
 }
 
 func (h *Handler) previewDomain(w http.ResponseWriter, r *http.Request) {
@@ -320,7 +321,7 @@ func (h *Handler) previewDomain(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	render(r, w, ConfirmDomain(h.chrome(r), wsName, appName, envName, host, path, autoHost))
+	h.renderPage(r, w, "ConfirmDomain", "Confirm domain", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "host": host, "path": path, "autoHost": autoHost})
 }
 
 func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
@@ -374,7 +375,7 @@ func (h *Handler) confirmDeleteDomain(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	render(r, w, ConfirmDeleteDomain(h.chrome(r), wsName, appName, envName, deploy.UUIDString(dom.ID), dom.Host, dom.Path))
+	h.renderPage(r, w, "ConfirmDeleteDomain", "Remove domain", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "id": deploy.UUIDString(dom.ID), "host": dom.Host, "path": dom.Path})
 }
 
 func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {

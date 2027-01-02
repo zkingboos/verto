@@ -17,7 +17,7 @@ GitHub Actions (build + test + push image)
         ▼
 ┌─────────────────────────────┐
 │  CENTRAL (verto serve)      │──► Postgres (queue, workspaces, apps, events)
-│  chi + sqlc + goose + templ │
+│  chi+sqlc+goose+Inertia UI  │
 └──────────────┬──────────────┘
                │  outbound long-poll (the agent dials out)
                ▼
@@ -40,7 +40,7 @@ provisioner, each integration) and the UI says so.
 
 ## Run the local demo
 
-Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose`/`templ` in `~/go/bin` optional, only to regenerate code). The k3d demo additionally needs `k3d` and `kubectl`.
+Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose` in `~/go/bin` optional, only to regenerate code); Node 22+ only to rebuild the frontend (the built assets are committed and embedded in the binary). The k3d demo additionally needs `k3d` and `kubectl`.
 
 ```bash
 ./scripts/demo.sh
@@ -604,7 +604,7 @@ internal/
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state cookies
-  web/              templ UI: layout, workspaces, apps, environments (health/domains/access/integrations/variables/secrets/metrics/removal/pods/browsers), workspace Health dependency map, clusters, deploy, shared services
+  web/              Inertia + React UI (Tailwind, built assets embedded): workspaces, apps, environments (health/domains/access/integrations/variables/secrets/metrics/removal/pods/browsers), workspace Health dependency map, clusters, deploy, shared services
   agentrpc/         agent command types + central queue/result helpers
   browser/          built-in PostgreSQL SQL console, Redis key/value and S3 object browsers
   agent/            long-poll + kubectl apply/set image/rollout + dry-run
@@ -613,6 +613,7 @@ db/
   migrations/       goose (embedded in the binary, runs at boot)
   query/            sqlc queries
 examples/dev/       example recipe + manifests (dev)
+frontend/           React pages + Tailwind styles (Vite build → internal/web/dist)
 examples/k3d/       example recipe for the k3d demo (public image)
 scripts/            demo.sh (integration test) + demo-k3d.sh (two real clusters)
 docs/               design + UI mock
@@ -623,7 +624,7 @@ docs/               design + UI mock
 - **Zero raw SQL in Go**: every query goes through `sqlc` (`db/query/*.sql` → `sqlc generate`). Migrations via `goose`.
 - **Plain kubectl, no Helm**: the recipe is raw YAML manifests.
 - **Agent outbound only**: no inbound port on the cluster.
-- **Server-rendered UI (templ)**, no Node/WASM, fetch-in-time polling.
+- **React + Inertia + Tailwind UI**: Vite builds the client into embedded assets served by the Go binary; single binary, no Node runtime, no WASM, fetch-in-time polling.
 
 ## Next phases
 
