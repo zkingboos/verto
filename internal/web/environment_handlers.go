@@ -237,7 +237,7 @@ func (h *Handler) removeEnvironment(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, fmt.Errorf("provisioned data: %w", err))
 		}
 	}
-	if err := h.integ.Teardown(ctx, env.ID); err != nil {
+	if err := h.integ.TeardownForWorkspace(ctx, env.ID, wsName); err != nil {
 		errs = append(errs, fmt.Errorf("integrations: %w", err))
 	}
 	if len(errs) > 0 {

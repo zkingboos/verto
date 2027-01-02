@@ -8,12 +8,34 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
 
 // DefaultTeamSlug is used when no explicit team override is configured.
 const DefaultTeamSlug = "verto"
+
+var validSlugRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9_-]*[a-z0-9])?$`)
+
+// validateSlug trims and validates a Sentry/GlitchTip path segment (org, team,
+// or project slug), rejecting empty values, path separators, "..", query/hash
+// delimiters, or characters outside [a-z0-9_-].
+func validateSlug(raw, kind string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", fmt.Errorf("sentry %s slug is empty", kind)
+	}
+	if strings.ContainsAny(s, `/\?#%`) || strings.Contains(s, "..") {
+		return "", fmt.Errorf("sentry %s slug %q contains invalid path characters", kind, s)
+	}
+	s = strings.ToLower(s)
+	if len(s) > 63 || !validSlugRE.MatchString(s) {
+		return "", fmt.Errorf("sentry %s slug %q is invalid (must match [a-z0-9_-], max 63 chars)", kind, s)
+	}
+	return s, nil
+}
 
 // GlitchTip provisions one project per environment and returns its
 // Sentry-compatible DSN, using the Sentry/GlitchTip API (/api/0).
@@ -190,10 +212,14 @@ func (g *GlitchTip) EnsureOrganization(ctx context.Context, slug string) (string
 }
 
 func (g *GlitchTip) findTeam(ctx context.Context, org, teamSlug string) (string, error) {
+	org, err := validateSlug(org, "organization")
+	if err != nil {
+		return "", err
+	}
 	var teams []struct {
 		Slug string `json:"slug"`
 	}
-	if _, err := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/organizations/%s/teams/", org), nil, &teams); err != nil {
+	if _, err := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/organizations/%s/teams/", url.PathEscape(org)), nil, &teams); err != nil {
 		return "", err
 	}
 	for _, t := range teams {
@@ -210,7 +236,15 @@ func (g *GlitchTip) EnsureTeam(ctx context.Context, org, teamSlug string) (strin
 	if !g.Enabled() {
 		return "", ErrGlitchTipNotConfigured
 	}
+	org, err := validateSlug(org, "organization")
+	if err != nil {
+		return "", err
+	}
 	teamSlug = slugify(teamSlug, DefaultTeamSlug)
+	teamSlug, err = validateSlug(teamSlug, "team")
+	if err != nil {
+		return "", err
+	}
 	existing, err := g.findTeam(ctx, org, teamSlug)
 	if err != nil {
 		return "", err
@@ -221,7 +255,7 @@ func (g *GlitchTip) EnsureTeam(ctx context.Context, org, teamSlug string) (strin
 	var created struct {
 		Slug string `json:"slug"`
 	}
-	status, err := g.do(ctx, http.MethodPost, fmt.Sprintf("/api/0/organizations/%s/teams/", org), map[string]string{
+	status, err := g.do(ctx, http.MethodPost, fmt.Sprintf("/api/0/organizations/%s/teams/", url.PathEscape(org)), map[string]string{
 		"name": teamSlug,
 		"slug": teamSlug,
 	}, &created)
@@ -253,11 +287,23 @@ func (g *GlitchTip) EnsureProjectForWorkspace(ctx context.Context, workspace, na
 		if err != nil {
 			return Project{}, err
 		}
+	} else {
+		var err error
+		org, err = validateSlug(org, "organization")
+		if err != nil {
+			return Project{}, err
+		}
 	}
 	team := g.Team
 	if team == "" {
 		var err error
 		team, err = g.EnsureTeam(ctx, org, DefaultTeamSlug)
+		if err != nil {
+			return Project{}, err
+		}
+	} else {
+		var err error
+		team, err = validateSlug(team, "team")
 		if err != nil {
 			return Project{}, err
 		}
@@ -279,7 +325,15 @@ func (g *GlitchTip) EnsureProject(ctx context.Context, name string) (Project, er
 }
 
 func (g *GlitchTip) ensureProjectIn(ctx context.Context, org, team, name string) (Project, error) {
-	path := fmt.Sprintf("/api/0/teams/%s/%s/projects/", org, team)
+	org, err := validateSlug(org, "organization")
+	if err != nil {
+		return Project{}, err
+	}
+	team, err = validateSlug(team, "team")
+	if err != nil {
+		return Project{}, err
+	}
+	path := fmt.Sprintf("/api/0/teams/%s/%s/projects/", url.PathEscape(org), url.PathEscape(team))
 	var created struct {
 		ID   any    `json:"id"`
 		Slug string `json:"slug"`
@@ -294,7 +348,7 @@ func (g *GlitchTip) ensureProjectIn(ctx context.Context, org, team, name string)
 			Slug string `json:"slug"`
 			Name string `json:"name"`
 		}
-		if _, lerr := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/organizations/%s/projects/", org), nil, &projects); lerr != nil {
+		if _, lerr := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/organizations/%s/projects/", url.PathEscape(org)), nil, &projects); lerr != nil {
 			return Project{}, err
 		}
 		for _, p := range projects {
@@ -312,9 +366,13 @@ func (g *GlitchTip) ensureProjectIn(ctx context.Context, org, team, name string)
 	if slug == "" {
 		slug = name
 	}
+	slug, err = validateSlug(slug, "project")
+	if err != nil {
+		return Project{}, err
+	}
 
 	var keys []json.RawMessage
-	if _, err := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/projects/%s/%s/keys/", org, slug), nil, &keys); err != nil {
+	if _, err := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/projects/%s/%s/keys/", url.PathEscape(org), url.PathEscape(slug)), nil, &keys); err != nil {
 		return Project{}, err
 	}
 	dsn := extractDSN(keys)
@@ -382,21 +440,81 @@ var (
 )
 
 // DeleteProject deletes the project with the given slug under the configured
-// org, ignoring a missing one. An empty slug is a no-op.
+// org, ignoring a missing one. When g.Org is empty (auto-provision mode), it
+// resolves the owning organization by listing accessible organizations and
+// their projects so teardown does not leak auto-provisioned projects.
 func (g *GlitchTip) DeleteProject(ctx context.Context, slug string) error {
-	return g.DeleteProjectIn(ctx, g.Org, slug)
-}
-
-// DeleteProjectIn deletes the project with the given slug inside org, ignoring
-// a missing one. Empty org or slug is a no-op.
-func (g *GlitchTip) DeleteProjectIn(ctx context.Context, org, slug string) error {
-	if slug == "" || org == "" {
+	if slug == "" {
 		return nil
 	}
 	if !g.Enabled() {
 		return ErrGlitchTipNotConfigured
 	}
-	status, err := g.do(ctx, http.MethodDelete, fmt.Sprintf("/api/0/projects/%s/%s/", org, slug), nil, nil)
+	validSlug, err := validateSlug(slug, "project")
+	if err != nil {
+		return err
+	}
+	if g.Org != "" {
+		return g.DeleteProjectIn(ctx, g.Org, validSlug)
+	}
+	org, err := g.findOrgForProject(ctx, validSlug)
+	if err != nil {
+		return err
+	}
+	if org == "" {
+		return nil
+	}
+	return g.DeleteProjectIn(ctx, org, validSlug)
+}
+
+func (g *GlitchTip) findOrgForProject(ctx context.Context, slug string) (string, error) {
+	var orgs []struct {
+		Slug string `json:"slug"`
+	}
+	if _, err := g.do(ctx, http.MethodGet, "/api/0/organizations/", nil, &orgs); err != nil {
+		return "", err
+	}
+	for _, o := range orgs {
+		orgSlug, err := validateSlug(o.Slug, "organization")
+		if err != nil {
+			continue
+		}
+		var projects []struct {
+			Slug string `json:"slug"`
+		}
+		if _, err := g.do(ctx, http.MethodGet, fmt.Sprintf("/api/0/organizations/%s/projects/", url.PathEscape(orgSlug)), nil, &projects); err != nil {
+			return "", err
+		}
+		for _, p := range projects {
+			if strings.EqualFold(p.Slug, slug) {
+				return orgSlug, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// DeleteProjectIn deletes the project with the given slug inside org, ignoring
+// a missing one. Empty slug is a no-op; empty org falls back to DeleteProject.
+func (g *GlitchTip) DeleteProjectIn(ctx context.Context, org, slug string) error {
+	if slug == "" {
+		return nil
+	}
+	if !g.Enabled() {
+		return ErrGlitchTipNotConfigured
+	}
+	if org == "" {
+		return g.DeleteProject(ctx, slug)
+	}
+	validOrg, err := validateSlug(org, "organization")
+	if err != nil {
+		return err
+	}
+	validSlug, err := validateSlug(slug, "project")
+	if err != nil {
+		return err
+	}
+	status, err := g.do(ctx, http.MethodDelete, fmt.Sprintf("/api/0/projects/%s/%s/", url.PathEscape(validOrg), url.PathEscape(validSlug)), nil, nil)
 	if err != nil && status != http.StatusNotFound {
 		return err
 	}

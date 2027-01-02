@@ -226,10 +226,17 @@ func (s *Service) Integrations(ctx context.Context, envID pgtype.UUID) ([]store.
 }
 
 // Teardown removes the environment's external integration resources: the
-// Cloudflare Access application (when one was created) and the GlitchTip
+// Cloudflare Access application (when one was created) and the Sentry/GlitchTip
 // project (when one was provisioned). Missing resources are ignored so it is
 // safe to retry; all failures are joined.
 func (s *Service) Teardown(ctx context.Context, envID pgtype.UUID) error {
+	return s.TeardownForWorkspace(ctx, envID, "")
+}
+
+// TeardownForWorkspace removes external integration resources for an
+// environment, using the workspace slug to derive the Sentry/GlitchTip org
+// directly when no explicit org override is configured.
+func (s *Service) TeardownForWorkspace(ctx context.Context, envID pgtype.UUID, workspace string) error {
 	var errs []error
 	if s.cloudflare(ctx).Enabled() {
 		pol, err := s.AccessPolicy(ctx, envID)
@@ -241,17 +248,28 @@ func (s *Service) Teardown(ctx context.Context, envID pgtype.UUID) error {
 			}
 		}
 	}
-	if s.glitchtip(ctx).Enabled() {
+	gt := s.glitchtip(ctx)
+	if gt.Enabled() {
 		ints, err := s.Integrations(ctx, envID)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("load integrations: %w", err))
 		} else {
+			effectiveOrg := gt.Org
+			if effectiveOrg == "" && workspace != "" {
+				effectiveOrg = slugify(workspace, "")
+			}
 			for _, in := range ints {
 				if in.Kind != "glitchtip" || in.ExternalID == "" {
 					continue
 				}
-				if err := s.glitchtip(ctx).DeleteProject(ctx, in.ExternalID); err != nil {
-					errs = append(errs, fmt.Errorf("delete glitchtip project %s: %w", in.ExternalID, err))
+				var derr error
+				if effectiveOrg != "" {
+					derr = gt.DeleteProjectIn(ctx, effectiveOrg, in.ExternalID)
+				} else {
+					derr = gt.DeleteProject(ctx, in.ExternalID)
+				}
+				if derr != nil {
+					errs = append(errs, fmt.Errorf("delete sentry/glitchtip project %s: %w", in.ExternalID, derr))
 				}
 			}
 		}

@@ -321,3 +321,87 @@ func TestGlitchTipOptionalOverridesSkipAutoCreate(t *testing.T) {
 		t.Errorf("project = %+v", proj)
 	}
 }
+
+func TestGlitchTipRejectsPathTraversalSlugs(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		t.Errorf("unexpected outbound request %s %s for invalid slug", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	bad := []string{"../admin", "org/sub", `org\sub`, "org?x=1", "org#frag", "org%2fsub", "foo..bar"}
+	for _, s := range bad {
+		gt := NewGlitchTip(srv.URL, "master-token", s, "verto")
+		if _, err := gt.EnsureProjectForWorkspace(context.Background(), "ws", "proj"); err == nil {
+			t.Errorf("EnsureProjectForWorkspace with org=%q: expected error", s)
+		}
+		gtTeam := NewGlitchTip(srv.URL, "master-token", "acme", s)
+		if _, err := gtTeam.EnsureProjectForWorkspace(context.Background(), "ws", "proj"); err == nil {
+			t.Errorf("EnsureProjectForWorkspace with team=%q: expected error", s)
+		}
+		gtDel := NewGlitchTip(srv.URL, "master-token", "acme", "verto")
+		if err := gtDel.DeleteProject(context.Background(), s); err == nil {
+			t.Errorf("DeleteProject with slug=%q: expected error", s)
+		}
+		if err := gtDel.DeleteProjectIn(context.Background(), s, "proj"); err == nil {
+			t.Errorf("DeleteProjectIn with org=%q: expected error", s)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Errorf("expected 0 outbound HTTP calls for invalid slugs, got %d", hits.Load())
+	}
+}
+
+func TestGlitchTipDeleteProjectAutoProvisionMode(t *testing.T) {
+	var deleted atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/":
+			_, _ = w.Write([]byte(`[{"slug":"other-org"},{"slug":"acme-ws"}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/other-org/projects/":
+			_, _ = w.Write([]byte(`[{"slug":"unrelated"}]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/acme-ws/projects/":
+			_, _ = w.Write([]byte(`[{"slug":"acme-ws-api-staging"}]`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/0/projects/acme-ws/acme-ws-api-staging/":
+			deleted.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	// Empty Org simulates auto-provision mode.
+	gt := NewGlitchTip(srv.URL, "master-token", "", "")
+	if err := gt.DeleteProject(context.Background(), "acme-ws-api-staging"); err != nil {
+		t.Fatalf("DeleteProject in auto-provision mode: %v", err)
+	}
+	if deleted.Load() != 1 {
+		t.Errorf("deleted = %d, want 1", deleted.Load())
+	}
+}
+
+func TestGlitchTipDeleteProjectInExplicitOrg(t *testing.T) {
+	var deleted atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && r.URL.Path == "/api/0/projects/acme-ws/acme-ws-api-prod/" {
+			deleted.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	gt := NewGlitchTip(srv.URL, "master-token", "", "")
+	if err := gt.DeleteProjectIn(context.Background(), "acme-ws", "acme-ws-api-prod"); err != nil {
+		t.Fatalf("DeleteProjectIn: %v", err)
+	}
+	if deleted.Load() != 1 {
+		t.Errorf("deleted = %d, want 1", deleted.Load())
+	}
+}
