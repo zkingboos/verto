@@ -72,7 +72,7 @@ func TestWorkspaceGitHubOrgsAndAvatarFlow(t *testing.T) {
 
 	// Seed cluster and managed domain.
 	postForm(t, tsOpen.URL, "/clusters", url.Values{"cluster": {"cluster-a"}}, "vt_")
-	postForm(t, tsOpen.URL, "/settings/domains", url.Values{"host": {"*.acme.example.com"}, "provider": {"manual"}}, "")
+	postForm(t, tsOpen.URL, "/settings/domains", url.Values{"host": {"*.acme.example.com"}}, "")
 
 	resp, err := http.Get(tsOpen.URL + "/github/orgs")
 	if err != nil {

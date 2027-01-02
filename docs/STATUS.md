@@ -76,6 +76,6 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
 ## Next steps
 
 - **Cloudflare DNS SaaS via OAuth2** — documented plan (see README
-  "Cloudflare DNS SaaS (planned)"); `managed_domains.provider` is the hook.
+  "Cloudflare DNS SaaS (planned)"); the domains registry carries no provider field until then.
 - **Tag `v1`** for the GitHub Action once validated, then pin
   `uses: zkingboos/verto@v1` in production workflows.

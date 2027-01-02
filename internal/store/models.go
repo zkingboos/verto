@@ -160,8 +160,6 @@ type EnvironmentVariable struct {
 type ManagedDomain struct {
 	ID        pgtype.UUID
 	Host      string
-	Cluster   string
-	Provider  string
 	CreatedAt pgtype.Timestamptz
 }
 
