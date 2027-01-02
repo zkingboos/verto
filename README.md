@@ -30,6 +30,14 @@ GitHub Actions (build + test + push image)
 └─────────────────────────────┘
 ```
 
+## Configuration
+
+All configuration is environment variables on the process (central or agent),
+grouped by feature in [`.env.example`](.env.example) with commented defaults —
+use it as the deploy checklist. Nothing is required to boot: unset variables
+disable the matching feature (GitHub login, GitHub recipe source, each
+provisioner, each integration) and the UI says so.
+
 ## Run the local demo
 
 Prerequisites: Docker, Go 1.26+ (`sqlc`/`goose`/`templ` in `~/go/bin` optional, only to regenerate code). The k3d demo additionally needs `k3d` and `kubectl`.
@@ -143,19 +151,8 @@ migrate their DNS flow onto Verto:
 ### Managed provisioning
 
 Configure the admin endpoints once on the central (empty = provisioner
-disabled):
-
-```bash
-VERTO_PG_ADMIN_DSN="postgres://admin:***@pg-host:5432/postgres"  # CREATEDB+CREATEROLE
-VERTO_REDIS_ADMIN_URL="redis-host:6379"
-VERTO_GARAGE_ADMIN_URL="http://garage-admin:3903"                # Garage Admin API v2
-VERTO_GARAGE_ADMIN_TOKEN="***"                                   # admin bearer token
-VERTO_S3_ENDPOINT="https://s3.example.com"                       # S3 API apps use
-VERTO_S3_REGION="garage"
-# optional: hosts apps actually use (default: the admin endpoints' host;
-# S3 endpoint defaults to http://<Garage admin host>:3900, region to "garage")
-VERTO_PG_PUBLIC_HOST=... VERTO_REDIS_PUBLIC_HOST=...
-```
+disabled) — the variables and their defaults are in [`.env.example`](.env.example)
+under **managed provisioning**.
 
 When an environment is created, the central provisions (idempotently):
 
@@ -192,15 +189,10 @@ In production configure the GitHub App instead — the central reads
 commit (`ref=<sha>`), with no clone and no disk, caching contents and
 revalidating with `If-None-Match` (304 = no re-download):
 
-```bash
-VERTO_GITHUB_APP_ID=123456 \
-VERTO_GITHUB_APP_PRIVATE_KEY_FILE=/etc/verto/github-app.pem  # RSA PKCS#1 or PKCS#8
-# optional: pin an installation; empty resolves it per repo via /repos/{repo}/installation
-VERTO_GITHUB_INSTALLATION_ID=...
-# dev alternative to a GitHub App (static token, no JWT exchange)
-VERTO_GITHUB_TOKEN=...
-VERTO_GITHUB_API_URL=https://api.github.com   # override for tests/GH Enterprise
-```
+The source is configured with the **recipes from GitHub** variables in
+[`.env.example`](.env.example) (GitHub App with ephemeral installation tokens,
+or a static token as a dev alternative; an API URL override covers tests and
+GitHub Enterprise).
 
 The app exchanges a short-lived RS256 JWT for ephemeral installation tokens
 (cached until shortly before expiry) and authenticates every Contents API call
@@ -268,23 +260,10 @@ the action outputs; `actionlint` checks the workflow statically.
 All integrations are configured once on the central; an unset variable simply
 disables that integration (the UI keeps working and says so).
 
-```bash
-# Cloudflare Access (Zero Trust) — one self-hosted Access app + allow policy per environment
-VERTO_CF_ACCOUNT_ID=...
-VERTO_CF_API_TOKEN=...
-VERTO_CF_API_URL=https://api.cloudflare.com/client/v4   # override for tests
-VERTO_CF_IDP_GITHUB=...   # Cloudflare Identity Provider id for GitHub login
-VERTO_CF_IDP_GOOGLE=...   # Cloudflare Identity Provider id for Google login
-
-# GlitchTip (Sentry-compatible) — one project per environment, DSN injected into deploys
-VERTO_GLITCHTIP_URL=https://glitchtip.example.com
-VERTO_GLITCHTIP_TOKEN=...
-VERTO_GLITCHTIP_ORG=acme
-VERTO_GLITCHTIP_TEAM=verto
-
-# VictoriaMetrics (Prometheus-compatible query API) for the environment metrics panel
-VERTO_VM_URL=http://victoria-metrics:8428
-```
+Each integration has its own variables in [`.env.example`](.env.example)
+under **per-environment integrations** (Cloudflare Access account/token +
+optional identity provider ids, GlitchTip URL/token/org/team, VictoriaMetrics
+URL); an unset group simply disables that card in the UI.
 
 - **Cloudflare Access**: each environment's page has an **Access** card and a
   configure form (preview → confirm) to choose `public` (no protection,
@@ -318,14 +297,9 @@ and the claimed deploy job carries `SENTRY_DSN` and resolved
 The browser UI is protected by GitHub OAuth when these are set on the central
 (empty = open UI, dev only):
 
-```bash
-VERTO_GITHUB_OAUTH_CLIENT_ID=...
-VERTO_GITHUB_OAUTH_CLIENT_SECRET=...
-VERTO_AUTH_SECRET=...                        # HMAC key for session/state cookies (e.g. openssl rand -hex 32)
-VERTO_GITHUB_OAUTH_REDIRECT_URL=https://verto.example.com/oauth/callback  # optional; derived from request when empty
-VERTO_GITHUB_OAUTH_URL=https://github.com    # override for tests/GH Enterprise
-VERTO_GITHUB_ALLOWED_ORGS=acme,partner       # comma-separated org logins; empty = any GitHub user
-```
+The client credentials, the HMAC `VERTO_AUTH_SECRET` and the optional
+organization allow list are the **UI: GitHub OAuth login** variables in
+[`.env.example`](.env.example).
 
 - Unauthenticated UI requests redirect to `/login`; **Sign in with GitHub**
   starts the OAuth authorization-code flow (`read:user read:org` scope) with
