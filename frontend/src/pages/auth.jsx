@@ -1,27 +1,43 @@
 import { Head } from "@inertiajs/react";
-import { btnBase, btnPrimary, ErrBanner } from "../components";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrBanner, GitHubMark, LogoMark } from "../components";
 
 export function LoginPage({ errorMessage = "", authURL = "/auth/github" }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas p-6 text-ink">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background bg-grid p-6">
       <Head title="Sign in" />
-      <div className="w-full max-w-md rounded-xl border border-line bg-white p-6 shadow-sm">
-        <div className="mb-5 flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-[17px] font-extrabold text-white">
-            V
-          </span>
-          <b className="text-base text-ink">Verto</b>
-        </div>
-        <h3 className="mb-2 text-lg font-semibold">Sign in to Verto</h3>
-        <p className="mb-4 text-sm text-dim">
-          Use your GitHub account to continue. Access is restricted to members of the configured
-          organizations.
-        </p>
-        {errorMessage ? <ErrBanner className="mb-3">{errorMessage}</ErrBanner> : null}
-        <a className={btnBase + " " + btnPrimary} href={authURL}>
-          Sign in with GitHub
-        </a>
-      </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-48 left-1/2 h-[480px] w-[720px] -translate-x-1/2 rounded-full bg-primary/15 blur-3xl"
+      />
+      <Card className="relative w-full max-w-sm gap-6 py-6 shadow-lg ring-border/80">
+        <CardHeader className="gap-4 px-6">
+          <div className="flex items-center gap-2.5">
+            <LogoMark />
+            <span className="text-base font-semibold tracking-tight">Verto</span>
+          </div>
+          <div className="grid gap-1.5">
+            <CardTitle className="text-xl font-semibold tracking-tight">Sign in to Verto</CardTitle>
+            <CardDescription>
+              Use your GitHub account to continue. Access is restricted to members of the configured
+              organizations.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="grid gap-4 px-6">
+          {errorMessage ? <ErrBanner>{errorMessage}</ErrBanner> : null}
+          <Button asChild size="lg" className="w-full">
+            <a href={authURL}>
+              <GitHubMark />
+              Sign in with GitHub
+            </a>
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            lightweight deploy · central + agent
+          </p>
+        </CardContent>
+      </Card>
     </div>
   );
 }
