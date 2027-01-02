@@ -610,7 +610,7 @@ export function ServicesPage({
       ) : null}
 
       <Tabs value={filter} onValueChange={setFilter} className="mb-4">
-        <TabsList>
+        <TabsList className="max-w-full justify-start overflow-x-auto [&>*]:shrink-0">
           <TabsTrigger value="all">All ({providers.length})</TabsTrigger>
           <TabsTrigger value="external">
             <Cloud className="mr-1.5 size-3.5" />
@@ -637,7 +637,7 @@ export function ServicesPage({
             an in-cluster service backed by a Kubernetes Secret.
           </Empty>
         ) : (
-          <Table>
+          <Table className="min-w-[56rem]">
             <TableHeader>
               <TableRow>
                 <TableHead>name</TableHead>

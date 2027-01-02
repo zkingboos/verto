@@ -194,7 +194,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
               )}
             />
             <Dot tone={ag.Online ? "ok" : "warn"} />
-            <span className="font-mono text-[15px] font-semibold tracking-tight text-foreground">
+            <span className="min-w-0 font-mono text-[15px] font-semibold tracking-tight [overflow-wrap:anywhere] text-foreground">
               {ag.Cluster}
             </span>
           </div>
@@ -259,7 +259,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 
               {nodes.length > 0 ? (
                 <div className="space-y-1.5">
-                  <Table>
+                  <Table className="min-w-[44rem]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>node</TableHead>
@@ -314,7 +314,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 
               {workloads.length > 0 ? (
                 <div className="space-y-1.5">
-                  <Table>
+                  <Table className="min-w-[32rem]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>workload</TableHead>
@@ -350,7 +350,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 
               {events.length > 0 ? (
                 <div className="space-y-1.5">
-                  <Table>
+                  <Table className="min-w-[48rem]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>event</TableHead>
@@ -430,7 +430,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
                 central env vars if configured).
               </Sub>
             ) : (
-              <Table>
+              <Table className="min-w-[40rem]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>service</TableHead>

@@ -36,6 +36,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge as UIBadge } from "@/components/ui/badge";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -171,6 +172,7 @@ export function Layout({ children }) {
     can = {},
   } = props;
   const activeWs = sidebarWorkspaces.find((w) => w.Name === currentWorkspace);
+  const isMobile = useIsMobile();
 
   const online = census?.Online ?? 0;
   const total = census?.Total ?? 0;
@@ -249,10 +251,11 @@ export function Layout({ children }) {
                         </SidebarMenuButton>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent
-                        className="w-56 rounded-lg"
+                        className="w-64 max-w-[calc(100vw-1rem)] rounded-lg"
                         align="start"
-                        side="right"
+                        side={isMobile ? "bottom" : "right"}
                         sideOffset={6}
+                        collisionPadding={8}
                       >
                         <DropdownMenuLabel className="text-xs text-muted-foreground">
                           Workspaces
@@ -262,7 +265,7 @@ export function Layout({ children }) {
                             <Link href={"/workspaces/" + ws.Name} className="flex items-center gap-2">
                               <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="sm" />
                               <span className="min-w-0 flex-1 truncate font-medium">{ws.Name}</span>
-                              <span className="font-mono text-[10px] text-muted-foreground">
+                              <span className="max-w-20 truncate font-mono text-[10px] text-muted-foreground">
                                 {ws.Cluster}
                               </span>
                             </Link>
@@ -552,7 +555,7 @@ export function PageBreadcrumb({ items = [], current, children, className }) {
           </Fragment>
         ))}
         {current !== undefined && current !== null && current !== "" ? (
-          <BreadcrumbItem className="gap-2">
+          <BreadcrumbItem className="max-w-full flex-wrap gap-2">
             <BreadcrumbPage className="font-medium text-foreground">{current}</BreadcrumbPage>
             {children}
           </BreadcrumbItem>
