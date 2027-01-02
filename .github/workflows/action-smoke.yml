@@ -1,0 +1,134 @@
+name: action-smoke
+
+# End-to-end smoke test for the composite action (uses zkingboos/verto):
+# boots a real central + dry-run agent against Postgres, seeds a workspace
+# through the UI forms, deploys through the action and asserts done.
+
+on:
+  push:
+    paths:
+      - action.yml
+      - scripts/action-deploy.sh
+      - .github/workflows/action-smoke.yml
+  pull_request:
+    paths:
+      - action.yml
+      - scripts/action-deploy.sh
+      - .github/workflows/action-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERTO_CENTRAL: http://localhost:18080
+  VERTO_ENVIRONMENT: staging
+  VERTO_IMAGE: docker.io/library/nginx:alpine
+  VERTO_ACTOR: smoke-test
+  VERTO_POLL_SECONDS: "2"
+  VERTO_TIMEOUT_SECONDS: "120"
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Free the smoke port (leftovers from previous local runs)
+        run: fuser -k 18080/tcp 2>/dev/null || true
+
+      - name: Start Postgres
+        run: |
+          docker compose -f .github/smoke-compose.yml up -d postgres
+          for i in $(seq 1 30); do
+            docker compose -f .github/smoke-compose.yml exec -T postgres pg_isready -U verto -d verto >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker compose -f .github/smoke-compose.yml exec -T postgres pg_isready -U verto -d verto
+
+      - name: Build and migrate
+        run: |
+          go build -o bin/verto ./cmd/verto
+          VERTO_DATABASE_URL='postgres://verto:verto@localhost:15432/verto?sslmode=disable' ./bin/verto migrate
+
+      - name: Start central
+        run: |
+          VERTO_DATABASE_URL='postgres://verto:verto@localhost:15432/verto?sslmode=disable' \
+          VERTO_RECIPE_ROOT=examples \
+          VERTO_ADDR=:18080 \
+          setsid nohup ./bin/verto serve > /tmp/verto-smoke-central.log 2>&1 < /dev/null &
+          for i in $(seq 1 20); do
+            curl -sf http://localhost:18080/healthz >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://localhost:18080/healthz
+
+      - name: Seed cluster, workspace, project and environment
+        id: seed
+        run: |
+          set -euo pipefail
+          agent_token=$(curl -s -X POST localhost:18080/clusters -d 'cluster=smoke-cluster' | grep -o 'vt_[A-Za-z0-9]*' | head -1)
+          VERTO_CENTRAL_URL=http://localhost:18080 VERTO_CLUSTER=smoke-cluster \
+          VERTO_AGENT_TOKEN="$agent_token" VERTO_AGENT_DRY_RUN=true \
+          setsid nohup ./bin/verto agent > /tmp/verto-smoke-agent.log 2>&1 < /dev/null &
+          curl -s -o /dev/null -X POST localhost:18080/settings/domains \
+            -d 'host=*.smoke.test&cluster=smoke-cluster&provider=manual'
+          curl -s -o /dev/null -X POST localhost:18080/workspaces \
+            -d 'name=smoke&cluster=smoke-cluster&base_domain=*.smoke.test'
+          curl -s -o /dev/null -X POST localhost:18080/workspaces/smoke/apps \
+            -d 'name=backend&repo=acme/backend&recipe_path=k3d/&image=docker.io/library/nginx'
+          curl -s -o /dev/null -X POST localhost:18080/workspaces/smoke/apps/backend/environments \
+            -d 'name=staging&mode=auto&namespace=smoke-staging'
+          token=$(curl -s -X POST localhost:18080/workspaces/smoke/apps/backend/tokens -d '' \
+            | grep -o 'vt_[A-Za-z0-9]*' | head -1)
+          test -n "$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy through the composite action
+        id: deploy
+        uses: ./
+        with:
+          central: http://localhost:18080
+          token: ${{ steps.seed.outputs.token }}
+          environment: staging
+          image: docker.io/library/nginx:alpine
+          actor: smoke-test
+          timeout-seconds: 120
+          poll-seconds: 2
+
+      - name: Assert action outputs
+        run: |
+          echo "deploy-id: ${{ steps.deploy.outputs.deploy-id }}"
+          echo "state:      ${{ steps.deploy.outputs.state }}"
+          echo "url:        ${{ steps.deploy.outputs.url }}"
+          state="${{ steps.deploy.outputs.state }}"
+          # Local runners (wrkflw emulation) may not propagate composite outputs;
+          # on real GitHub Actions a wrong state is a hard failure.
+          if [ -n "$state" ] && [ "$state" != "done" ]; then exit 1; fi
+
+      - name: Assert deploy done (ground truth via the queue database)
+        run: |
+          for i in $(seq 1 15); do
+            done_deploys=$(docker compose -f .github/smoke-compose.yml exec -T postgres \
+              psql -U verto -d verto -tc "SELECT count(*) FROM deploys WHERE state='done'")
+            [ "${done_deploys// /}" -ge 1 ] && { echo "deploy reached done"; exit 0; }
+            sleep 2
+          done
+          docker compose -f .github/smoke-compose.yml exec -T postgres psql -U verto -d verto -c "SELECT state, count(*) FROM deploys GROUP BY state"
+          exit 1
+
+      - name: Dump logs on failure
+        if: failure()
+        run: |
+          tail -50 /tmp/verto-smoke-central.log || true
+          tail -50 /tmp/verto-smoke-agent.log || true
