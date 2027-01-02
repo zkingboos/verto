@@ -44,17 +44,22 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Free the smoke port (leftovers from previous local runs)
-        run: fuser -k 18080/tcp 2>/dev/null || true
-
-      - name: Start Postgres
+      - name: Free the smoke ports (leftovers from previous local runs)
         run: |
-          docker compose -f .github/smoke-compose.yml up -d postgres
+          docker ps --filter publish=15432 -q | xargs -r docker rm -f
+          fuser -k 18080/tcp 2>/dev/null || true
+
+      - name: Start Postgres (dedicated container, port 15432)
+        run: |
+          docker rm -f verto-smoke-postgres >/dev/null 2>&1 || true
+          docker run -d --name verto-smoke-postgres \
+            -e POSTGRES_USER=verto -e POSTGRES_PASSWORD=verto -e POSTGRES_DB=verto \
+            -p 15432:5432 postgres:16-alpine
           for i in $(seq 1 30); do
-            docker compose -f .github/smoke-compose.yml exec -T postgres pg_isready -U verto -d verto >/dev/null 2>&1 && break
+            docker exec verto-smoke-postgres pg_isready -U verto -d verto >/dev/null 2>&1 && break
             sleep 1
           done
-          docker compose -f .github/smoke-compose.yml exec -T postgres pg_isready -U verto -d verto
+          docker exec verto-smoke-postgres pg_isready -U verto -d verto
 
       - name: Build and migrate
         run: |
@@ -119,12 +124,12 @@ jobs:
       - name: Assert deploy done (ground truth via the queue database)
         run: |
           for i in $(seq 1 15); do
-            done_deploys=$(docker compose -f .github/smoke-compose.yml exec -T postgres \
+            done_deploys=$(docker exec verto-smoke-postgres \
               psql -U verto -d verto -tc "SELECT count(*) FROM deploys WHERE state='done'")
             [ "${done_deploys// /}" -ge 1 ] && { echo "deploy reached done"; exit 0; }
             sleep 2
           done
-          docker compose -f .github/smoke-compose.yml exec -T postgres psql -U verto -d verto -c "SELECT state, count(*) FROM deploys GROUP BY state"
+          docker exec verto-smoke-postgres psql -U verto -d verto -c "SELECT state, count(*) FROM deploys GROUP BY state"
           exit 1
 
       - name: Dump logs on failure
@@ -132,3 +137,7 @@ jobs:
         run: |
           tail -50 /tmp/verto-smoke-central.log || true
           tail -50 /tmp/verto-smoke-agent.log || true
+
+      - name: Cleanup smoke postgres
+        if: always()
+        run: docker rm -f verto-smoke-postgres >/dev/null 2>&1 || true

@@ -244,20 +244,21 @@ Outputs: `deploy-id`, `state`, `url` (central UI page) and
 no-wait mode and bad token.
 
 **Testing.** `.github/workflows/action-smoke.yml` runs the whole action
-end-to-end in CI: it boots Postgres (dedicated compose, port 15432), a real
-central and a dry-run agent, seeds workspace/project/environment through the
-UI forms, deploys **through `uses: ./`** and asserts `done` in the queue
-database. Run it locally with
-[wrkflw](https://github.com/bahdotsh/wrkflw) (no containers needed):
+end-to-end, fully containerized: a dedicated Postgres container (port 15432),
+a real central and a dry-run agent, workspace seeded through the UI forms,
+deploy **through `uses: ./`** and `done` asserted in the queue database. It
+runs in GitHub Actions on every push/PR touching the action, and locally in
+an isolated Docker container with [act](https://github.com/nektos/act):
 
 ```bash
-wrkflw run --runtime emulation .github/workflows/action-smoke.yml
+act -W .github/workflows/action-smoke.yml \
+    -P ubuntu-latest=catthehacker/ubuntu:act-latest \
+    --network host
 ```
 
-Notes from wiring it: the composite step's `env:` and outputs are not
-propagated by wrkflw's emulation, so the workflow carries the `VERTO_*` inputs
-as workflow-level `env` and asserts `done` via the queue database instead of
-the action outputs; `actionlint` checks the workflow statically.
+`actionlint` checks the workflow statically. The job container shares the
+host network, so the dedicated ports (15432/18080) keep smoke runs isolated
+from everything else; a pre-step frees them from leftovers.
 
 ### Per-environment integrations
 
