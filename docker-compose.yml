@@ -16,10 +16,14 @@ services:
 
   redis:
     image: redis:7-alpine
+    # The default user must be locked: per-environment ACL users only isolate
+    # anything when an app cannot connect unauthenticated as the admin. Point
+    # VERTO_REDIS_ADMIN_URL at redis://:verto@localhost:6379.
+    command: ["redis-server", "--requirepass", "verto"]
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "verto", "--no-auth-warning", "ping"]
       interval: 2s
       timeout: 3s
       retries: 30

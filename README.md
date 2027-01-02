@@ -170,7 +170,8 @@ under **managed provisioning**.
 When an environment is created, the central provisions (idempotently):
 
 - **Postgres**: database + login role named `<workspace>_<app>_<env>`;
-- **Redis**: ACL user scoped to the `<name>:*` key prefix;
+- **Redis**: ACL user scoped to the `<name>:*` key and channel prefix, without
+  admin/destructive commands (see below);
 - **S3/Garage**: bucket `<workspace>-<app>-<env>` and access key
   `<bucket>-app` with read/write (not owner) on that bucket only (Garage
   Admin API **v2** is required, e.g. Garage v2.6).
@@ -200,11 +201,49 @@ use Redis logical databases (`SELECT 0`…`15`) as the tenancy boundary:
 - the ACL key pattern is enforced server-side on every keyed command and works
   identically in standalone and cluster mode. This is key-level isolation on a
   shared instance (keys must stay under the `<name>:` prefix), not a separate
-  server. Note the command categories granted today (`+@all`): Redis puts
-  admin/dangerous commands such as `ACL SETUSER` and `FLUSHALL` in `+@all`,
-  which would let a credential widen its key pattern or wipe the instance —
-  excluding them (for example `-@admin -flushall -flushdb -swapdb`) is the
-  pending hardening step before this becomes a hard security boundary.
+  server.
+
+What an environment's Redis user can and cannot do (enforced by the ACL,
+proved against a real server by `TestRedisAppUserCannotEscapeOrWipe`):
+
+- **Scoped**: keys `~<name>:*` and pub/sub channels `&<name>:*`. Reading or
+  writing another environment's keys, or publishing/subscribing on its
+  channels, returns `NOPERM`. Lua scripts run under the same permissions.
+- **Removed**: the admin and destructive surface, `-@admin -@dangerous`.
+  That is `ACL SETUSER/DELUSER/...` (an app cannot widen its own pattern),
+  `FLUSHALL`, `FLUSHDB`, `SWAPDB`, `CONFIG`, `DEBUG`, `SHUTDOWN`, `SAVE`,
+  `REPLICAOF`, `MODULE`, `MIGRATE`, `RESTORE`, `MONITOR`, `SLOWLOG`, `KEYS`,
+  `SORT`, `CLIENT LIST/KILL/PAUSE`; plus server-global `FUNCTION *`,
+  `SCRIPT FLUSH/KILL/DEBUG`, `RANDOMKEY` and `PUBSUB CHANNELS/NUMPAT`.
+- **Kept**: everything BullMQ, Sidekiq, ioredis and Django clients use:
+  `INFO` (ioredis' ready check, BullMQ's version check), `CLIENT SETNAME`/
+  `SETINFO`, `SELECT`, `HELLO`, `SCAN`, streams, blocking pops, transactions,
+  `EVAL`/`EVALSHA`, `SUBSCRIBE` on the environment's own channels.
+- **Not hidden**: `SCAN` and `PUBSUB NUMSUB` are not filtered by ACL patterns
+  on Redis or Valkey, so an app can list the *names* of other environments'
+  keys (never read their values) and count subscribers on a channel name it
+  guesses. They cannot be denied without breaking Sidekiq and django-redis.
+  Use a separate server per tenant if key names are sensitive.
+- **Not prevented**: resource exhaustion (memory, a Lua script that never
+  returns) by a tenant on a shared instance.
+
+These rules are applied when an environment is created **and re-applied** to
+every already-provisioned user when central starts (then hourly, retried with
+backoff while an in-cluster agent is offline), through whichever path created
+the user: the central admin Redis, an external service provider, or the
+in-cluster agent. Users created by an older Verto with `+@all` are replaced in
+place (`ACL SETUSER ... reset ...` is atomic; open connections keep working
+under the narrower rules). Agents must run the same Verto version as central
+for in-cluster users to get the new rules. Requires Redis 7.0+ or Valkey 7.2+;
+older servers fail provisioning loudly rather than leaving `+@all`.
+
+**The admin connection must be password-protected.** ACLs only isolate anything
+if the server's `default` user is locked: with the stock passwordless default,
+an app can connect without credentials (or `AUTH default x`) and is the admin.
+Set `requirepass` (the bundled `docker-compose.yml` and the in-cluster example
+do) and put it in `VERTO_REDIS_ADMIN_URL=redis://:password@host:6379`. Verto
+logs a warning when it provisions against a server that lets unauthenticated
+clients in.
 
 Prove it locally with `./scripts/demo-provision.sh` (docker compose Postgres +
 Redis + Garage v2), or see `TestProvisionedDeployInjectsSecret`, which

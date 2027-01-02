@@ -155,6 +155,7 @@ type Querier interface {
 	// Skipped runs hold no object and do not count, so an unchanged instance never
 	// ages out its only copy; the newest backup is kept whatever N is.
 	ListPrunableBackupRuns(ctx context.Context, arg ListPrunableBackupRunsParams) ([]BackupRun, error)
+	ListRedisManagedResourcesForReconcile(ctx context.Context) ([]ListRedisManagedResourcesForReconcileRow, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
 	// Every workspace and project, for the permission editor's scope picker.
 	ListScopeTargets(ctx context.Context) ([]ListScopeTargetsRow, error)

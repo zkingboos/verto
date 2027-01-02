@@ -116,7 +116,7 @@ func DropPostgresDirect(ctx context.Context, adminDSN, name string) error {
 
 // dropRedis deletes the environment's Redis ACL user (idempotent).
 func (m *Manager) dropRedis(ctx context.Context, name string) error {
-	return DropRedisDirect(ctx, m.redis, name)
+	return DropRedisDirect(ctx, m.redisAdmin, name)
 }
 
 // DropRedisDirect deletes a Redis ACL user on adminAddr.

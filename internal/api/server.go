@@ -685,3 +685,38 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
+
+// RunRedisACLReconciler re-applies the hardened Redis ACL to every provisioned
+// user: once at startup (so environments created by an older Verto lose their
+// +@all grant without anyone redeploying), then hourly to repair drift. A
+// failed pass (for example an in-cluster agent that is offline) is retried
+// with backoff from one minute up to the hourly cadence. It blocks until ctx
+// is cancelled.
+func (s *Server) RunRedisACLReconciler(ctx context.Context) {
+	const steady = time.Hour
+	delay := time.Duration(0)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		passCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+		n, err := s.prov.ReconcileRedisACLs(passCtx)
+		cancel()
+		switch {
+		case err != nil:
+			log.Printf("redis ACL reconcile: %v", err)
+			if delay < time.Minute {
+				delay = time.Minute
+			} else if delay *= 2; delay > steady {
+				delay = steady
+			}
+		default:
+			if n > 0 {
+				log.Printf("redis ACL reconcile: re-applied %d user(s)", n)
+			}
+			delay = steady
+		}
+	}
+}
