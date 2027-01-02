@@ -41,6 +41,9 @@ type Querier interface {
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
+	// Environment lookup that also carries the workspace base domain (the
+	// automatic public hostname <project>-<environment>.<base domain>).
+	GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error)
 	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)

@@ -47,7 +47,10 @@ type CreateResult struct {
 	DeployID string
 	AppName  string
 	EnvName  string
-	State    string
+	// BaseDomain is the workspace's default domain; the automatic public
+	// hostname is <project>-<environment>.<base domain>.
+	BaseDomain string
+	State      string
 }
 
 // Create validates the token, supersedes pending jobs for the same environment and enqueues.
@@ -60,7 +63,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		return CreateResult{}, fmt.Errorf("lookup token: %w", err)
 	}
 
-	env, err := s.q.GetEnvironmentByName(ctx, store.GetEnvironmentByNameParams{AppID: tok.AppID, Name: in.EnvName})
+	env, err := s.q.GetEnvironmentByNameWithDomain(ctx, store.GetEnvironmentByNameWithDomainParams{AppID: tok.AppID, Name: in.EnvName})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return CreateResult{}, ErrUnknownEnv
@@ -90,10 +93,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 	}
 
 	return CreateResult{
-		DeployID: UUIDString(row.ID),
-		AppName:  tok.AppName,
-		EnvName:  env.Name,
-		State:    row.State,
+		DeployID:   UUIDString(row.ID),
+		AppName:    tok.AppName,
+		EnvName:    env.Name,
+		BaseDomain: env.BaseDomain,
+		State:      row.State,
 	}, nil
 }
 

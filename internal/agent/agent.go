@@ -167,11 +167,14 @@ func (a *Agent) pinImageAndRollout(ctx context.Context, job deploy.Job, fullImag
 	}
 
 	for _, d := range deploymentsIn(job.Manifests) {
-		for _, c := range d.Containers {
-			cmd := a.kubectl(ctx, "-n", job.Namespace, "set", "image",
-				"deployment/"+d.Name, c+"="+fullImage)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return fmt.Errorf("set image %s: %w: %s", d.Name, err, strings.TrimSpace(string(out)))
+		// an empty job image means the manifests' own image wins (no pinning).
+		if job.Image != "" {
+			for _, c := range d.Containers {
+				cmd := a.kubectl(ctx, "-n", job.Namespace, "set", "image",
+					"deployment/"+d.Name, c+"="+fullImage)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					return fmt.Errorf("set image %s: %w: %s", d.Name, err, strings.TrimSpace(string(out)))
+				}
 			}
 		}
 		cmd := a.kubectl(ctx, "-n", job.Namespace, "rollout", "status",

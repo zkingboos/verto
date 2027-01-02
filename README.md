@@ -228,13 +228,17 @@ deploy:
         central: https://verto.example.com
         token: ${{ secrets.VERTO_TOKEN }}   # Verto UI → project → Deploy tokens
         environment: staging
-        image: registry.example.com/acme/backend:${{ github.sha }}
+        # image: registry.example.com/acme/backend:${{ github.sha }}  # optional:
+        # pins this image at apply time (rollback without rebuild). Empty = the
+        # manifests' own image is applied as-is.
 ```
 
 By default it waits until the deploy reaches `done` (failing the step on
 `failed`/`superseded` or timeout); `wait: false` fires the deploy and returns.
-Outputs: `deploy-id`, `state` and `url` (central UI page). Extras: `sha`,
-`actor`, `timeout-seconds`, `poll-seconds`. The entrypoint
+Outputs: `deploy-id`, `state`, `url` (central UI page) and
+`environment-url` (the automatic public hostname
+`<project>-<environment>.<base domain>`). Extras: `sha`, `actor`,
+`timeout-seconds`, `poll-seconds`. The entrypoint
 (`scripts/action-deploy.sh`, bash + curl only) is covered by CI
 (`internal/action`) against fake centrals: success, failed state, timeout,
 no-wait mode and bad token.

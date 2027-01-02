@@ -53,7 +53,7 @@ ORDER BY created_at DESC LIMIT $2;
 -- Full deploy row with app/environment/workspace names, for the UI detail page.
 -- name: GetDeployDetail :one
 SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.created_at, d.updated_at,
-       a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name
+       a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name, w.base_domain
 FROM deploys d
 JOIN environments e ON e.id = d.environment_id
 JOIN apps a ON a.id = e.app_id
