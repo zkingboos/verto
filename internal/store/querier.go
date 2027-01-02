@@ -23,6 +23,7 @@ type Querier interface {
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
 	// Append-only audit trail of mutating requests.
 	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) error
+	CreateBackupRun(ctx context.Context, arg CreateBackupRunParams) (BackupRun, error)
 	CreateDeploy(ctx context.Context, arg CreateDeployParams) (CreateDeployRow, error)
 	CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (CreateDeployTokenRow, error)
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
@@ -44,16 +45,29 @@ type Querier interface {
 	DeleteGrant(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedDomain(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
+	// Keep the history table bounded: rows without a stored object expire.
+	DeleteOldBackupRuns(ctx context.Context) error
 	DeleteServiceProvider(ctx context.Context, id pgtype.UUID) error
 	DeleteSetting(ctx context.Context, key string) error
+	// Only called while holding the backup lock: nothing else can be running, so a
+	// leftover 'running' row belongs to a process that died.
+	FailInterruptedBackupRuns(ctx context.Context) error
+	// A restored queue must not replay deploys that were in flight when the backup
+	// was taken.
+	FailUnfinishedDeploys(ctx context.Context) error
 	// Invitations belong to a GitHub account id, never to a username: usernames can
 	// be renamed and taken over.
 	FindPendingInvitation(ctx context.Context, githubID int64) (UserInvitation, error)
+	FinishBackupRun(ctx context.Context, arg FinishBackupRunParams) error
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByCluster(ctx context.Context, cluster string) (Agent, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
 	GetAgentCommand(ctx context.Context, id pgtype.UUID) (AgentCommand, error)
 	GetAppByWorkspaceIDAndName(ctx context.Context, arg GetAppByWorkspaceIDAndNameParams) (App, error)
+	// Scheduled control-plane backups: configuration, run history, replica lock and
+	// the helpers a restore needs besides the raw table load.
+	GetBackupConfig(ctx context.Context) (BackupConfig, error)
+	GetBackupRun(ctx context.Context, id pgtype.UUID) (BackupRun, error)
 	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 	// Full deploy row with app/environment/workspace names, for the UI detail page.
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
@@ -71,7 +85,13 @@ type Querier interface {
 	GetInvitation(ctx context.Context, id pgtype.UUID) (UserInvitation, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
+	// The newest backup that still exists in the target.
+	GetLatestStoredBackupRun(ctx context.Context, arg GetLatestStoredBackupRunParams) (BackupRun, error)
 	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
+	// Due when no scheduled run exists, the last one is older than the interval,
+	// or the last one failed and the retry delay has passed. Uses the database
+	// clock so replicas with skewed clocks agree.
+	GetScheduledBackupDue(ctx context.Context, arg GetScheduledBackupDueParams) (bool, error)
 	GetServiceProvider(ctx context.Context, id pgtype.UUID) (ServiceProvider, error)
 	GetServiceProviderByName(ctx context.Context, name string) (ServiceProvider, error)
 	// Central-wide integration settings (interactive UI configuration). Keys are
@@ -86,6 +106,8 @@ type Querier interface {
 	HasInstanceData(ctx context.Context) (bool, error)
 	HasSuperAdmin(ctx context.Context) (bool, error)
 	InsertSettingIfAbsent(ctx context.Context, arg InsertSettingIfAbsentParams) error
+	// First-access restore is only possible while this is false.
+	IsInstanceInitialized(ctx context.Context) (bool, error)
 	// Verto-native access (ForwardAuth) hostname resolution.
 	// Candidate environments for a public hostname: those owning it as a custom
 	// domain, plus every environment under a base domain the host belongs to. The
@@ -98,6 +120,9 @@ type Querier interface {
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
 	// Empty/zero filters match everything; text filters are substring matches.
 	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLog, error)
+	// The newest rows plus every stored backup, so a long streak of skipped runs
+	// never hides the backup that can be restored.
+	ListBackupRuns(ctx context.Context, limit int32) ([]BackupRun, error)
 	ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([]DeployEvent, error)
 	// Recent deploy events across all apps/environments of a workspace (tenant Health view).
 	ListDeployEventsForWorkspace(ctx context.Context, arg ListDeployEventsForWorkspaceParams) ([]ListDeployEventsForWorkspaceRow, error)
@@ -124,6 +149,10 @@ type Querier interface {
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListOIDCTrustPoliciesForApp(ctx context.Context, appID pgtype.UUID) ([]ListOIDCTrustPoliciesForAppRow, error)
 	ListPendingInvitations(ctx context.Context) ([]UserInvitation, error)
+	// Successful, not yet pruned runs of the current target beyond the newest N.
+	// Skipped runs hold no object and do not count, so an unchanged instance never
+	// ages out its only copy; the newest backup is kept whatever N is.
+	ListPrunableBackupRuns(ctx context.Context, arg ListPrunableBackupRunsParams) ([]BackupRun, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
 	// Every workspace and project, for the permission editor's scope picker.
 	ListScopeTargets(ctx context.Context) ([]ListScopeTargetsRow, error)
@@ -137,8 +166,13 @@ type Querier interface {
 	// Serializes bootstrap, invitation acceptance and super-admin changes across
 	// every central replica until the surrounding transaction ends.
 	LockUserAdministration(ctx context.Context) error
+	MarkBackupRunPruned(ctx context.Context, id pgtype.UUID) error
 	// Returns 0 rows when the ticket was already redeemed.
 	RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error)
+	ReleaseBackupLock(ctx context.Context, key int64) (bool, error)
+	// Replacing service_providers during a restore nulls backup_config.provider_id
+	// (ON DELETE SET NULL); point it back when the provider exists in the archive.
+	RelinkBackupProvider(ctx context.Context, providerID pgtype.UUID) error
 	RevokeDeployToken(ctx context.Context, arg RevokeDeployTokenParams) error
 	RevokeInvitation(ctx context.Context, id pgtype.UUID) error
 	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error
@@ -149,10 +183,16 @@ type Querier interface {
 	// verto_current_workspace() in migration 0009 reads this setting; policies
 	// fail closed while it is empty.
 	SetWorkspaceScope(ctx context.Context, workspaceID pgtype.UUID) (string, error)
+	// The content is already stored by duplicate_of; no object was written.
+	SkipBackupRun(ctx context.Context, arg SkipBackupRunParams) error
 	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error
 	TransferInvitationGrants(ctx context.Context, arg TransferInvitationGrantsParams) error
+	// Session-level advisory lock shared by every central replica.
+	TryBackupLock(ctx context.Context, key int64) (bool, error)
+	// Same key space as TryBackupLock, released when the restore tx ends.
+	TryRestoreLock(ctx context.Context, key int64) (bool, error)
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateEnvironmentBinding(ctx context.Context, arg UpdateEnvironmentBindingParams) (Environment, error)
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
@@ -161,6 +201,7 @@ type Querier interface {
 	UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error
 	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
+	UpsertBackupConfig(ctx context.Context, arg UpsertBackupConfigParams) error
 	UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEnvironmentIntegrationParams) (EnvironmentIntegration, error)
 	UpsertEnvironmentVariable(ctx context.Context, arg UpsertEnvironmentVariableParams) (EnvironmentVariable, error)
 	UpsertSetting(ctx context.Context, arg UpsertSettingParams) error

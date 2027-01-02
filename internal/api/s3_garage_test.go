@@ -15,6 +15,8 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/zkingboos/verto/internal/backup"
+	"github.com/zkingboos/verto/internal/browser"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -173,6 +175,39 @@ admin_token = "` + adminToken + `"
 	if len(resources) != 1 || resources[0].Kind != "s3" {
 		t.Fatalf("resources = %+v, want one s3 resource", resources)
 	}
+	// Control-plane backups sign PUT/GET/DELETE themselves: prove it against a
+	// real S3 implementation, including a key that needs escaping.
+	backups := backup.NewService(ctx, pool, backup.Options{})
+	if err := backups.SaveConfig(ctx, store.BackupConfig{
+		IntervalHours: 24, RetentionCount: 1, S3Endpoint: s3URL, S3Region: "garage",
+		S3Bucket: resources[0].Name, S3Prefix: "control plane/a+b",
+		S3AccessKey: resources[0].AccessKeyID, S3SecretKey: resources[0].Secret,
+	}); err != nil {
+		t.Fatalf("save backup config: %v", err)
+	}
+	var backupRuns []store.BackupRun
+	for range 2 {
+		run, err := backups.StartManual(ctx)
+		if err != nil {
+			t.Fatalf("backup to garage: %v", err)
+		}
+		backups.Wait()
+		if run, err = q.GetBackupRun(ctx, run.ID); err != nil || run.Status != backup.StatusSucceeded {
+			t.Fatalf("backup to garage: %+v %v", run, err)
+		}
+		backupRuns = append(backupRuns, run)
+	}
+	if first, err := q.GetBackupRun(ctx, backupRuns[0].ID); err != nil || !first.PrunedAt.Valid {
+		t.Errorf("retention did not delete the older object from garage: %+v %v", first, err)
+	}
+	if size, err := browser.S3ObjectSize(ctx, s3URL, "garage", resources[0].AccessKeyID, resources[0].Secret,
+		resources[0].Name, backupRuns[1].S3Key); err != nil || size != backupRuns[1].SizeBytes {
+		t.Errorf("object size on garage = %d %v, want %d", size, err, backupRuns[1].SizeBytes)
+	}
+	if _, err := backups.RestoreRun(ctx, backupRuns[1].ID, ""); err != nil {
+		t.Errorf("restore from garage: %v", err)
+	}
+
 	s3 := resources[0]
 	if s3.Name != "acme-s3-backend-staging" {
 		t.Errorf("bucket = %q", s3.Name)

@@ -213,6 +213,48 @@ carries the Secret with resolved connection strings. `TestS3ProvisioningAgainstR
 boots a real single-node Garage container and checks the bucket, scoped
 read/write key and credential repair end to end.
 
+### Control-plane backups
+
+**Backups** (`/settings/backups`, super admins only) stores scheduled logical backups of Verto's own state
+(workspaces, apps, environments, variables, credentials, users, settings,
+deploy history) in any S3-compatible bucket. No `pg_dump`, WAL archiving or
+sidecar is involved: the central reads every table in one repeatable-read
+transaction and writes one file. The databases *of your apps* are not included.
+
+- **Target**: an existing external `s3` service provider with an access key, or
+  dedicated endpoint/region/bucket/keys. Any replica may run the schedule; a
+  Postgres advisory lock keeps it to one run per interval, and a failed run is
+  retried after 15 minutes. Backups beyond the retention count are deleted from
+  S3 (only objects recorded in the history, never anything else in the bucket).
+- **Deduplication**: a scheduled run uploads nothing when the content is the
+  same as the newest stored backup, and the history shows it as `skipped`. The
+  comparison hashes the plaintext rows, so it also works with encryption, and
+  ignores the agents' last check-in and sign-in times. Skipped runs do not count
+  towards retention, which always keeps the newest backup. A changed setting, an
+  object missing from the bucket or "Backup now" always uploads.
+- **Format**: `.verto.tar.gz` is a regular tarball with one PostgreSQL `COPY`
+  text file per table and a manifest with the schema version and SHA-256 sums.
+  With a passphrase it is sealed with AES-256-GCM (Argon2id key) as
+  `.verto.tar.gz.enc`. **Backups hold every credential Verto stores**: enable
+  encryption, and keep the passphrase somewhere other than Verto.
+- **Restore** (from S3 or by upload) verifies the whole file first and then
+  replaces everything in one transaction, so a bad file changes nothing. A
+  backup from a newer schema is refused. Deploys that were in flight come back
+  as `failed` instead of running again. The backup settings and history belong
+  to the instance and are neither stored in a backup nor changed by a restore.
+  The same goes for the audit log and redeemed access tickets. The setup token
+  is never stored in a backup, and a restore discards it.
+- **Disaster recovery**: on an empty instance enter the setup token at
+  `/onboarding` and choose "Restore from backup", before signing in. Then sign
+  in with an account from the backup. The upload answers `403` once an
+  administrator, user, workspace or agent exists. If the GitHub OAuth app of the
+  old instance came from environment variables, set them here too: they are not
+  in the backup.
+
+Uploads are limited to 50 MiB (`VERTO_BACKUP_MAX_UPLOAD_MB`). When a migration
+adds a table, list it in `internal/backup/tables.go`;
+`TestEveryTableIsClassified` fails until you do.
+
 ### Recipes via the GitHub Contents API
 
 By default (dev) recipes are read from disk (`VERTO_RECIPE_ROOT`, `file://`).
@@ -388,8 +430,8 @@ administrator:
    included, so only someone who operates the server can claim the instance. It
    is created automatically, shared by all replicas and deleted once the
    administrator exists.
-1. **Welcome**: set up a new instance, or restore a backup (shown as
-   unavailable until a backup engine is plugged in, see below).
+1. **Welcome**: set up a new instance, or restore a
+   [backup](#control-plane-backups) into an empty one.
 2. **GitHub sign-in**: public URL and OAuth app, with the callback URL to copy,
    plus an optional GitHub App for private recipe repositories.
 3. **Administrator**: the first GitHub account to sign in becomes the super
@@ -404,12 +446,6 @@ page only says whether one is saved. `VERTO_AUTH_MODE` is `auto` by default;
 Instances that predate the wizard keep working: existing users become super
 admins, and an instance without sign-in that already holds data stays open until
 someone completes `/onboarding`.
-
-The restore hook is `api.Server.OnboardingRestore`, an `http.Handler` set before
-`Routes()`. While the instance is unclaimed, and only after the setup token was
-entered, it receives `POST
-/onboarding/restore` as multipart (`backup`, optional `passphrase`) and answers
-with a redirect.
 
 ### GitHub OAuth login for the UI
 

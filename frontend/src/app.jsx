@@ -17,6 +17,7 @@ import * as Onboarding from "./pages/onboarding";
 import * as Users from "./pages/users";
 import * as Audit from "./pages/audit";
 import { ForbiddenPage } from "./components";
+import * as Backups from "./pages/backups";
 
 const pages = {
   ...Auth,
@@ -32,6 +33,7 @@ const pages = {
   ...Services,
   ...Browsers,
   ...Tokens,
+  ...Backups,
 };
 
 createInertiaApp({

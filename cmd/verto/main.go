@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zkingboos/verto/internal/agent"
 	"github.com/zkingboos/verto/internal/api"
+	"github.com/zkingboos/verto/internal/backup"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/instance"
@@ -69,7 +70,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("recipe source: %w", err)
 	}
-	srv := api.NewServer(cfg, svc, q, recipes)
+	backups := backup.NewService(ctx, pool, backup.Options{MaxUploadBytes: cfg.BackupMaxUploadMB << 20})
+	srv := api.NewServer(cfg, svc, q, recipes).WithBackups(backups)
 
 	httpServer := &http.Server{
 		Addr:         cfg.Addr,
@@ -90,9 +92,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 		_ = httpServer.Shutdown(shutdownCtx)
 	}()
 
+	backups.Start()
+
 	log.Printf("verto central listening on %s (recipe_root=%s)", cfg.Addr, cfg.RecipeRoot)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}
+	backups.Wait() // ctx is done: in-flight runs are recorded as failed
 	return nil
 }

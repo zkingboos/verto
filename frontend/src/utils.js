@@ -96,3 +96,15 @@ export function formatK8sCPU(raw) {
   const digits = cores < 0.1 && cores > 0 ? 3 : 2;
   return `${trimDecimals(cores, digits)} vCPU`;
 }
+
+/** Format a byte count with IEC units (e.g. 52428800 -> "50 MiB"). */
+export function formatBytes(bytes) {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let value = Number(bytes) || 0;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${trimDecimals(value)} ${units[unit]}`;
+}

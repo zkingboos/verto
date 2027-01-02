@@ -79,6 +79,11 @@ func (h *Handler) renderOnboarding(w http.ResponseWriter, r *http.Request, statu
 			github["appID"], github["appInstallationID"] = form.AppID, form.AppInstallationID
 		}
 	}
+	restore, err := h.restoreOption(r, st)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	renderBare(w, r, status, "OnboardingPage", "Set up Verto", httpx.Props{
 		"step":             step,
 		"setupCompleted":   !st.OnboardingOpen,
@@ -88,8 +93,26 @@ func (h *Handler) renderOnboarding(w http.ResponseWriter, r *http.Request, statu
 		"authURL":          authStartURL("/onboarding"),
 		"saved":            r.URL.Query().Get("saved") == "1",
 		"errorMessage":     message,
-		"restore":          map[string]any{"available": h.restore != nil && st.OnboardingOpen, "action": "/onboarding/restore"},
+		"restore":          restore,
 	})
+}
+
+// restoreOption describes "Restore from backup" in Step 1. An unclaimed
+// instance can already hold data, which that restore never overwrites.
+func (h *Handler) restoreOption(r *http.Request, st instance.State) (map[string]any, error) {
+	option := map[string]any{"available": false, "action": "/onboarding/restore"}
+	if h.restore == nil || !st.OnboardingOpen {
+		return option, nil
+	}
+	hasData, err := h.q.IsInstanceInitialized(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	option["available"], option["hasData"] = !hasData, hasData
+	if limit, ok := h.restore.(interface{ MaxUploadBytes() int64 }); ok {
+		option["maxUploadBytes"] = limit.MaxUploadBytes()
+	}
+	return option, nil
 }
 
 func (h *Handler) onboardingPage(w http.ResponseWriter, r *http.Request) {

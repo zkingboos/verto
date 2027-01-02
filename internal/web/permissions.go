@@ -49,6 +49,12 @@ func needAny(action, resource string, permissions ...string) route {
 		}}
 }
 
+// superAdminOnly cannot be delegated through grants.
+func superAdminOnly(action, resource string) route {
+	return route{requires: "super admin", action: action, resource: resource,
+		allow: func(_ *http.Request, s rbac.Subject, _ rbac.Resource) bool { return s.SuperAdmin }}
+}
+
 func auditedRead(rt route) route { rt.auditRead = true; return rt }
 
 func always(*http.Request, rbac.Subject, rbac.Resource) bool { return true }
@@ -134,6 +140,14 @@ var routes = map[string]route{
 	"POST /settings/users/{id}/status":             need(rbac.SettingsUsersManage, "user.status_update", "user"),
 	"POST /settings/users/{id}/super-admin":        need(rbac.SettingsUsersManage, "user.super_admin_update", "user"),
 	"GET /settings/audit":                          need(rbac.SettingsAuditRead, "", ""),
+
+	// A backup holds every stored credential and a restore replaces every user.
+	"GET " + backupsPath:                         superAdminOnly("", ""),
+	"POST " + backupsPath:                        superAdminOnly("backup.settings_update", "backup"),
+	"POST " + backupsPath + "/run":               superAdminOnly("backup.run", "backup"),
+	"POST " + backupsPath + "/restore":           superAdminOnly("backup.restore", "backup"),
+	"GET " + backupsPath + "/runs/{id}/download": auditedRead(superAdminOnly("backup.download", "backup")),
+	"POST " + backupsPath + "/runs/{id}/restore": superAdminOnly("backup.restore", "backup"),
 
 	// Creating a workspace takes the whole workspace permission globally.
 	"GET /workspaces/new":              need(rbac.Workspace, "", ""),

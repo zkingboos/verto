@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -179,18 +180,30 @@ func hmacSHA256(key []byte, data string) []byte {
 	return m.Sum(nil)
 }
 
-// s3SignedRequest builds a GET/HEAD request signed with AWS Signature V4
+// s3SignedRequest builds a body-less request signed with AWS Signature V4
 // (path-style). It uses only the standard library.
 func s3SignedRequest(ctx context.Context, method, rawURL, region, accessKey, secret string) (*http.Request, error) {
 	return s3SignedRequestAt(ctx, method, rawURL, region, accessKey, secret, time.Now().UTC())
 }
 
 func s3SignedRequestAt(ctx context.Context, method, rawURL, region, accessKey, secret string, now time.Time) (*http.Request, error) {
+	return s3SignedBodyRequestAt(ctx, method, rawURL, region, accessKey, secret, nil, now)
+}
+
+// s3SignedBodyRequestAt signs the request together with the SHA-256 of body.
+func s3SignedBodyRequestAt(ctx context.Context, method, rawURL, region, accessKey, secret string, body []byte, now time.Time) (*http.Request, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	var reader io.Reader
+	payloadHash := s3EmptyPayload
+	if len(body) > 0 {
+		reader = bytes.NewReader(body)
+		sum := sha256.Sum256(body)
+		payloadHash = hex.EncodeToString(sum[:])
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +218,11 @@ func s3SignedRequestAt(ctx context.Context, method, rawURL, region, accessKey, s
 		canonicalURI = "/"
 	}
 	canonicalHeaders := "host:" + host + "\n" +
-		"x-amz-content-sha256:" + s3EmptyPayload + "\n" +
+		"x-amz-content-sha256:" + payloadHash + "\n" +
 		"x-amz-date:" + ts + "\n"
 	signedHeaders := "host;x-amz-content-sha256;x-amz-date"
 	canonicalRequest := method + "\n" + canonicalURI + "\n" + u.RawQuery + "\n" +
-		canonicalHeaders + "\n" + signedHeaders + "\n" + s3EmptyPayload
+		canonicalHeaders + "\n" + signedHeaders + "\n" + payloadHash
 	crHash := sha256.Sum256([]byte(canonicalRequest))
 	scope := date + "/" + region + "/s3/aws4_request"
 	stringToSign := "AWS4-HMAC-SHA256\n" + ts + "\n" + scope + "\n" + hex.EncodeToString(crHash[:])
@@ -219,7 +232,7 @@ func s3SignedRequestAt(ctx context.Context, method, rawURL, region, accessKey, s
 	kSigning := hmacSHA256(kService, "aws4_request")
 	sig := hex.EncodeToString(hmacSHA256(kSigning, stringToSign))
 	req.Header.Set("X-Amz-Date", ts)
-	req.Header.Set("X-Amz-Content-Sha256", s3EmptyPayload)
+	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
 	req.Header.Set("Authorization",
 		"AWS4-HMAC-SHA256 Credential="+accessKey+"/"+scope+", SignedHeaders="+signedHeaders+", Signature="+sig)
 	return req, nil

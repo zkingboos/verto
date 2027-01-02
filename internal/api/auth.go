@@ -33,6 +33,12 @@ func (s *Server) uiAuth(next http.Handler) http.Handler {
 		ctx := instance.WithState(r.Context(), st)
 		onboarding := r.URL.Path == "/onboarding" || strings.HasPrefix(r.URL.Path, "/onboarding/")
 
+		if r.URL.Path == "/onboarding/restore" && !st.OnboardingOpen {
+			// Claimed: refused for everyone, signed in or not.
+			http.Error(w, "this instance is already set up", http.StatusForbidden)
+			return
+		}
+
 		switch {
 		case onboarding && st.OnboardingOpen:
 			// Nobody administers the instance yet: the setup token stands in
