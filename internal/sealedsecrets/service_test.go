@@ -280,10 +280,27 @@ func TestRejectsBadInput(t *testing.T) {
 	gh.AddRepo("acme/infra", map[string]string{"s.yaml": secretYAML()})
 	svc := newService(gh)
 	for name, in := range map[string]sealedsecrets.ApplyInput{
-		"no targets":     {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra"},
-		"bad repo":       {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "../x", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
-		"path traversal": {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "../etc/passwd"}}},
-		"duplicate path": {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}, {Path: "./s.yaml"}}},
+		"no targets":        {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra"},
+		"bad repo":          {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "../x", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"dot repo owner":    {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "./infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"dot repo name":     {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/.", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"dot dot repo":      {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "./.", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"path traversal":    {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "../etc/passwd"}}},
+		"bare dotdot":       {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: ".."}}},
+		"nested dotdot":     {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "a/../.."}}},
+		"mid dotdot":        {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "k8s/../secret.yaml"}}},
+		"leading slash":     {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "/k8s/secret.yaml"}}},
+		"leading doublesl":  {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "//k8s/secret.yaml"}}},
+		"leading triplesl":  {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "///../etc/passwd"}}},
+		"backslash path":    {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: `k8s\secret.yaml`}}},
+		"null byte path":    {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "k8s/\x00secret.yaml"}}},
+		"empty path":        {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: ""}}},
+		"dot path":          {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "."}}},
+		"duplicate path":    {Live: live(), Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}, {Path: "./s.yaml"}}},
+		"empty ciphertext":  {Live: live(), Key: "password", Ciphertext: "", Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"invalid key":       {Live: live(), Key: "bad key", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"invalid live name": {Live: sealedsecrets.Live{Name: "BAD", Namespace: "shop", Keys: map[string]string{"password": "ct"}}, Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
+		"invalid namespace": {Live: sealedsecrets.Live{Name: "db", Namespace: "BAD", Keys: map[string]string{"password": "ct"}}, Key: "password", Ciphertext: ctNew, Repo: "acme/infra", Targets: []sealedsecrets.Target{{Path: "s.yaml"}}},
 	} {
 		if _, err := svc.Apply(context.Background(), in); err == nil {
 			t.Errorf("%s: accepted", name)

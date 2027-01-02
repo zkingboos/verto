@@ -36,20 +36,26 @@ type entryLine struct {
 }
 
 var (
-	yamlEntry = regexp.MustCompile(`^([ \t]+)(["']?)([A-Za-z0-9._-]+)(["']?)(:[ \t]+)(["']?)([A-Za-z0-9+/=]+)(["']?)([ \t]*(?:#.*)?)$`)
-	jsonEntry = regexp.MustCompile(`^([ \t]+)(")([A-Za-z0-9._-]+)(")([ \t]*:[ \t]*)(")([A-Za-z0-9+/=]+)(")([ \t]*,?[ \t]*)$`)
-	parentRe  = regexp.MustCompile(`^[ \t]*(?:"encryptedData"[ \t]*:[ \t]*\{|encryptedData[ \t]*:)[ \t]*(?:#.*)?$`)
+	yamlEntry    = regexp.MustCompile(`^([ \t]+)(["']?)([A-Za-z0-9._-]+)(["']?)(:[ \t]+)(["']?)([A-Za-z0-9+/=]+)(["']?)([ \t]*(?:#.*)?)$`)
+	jsonEntry    = regexp.MustCompile(`^([ \t]+)(")([A-Za-z0-9._-]+)(")([ \t]*:[ \t]*)(")([A-Za-z0-9+/=]+)(")([ \t]*,?[ \t]*)$`)
+	yamlParentRe = regexp.MustCompile(`^[ \t]*encryptedData[ \t]*:[ \t]*(?:#.*)?$`)
+	jsonParentRe = regexp.MustCompile(`^[ \t]*"encryptedData"[ \t]*:[ \t]*\{[ \t]*$`)
 )
 
-// parseEntry recognises a single-line entry between lineStart and lineEnd.
-func parseEntry(content []byte, lineStart, lineEnd int) (entryLine, string, bool) {
+// parseEntry recognises a single-line entry between lineStart and lineEnd
+// using the parent mapping's format (JSON object vs YAML block mapping).
+func parseEntry(content []byte, lineStart, lineEnd int, wantJSON bool) (entryLine, string, bool) {
 	raw := content[lineStart:lineEnd]
 	line := string(bytes.TrimSuffix(raw, []byte{'\r'}))
-	isJSON := true
-	m := jsonEntry.FindStringSubmatch(line)
-	if m == nil {
-		isJSON = false
-		if m = yamlEntry.FindStringSubmatch(line); m == nil {
+	var m []string
+	if wantJSON {
+		m = jsonEntry.FindStringSubmatch(line)
+		if m == nil {
+			return entryLine{}, "", false
+		}
+	} else {
+		m = yamlEntry.FindStringSubmatch(line)
+		if m == nil {
 			return entryLine{}, "", false
 		}
 		// quotes must pair up: "k": "v", 'k': 'v', k: v, never half quoted
@@ -58,8 +64,8 @@ func parseEntry(content []byte, lineStart, lineEnd int) (entryLine, string, bool
 		}
 	}
 	e := entryLine{
-		json: isJSON, indent: m[1], keyQuote: m[2], key: m[3], sep: m[5], quote: m[6],
-		comma: strings.Contains(m[9], ","), start: lineStart, end: lineEnd,
+		json: wantJSON, indent: m[1], keyQuote: m[2], key: m[3], sep: m[5], quote: m[6],
+		comma: wantJSON && strings.Contains(m[9], ","), start: lineStart, end: lineEnd,
 	}
 	e.valEnd = lineStart + len(m[1]+m[2]+m[3]+m[4]+m[5]+m[6]+m[7]+m[8])
 	return e, m[7], true
@@ -92,14 +98,26 @@ type sibling struct {
 }
 
 // siblings collects the run of entry lines with the anchor's indentation
-// around it, in file order.
+// around it, in file order. For YAML, blank lines and `#` comment lines inside
+// the mapping are skipped so duplicate-key detection sees siblings separated
+// by comments.
 func siblings(content []byte, anchor entryLine, value string) []sibling {
 	var before, after []sibling
+	skipIgnored := func(s, e int) bool {
+		if anchor.json {
+			return false
+		}
+		trim := bytes.TrimSpace(bytes.TrimSuffix(content[s:e], []byte{'\r'}))
+		return len(trim) == 0 || trim[0] == '#'
+	}
 	for pos := anchor.start; pos > 0; {
 		e := pos - 1
 		s := bytes.LastIndexByte(content[:e], '\n') + 1
 		pos = s
-		ent, v, ok := parseEntry(content, s, e)
+		if skipIgnored(s, e) {
+			continue
+		}
+		ent, v, ok := parseEntry(content, s, e, anchor.json)
 		if !ok || ent.indent != anchor.indent {
 			break
 		}
@@ -107,7 +125,11 @@ func siblings(content []byte, anchor entryLine, value string) []sibling {
 	}
 	for pos := anchor.end + 1; pos < len(content); {
 		_, e := lineBounds(content, pos)
-		ent, v, ok := parseEntry(content, pos, e)
+		if skipIgnored(pos, e) {
+			pos = e + 1
+			continue
+		}
+		ent, v, ok := parseEntry(content, pos, e, anchor.json)
 		pos = e + 1
 		if !ok || ent.indent != anchor.indent {
 			break
@@ -144,14 +166,14 @@ func InsertKeyNextTo(content []byte, anchorOffset int, anchorCT, key, ciphertext
 		return nil, err
 	}
 	ls, le := lineBounds(content, anchorOffset)
-	anchor, value, ok := parseEntry(content, ls, le)
-	if !ok || value != anchorCT {
-		return nil, unsafeInsert("the existing entry is not a single-line key/value pair")
-	}
+	anchorIndent := indentOf(bytes.TrimSuffix(content[ls:le], []byte{'\r'}))
 
-	// The parent must be `encryptedData:`: walk up to the first line that is
-	// less indented, skipping blank lines and comments.
+	// The parent must be `encryptedData:` (YAML) or `"encryptedData": {` (JSON):
+	// walk up to the first line that is less indented, skipping blank lines and
+	// comments. Determine JSON vs YAML from the parent so double-quoted YAML
+	// entries are never misclassified as JSON.
 	parentOK := false
+	isJSON := false
 	for pos := ls; pos > 0; {
 		prevEnd := pos - 1
 		prevStart := bytes.LastIndexByte(content[:prevEnd], '\n') + 1
@@ -161,13 +183,24 @@ func InsertKeyNextTo(content []byte, anchorOffset int, anchorCT, key, ciphertext
 		if len(trim) == 0 || trim[0] == '#' {
 			continue
 		}
-		if len(indentOf(line)) < len(anchor.indent) {
-			parentOK = parentRe.Match(line)
+		if len(indentOf(line)) < len(anchorIndent) {
+			if jsonParentRe.Match(line) {
+				parentOK = true
+				isJSON = true
+			} else if yamlParentRe.Match(line) {
+				parentOK = true
+				isJSON = false
+			}
 			break
 		}
 	}
 	if !parentOK {
 		return nil, unsafeInsert("the entry is not under an encryptedData mapping")
+	}
+
+	anchor, value, ok := parseEntry(content, ls, le, isJSON)
+	if !ok || value != anchorCT {
+		return nil, unsafeInsert("the existing entry is not a single-line key/value pair")
 	}
 
 	run := siblings(content, anchor, value)
@@ -256,7 +289,7 @@ func InsertKeyNextTo(content []byte, anchorOffset int, anchorCT, key, ciphertext
 	return out.Bytes(), nil
 }
 
-var yamlSpecial = regexp.MustCompile(`^(?i:true|false|null|yes|no|on|off|y|n|~)$|^[-+]?(\d[\d_]*)?\.?\d+([eE][-+]?\d+)?$|^0[xo][0-9a-fA-F]+$`)
+var yamlSpecial = regexp.MustCompile(`^(?i:true|false|null|yes|no|on|off|y|n|~|\.inf|-\.inf|\+\.inf|\.nan)$|^[-+]?(\d[\d_]*)?\.?\d+([eE][-+]?\d+)?$|^0[xo][0-9a-fA-F]+$`)
 
 // needsYAMLQuoting reports keys a YAML parser would not read as strings.
 func needsYAMLQuoting(key string) bool { return yamlSpecial.MatchString(key) }

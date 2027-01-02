@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/zkingboos/verto/internal/agentrpc"
+	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/sealedsecrets"
 )
 
@@ -102,6 +103,7 @@ func parseSealedSecrets(raw []byte) ([]agentrpc.SealedSecretInfo, error) {
 			Metadata struct {
 				Name              string            `json:"name"`
 				Namespace         string            `json:"namespace"`
+				Labels            map[string]string `json:"labels"`
 				Annotations       map[string]string `json:"annotations"`
 				Generation        int64             `json:"generation"`
 				CreationTimestamp string            `json:"creationTimestamp"`
@@ -134,6 +136,7 @@ func parseSealedSecrets(raw []byte) ([]agentrpc.SealedSecretInfo, error) {
 		info := agentrpc.SealedSecretInfo{
 			Name:               it.Metadata.Name,
 			Namespace:          it.Metadata.Namespace,
+			Labels:             it.Metadata.Labels,
 			TemplateLabels:     it.Spec.Template.Metadata.Labels,
 			EncryptedData:      it.Spec.EncryptedData,
 			LegacyData:         it.Spec.Data != "",
@@ -175,6 +178,9 @@ func (a *Agent) restartWorkloads(ctx context.Context, p agentrpc.RestartWorkload
 	}
 	if err := sealedsecrets.ValidateObjectName(p.Secret); err != nil {
 		return result, err
+	}
+	if p.Secret == provision.SecretName {
+		return result, errors.New("verto-managed secrets cannot be restarted here")
 	}
 	if a.cfg.DryRun {
 		return result, nil

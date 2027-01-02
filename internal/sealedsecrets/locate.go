@@ -157,7 +157,7 @@ func ScanTarball(r io.Reader, needles []string, lim ScanLimits) (ScanResult, err
 			continue
 		}
 		p = path.Clean(p)
-		if p == "." || strings.HasPrefix(p, "../") || strings.HasPrefix(p, "/") {
+		if p == "." || p == ".." || strings.HasPrefix(p, "../") || strings.HasPrefix(p, "/") {
 			continue
 		}
 		if hdr.Size > lim.MaxFileBytes {

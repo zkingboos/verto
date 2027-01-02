@@ -175,7 +175,7 @@ type Querier interface {
 	// every central replica until the surrounding transaction ends.
 	LockUserAdministration(ctx context.Context) error
 	MarkBackupRunPruned(ctx context.Context, id pgtype.UUID) error
-	MarkSealedSecretChangeApplied(ctx context.Context, id pgtype.UUID) error
+	MarkSealedSecretChangeApplied(ctx context.Context, arg MarkSealedSecretChangeAppliedParams) error
 	// Returns 0 rows when the ticket was already redeemed.
 	RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error)
 	ReleaseBackupLock(ctx context.Context, key int64) (bool, error)

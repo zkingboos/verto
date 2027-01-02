@@ -57,7 +57,11 @@ var repoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // ValidRepo reports whether s looks like "owner/name".
 func ValidRepo(s string) bool {
-	return repoPattern.MatchString(s) && !strings.Contains(s, "..")
+	if !repoPattern.MatchString(s) || strings.Contains(s, "..") {
+		return false
+	}
+	owner, name, ok := strings.Cut(s, "/")
+	return ok && owner != "." && name != "."
 }
 
 func escapePath(p string) string {

@@ -3,8 +3,10 @@ package web
 import (
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/sealedsecrets"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -21,10 +23,18 @@ func TestIsVertoManagedSealedSecret(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "managed-by verto label",
+			name: "managed-by verto template label",
 			sec: agentrpc.SealedSecretInfo{
 				Name:           "app-secrets",
 				TemplateLabels: map[string]string{"app.kubernetes.io/managed-by": "verto"},
+			},
+			want: true,
+		},
+		{
+			name: "managed-by verto metadata label",
+			sec: agentrpc.SealedSecretInfo{
+				Name:   "app-secrets",
+				Labels: map[string]string{"app.kubernetes.io/managed-by": "verto"},
 			},
 			want: true,
 		},
@@ -121,5 +131,58 @@ func TestToSealedSecretChangeViewsMatchesFingerprint(t *testing.T) {
 	}
 	if views[0].Synced != "True" || views[0].ObservedGeneration != 5 {
 		t.Errorf("unexpected sync state: %+v", views[0])
+	}
+}
+
+func TestSealedSecretsRoutePermissions(t *testing.T) {
+	wsID := pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
+	appID := pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
+	res := rbac.Resource{WorkspaceID: wsID, AppID: appID}
+
+	subj := func(perms ...string) rbac.Subject {
+		grants := make([]rbac.Grant, 0, len(perms))
+		for _, p := range perms {
+			grants = append(grants, rbac.Grant{
+				Permission:  p,
+				Scope:       rbac.ScopeProject,
+				WorkspaceID: wsID,
+				AppID:       appID,
+			})
+		}
+		return rbac.Subject{Grants: grants}
+	}
+	editOnly := subj(rbac.ProjectRead, rbac.ProjectSealedSecretsEdit)
+	readOnly := subj(rbac.ProjectRead, rbac.ProjectEnvVarsRead)
+	noAccess := subj(rbac.ProjectRead)
+
+	cases := []struct {
+		route    string
+		editOnly bool
+		readOnly bool
+		noAccess bool
+	}{
+		{"GET " + envPath + "/sealed-secrets", true, true, false},
+		{"POST " + envPath + "/sealed-secrets/refresh", true, true, false},
+		{"POST " + envPath + "/sealed-secrets/changes/{id}/refresh", true, true, false},
+		{"POST " + envPath + "/sealed-secrets/plan", true, false, false},
+		{"POST " + envPath + "/sealed-secrets/apply", true, false, false},
+		{"POST " + envPath + "/sealed-secrets/repos", false, false, false},
+		{"POST " + envPath + "/sealed-secrets/repos/delete", false, false, false},
+		{"POST " + envPath + "/sealed-secrets/restart", false, false, false},
+	}
+	for _, tc := range cases {
+		rt, ok := routes[tc.route]
+		if !ok {
+			t.Fatalf("missing route %q", tc.route)
+		}
+		if got := rt.allow(nil, editOnly, res); got != tc.editOnly {
+			t.Errorf("%s with editOnly: got %v, want %v", tc.route, got, tc.editOnly)
+		}
+		if got := rt.allow(nil, readOnly, res); got != tc.readOnly {
+			t.Errorf("%s with readOnly: got %v, want %v", tc.route, got, tc.readOnly)
+		}
+		if got := rt.allow(nil, noAccess, res); got != tc.noAccess {
+			t.Errorf("%s with noAccess: got %v, want %v", tc.route, got, tc.noAccess)
+		}
 	}
 }

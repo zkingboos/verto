@@ -143,6 +143,8 @@ type SealedSecretInfo struct {
 	// Annotations holds only the sealedsecrets.bitnami.com/* ones, which
 	// decide the sealing scope.
 	Annotations map[string]string `json:"annotations,omitempty"`
+	// Labels holds metadata.labels of the SealedSecret object itself.
+	Labels map[string]string `json:"labels,omitempty"`
 	// TemplateLabels are the labels of the Secret it produces.
 	TemplateLabels map[string]string `json:"template_labels,omitempty"`
 	// EncryptedData maps each key to its ciphertext.

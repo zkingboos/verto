@@ -165,7 +165,7 @@ func ValidateCiphertext(s string, pub *rsa.PublicKey) error {
 		return errors.New("ciphertext was not sealed with the controller's current key")
 	}
 	const gcmTag = 16
-	if len(raw) < 2+want+gcmTag {
+	if len(raw) <= 2+want+gcmTag {
 		return errors.New("ciphertext is too short")
 	}
 	return nil

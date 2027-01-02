@@ -230,6 +230,25 @@ func branchName(secret, key string) string {
 	return "verto/sealedsecret-" + slug + "-" + hex.EncodeToString(b)
 }
 
+// cleanTargetPath validates and normalizes a repository-relative file path.
+// It rejects leading slashes (including "//"), any ".." segment, backslashes,
+// null bytes, and empty/root paths before any GitHub API lookup or write.
+func cleanTargetPath(raw string) (string, error) {
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.ContainsRune(raw, '\\') || strings.ContainsRune(raw, 0) {
+		return "", refuse(CodeBadRequest, "invalid file path %q", raw)
+	}
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == ".." {
+			return "", refuse(CodeBadRequest, "invalid file path %q", raw)
+		}
+	}
+	p := path.Clean(raw)
+	if p == "." || p == ".." || p == "" || strings.HasPrefix(p, "../") || strings.HasPrefix(p, "/") {
+		return "", refuse(CodeBadRequest, "invalid file path %q", raw)
+	}
+	return p, nil
+}
+
 // Apply re-reads every chosen file at the repository's current head, makes
 // sure it is the version the operator saw, rewrites only the ciphertext (or
 // inserts the new key where that is safe), then opens a pull request from a
@@ -238,6 +257,18 @@ func branchName(secret, key string) string {
 func (s *Service) Apply(ctx context.Context, in ApplyInput) (*ApplyResult, error) {
 	if !ValidRepo(in.Repo) {
 		return nil, refuse(CodeBadRequest, "invalid repository")
+	}
+	if err := ValidateObjectName(in.Live.Name); err != nil {
+		return nil, refuse(CodeBadRequest, "%s", err.Error())
+	}
+	if err := ValidateNamespace(in.Live.Namespace); err != nil {
+		return nil, refuse(CodeBadRequest, "%s", err.Error())
+	}
+	if err := ValidateKeyName(in.Key); err != nil {
+		return nil, refuse(CodeBadRequest, "%s", err.Error())
+	}
+	if in.Ciphertext == "" {
+		return nil, refuse(CodeBadRequest, "ciphertext is empty")
 	}
 	if len(in.Targets) == 0 {
 		return nil, refuse(CodeNoTargets, "choose at least one file")
@@ -264,8 +295,8 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*ApplyResult, error
 	var edits []edit
 	seen := map[string]bool{}
 	for _, t := range in.Targets {
-		p := path.Clean(strings.TrimPrefix(t.Path, "/"))
-		if p == "." || p == "" || strings.HasPrefix(p, "../") || seen[p] {
+		p, err := cleanTargetPath(t.Path)
+		if err != nil || seen[p] {
 			return nil, refuse(CodeBadRequest, "invalid file path %q", t.Path)
 		}
 		seen[p] = true
@@ -397,7 +428,7 @@ func pullRequestBody(in ApplyInput, op Operation, files []FileChange) string {
 		for _, l := range f.Lines {
 			ls = append(ls, fmt.Sprint(l))
 		}
-		fmt.Fprintf(&b, "- `%s` (line %s)\n", f.Path, strings.Join(ls, ", "))
+		fmt.Fprintf(&b, "- `%s` (line %s)\n", sanitizeInlineCode(f.Path), strings.Join(ls, ", "))
 	}
 	fmt.Fprintf(&b, "\nScope: `%s`. Sealed in the requester's browser with the controller's public certificate", in.Live.Scope)
 	if in.CertFingerprint != "" {
@@ -414,4 +445,11 @@ func shortFingerprint(f string) string {
 		return f[:12]
 	}
 	return f
+}
+
+func sanitizeInlineCode(s string) string {
+	s = strings.ReplaceAll(s, "`", "'")
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", " ")
+	return s
 }

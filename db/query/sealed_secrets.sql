@@ -33,13 +33,13 @@ WHERE id = $1 AND environment_id = $2;
 
 -- name: UpdateSealedSecretChangeState :one
 UPDATE sealed_secret_changes
-SET state = $2,
-    merged_at = $3,
+SET state = $3,
+    merged_at = $4,
     checked_at = now()
-WHERE id = $1
+WHERE id = $1 AND environment_id = $2
 RETURNING *;
 
 -- name: MarkSealedSecretChangeApplied :exec
 UPDATE sealed_secret_changes
 SET applied_at = COALESCE(applied_at, now())
-WHERE id = $1;
+WHERE id = $1 AND environment_id = $2;

@@ -1139,7 +1139,9 @@ export function EnvironmentPage({
           </div>
         </Section>
 
-        {can["project:env_vars_read"] ? <SealedSecretsSection envBase={envBase} /> : null}
+        {can["project:env_vars_read"] || can["project:sealed_secrets_edit"] ? (
+          <SealedSecretsSection envBase={envBase} />
+        ) : null}
 
         <Section hidden={!can["project:metrics_read"]} title="Metrics">
           {metricViews.length === 0 ? (

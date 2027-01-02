@@ -240,31 +240,42 @@ func (q *Queries) ListSealedSecretRepos(ctx context.Context, environmentID pgtyp
 const markSealedSecretChangeApplied = `-- name: MarkSealedSecretChangeApplied :exec
 UPDATE sealed_secret_changes
 SET applied_at = COALESCE(applied_at, now())
-WHERE id = $1
+WHERE id = $1 AND environment_id = $2
 `
 
-func (q *Queries) MarkSealedSecretChangeApplied(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, markSealedSecretChangeApplied, id)
+type MarkSealedSecretChangeAppliedParams struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+}
+
+func (q *Queries) MarkSealedSecretChangeApplied(ctx context.Context, arg MarkSealedSecretChangeAppliedParams) error {
+	_, err := q.db.Exec(ctx, markSealedSecretChangeApplied, arg.ID, arg.EnvironmentID)
 	return err
 }
 
 const updateSealedSecretChangeState = `-- name: UpdateSealedSecretChangeState :one
 UPDATE sealed_secret_changes
-SET state = $2,
-    merged_at = $3,
+SET state = $3,
+    merged_at = $4,
     checked_at = now()
-WHERE id = $1
+WHERE id = $1 AND environment_id = $2
 RETURNING id, environment_id, workspace_id, secret_name, key_name, operation, repo, base_branch, branch, pr_number, pr_url, files, ciphertext_sha256, state, actor, merged_at, applied_at, created_at, checked_at
 `
 
 type UpdateSealedSecretChangeStateParams struct {
-	ID       pgtype.UUID
-	State    string
-	MergedAt pgtype.Timestamptz
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	State         string
+	MergedAt      pgtype.Timestamptz
 }
 
 func (q *Queries) UpdateSealedSecretChangeState(ctx context.Context, arg UpdateSealedSecretChangeStateParams) (SealedSecretChange, error) {
-	row := q.db.QueryRow(ctx, updateSealedSecretChangeState, arg.ID, arg.State, arg.MergedAt)
+	row := q.db.QueryRow(ctx, updateSealedSecretChangeState,
+		arg.ID,
+		arg.EnvironmentID,
+		arg.State,
+		arg.MergedAt,
+	)
 	var i SealedSecretChange
 	err := row.Scan(
 		&i.ID,

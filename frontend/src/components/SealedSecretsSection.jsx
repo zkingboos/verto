@@ -229,13 +229,23 @@ export function SealedSecretsSection({ envBase }) {
         (latest && latest.cert_error) || "Could not fetch the controller's sealing certificate.",
       );
     }
-    const label = sealLabel(editing.scope, editing.namespace, editing.name);
+    const refreshed = (latest.secrets || []).find((s) => s.name === editing.name);
+    if (!refreshed) {
+      throw new Error("SealedSecret no longer exists in this namespace.");
+    }
+    const scope = refreshed.scope;
+    const namespace = refreshed.namespace || editing.namespace;
+    const label = sealLabel(scope, namespace, editing.name);
     const ciphertext = await sealValue({
       spki: latest.cert.spki,
       label,
       plaintext,
     });
-    return ciphertext;
+    return {
+      ciphertext,
+      scope,
+      certFingerprint: latest.cert.fingerprint || "",
+    };
   }
 
   async function handleManualSeal() {
@@ -243,8 +253,8 @@ export function SealedSecretsSection({ envBase }) {
     setErr("");
     setNotice("");
     try {
-      const ct = await sealInBrowser();
-      setPasteCiphertext(ct);
+      const sealed = await sealInBrowser();
+      setPasteCiphertext(sealed.ciphertext);
       setPlaintext("");
       setNotice("Sealed in your browser. Copy the ciphertext below and paste it into your repo.");
     } catch (e) {
@@ -278,9 +288,9 @@ export function SealedSecretsSection({ envBase }) {
     setBusy(true);
     setErr("");
     setNotice("");
-    let ciphertext;
+    let sealed;
     try {
-      ciphertext = await sealInBrowser();
+      sealed = await sealInBrowser();
     } catch (e) {
       setErr(e.message);
       setBusy(false);
@@ -293,7 +303,9 @@ export function SealedSecretsSection({ envBase }) {
         body: JSON.stringify({
           secret: editing.name,
           key,
-          ciphertext,
+          ciphertext: sealed.ciphertext,
+          scope: sealed.scope,
+          cert_fingerprint: sealed.certFingerprint,
           repo: selectedRepo,
           targets,
         }),
@@ -306,7 +318,7 @@ export function SealedSecretsSection({ envBase }) {
     } catch (e) {
       setErr(e.message);
       if (e.code === "unsafe_insert" || e.code === "ciphertext_not_found") {
-        setPasteCiphertext(ciphertext);
+        setPasteCiphertext(sealed.ciphertext);
         setPlaintext("");
       }
     } finally {

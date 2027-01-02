@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -32,7 +33,9 @@ const (
 // isVertoManagedSealedSecret reports whether a SealedSecret is owned by Verto
 // itself (and must never be modified or restarted through this feature).
 func isVertoManagedSealedSecret(s agentrpc.SealedSecretInfo) bool {
-	return s.Name == provision.SecretName || s.TemplateLabels["app.kubernetes.io/managed-by"] == "verto"
+	return s.Name == provision.SecretName ||
+		s.Labels["app.kubernetes.io/managed-by"] == "verto" ||
+		s.TemplateLabels["app.kubernetes.io/managed-by"] == "verto"
 }
 
 type sealedSecretView struct {
@@ -320,10 +323,13 @@ func (h *Handler) sealedSecretsState(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		res, updated, hasData = h.latestLiveSealedSecrets(r.Context(), ws.Cluster, env.Namespace)
+		res.Cert = ""
+		res.CertError = ""
 	}
 	resp, err := h.buildSealedSecretsResponse(r, ws, env, res, updated, liveErr, hasData)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("build sealed secrets response", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	writeSealedJSON(w, http.StatusOK, resp)
@@ -345,7 +351,8 @@ func (h *Handler) sealedSecretsRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := h.buildSealedSecretsResponse(r, ws, env, res, updated, liveErr, hasData)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("build sealed secrets refresh response", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	writeSealedJSON(w, http.StatusOK, resp)
@@ -376,13 +383,15 @@ func (h *Handler) sealedSecretsRepoAdd(w http.ResponseWriter, r *http.Request) {
 		Repo:          repo,
 		AddedBy:       actor,
 	}); err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("add sealed secret repo", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	audit.AddMeta(r.Context(), "repo", repo)
 	repos, err := h.q.ListSealedSecretRepos(r.Context(), env.ID)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("list sealed secret repos", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	out := make([]string, 0, len(repos))
@@ -411,13 +420,15 @@ func (h *Handler) sealedSecretsRepoDelete(w http.ResponseWriter, r *http.Request
 		EnvironmentID: env.ID,
 		Repo:          repo,
 	}); err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("delete sealed secret repo", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	audit.AddMeta(r.Context(), "repo", repo)
 	repos, err := h.q.ListSealedSecretRepos(r.Context(), env.ID)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("list sealed secret repos", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	out := make([]string, 0, len(repos))
@@ -472,7 +483,8 @@ func (h *Handler) sealedSecretsPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	repoRows, err := h.q.ListSealedSecretRepos(r.Context(), env.ID)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("list sealed secret repos for plan", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	if len(repoRows) == 0 {
@@ -530,11 +542,13 @@ func (h *Handler) sealedSecretsApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Secret     string                 `json:"secret"`
-		Key        string                 `json:"key"`
-		Ciphertext string                 `json:"ciphertext"`
-		Repo       string                 `json:"repo"`
-		Targets    []sealedsecrets.Target `json:"targets"`
+		Secret          string                 `json:"secret"`
+		Key             string                 `json:"key"`
+		Ciphertext      string                 `json:"ciphertext"`
+		Scope           string                 `json:"scope"`
+		CertFingerprint string                 `json:"cert_fingerprint"`
+		Repo            string                 `json:"repo"`
+		Targets         []sealedsecrets.Target `json:"targets"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&req); err != nil {
 		writeSealedError(w, http.StatusBadRequest, "bad_request", "invalid JSON")
@@ -557,7 +571,8 @@ func (h *Handler) sealedSecretsApply(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed, err := h.repoAllowlisted(r.Context(), env.ID, repo)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("check sealed secret repo allowlist", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	if !allowed {
@@ -587,6 +602,10 @@ func (h *Handler) sealedSecretsApply(w http.ResponseWriter, r *http.Request) {
 		writeSealedError(w, http.StatusBadGateway, "cert_invalid", err.Error())
 		return
 	}
+	if req.CertFingerprint != "" && req.CertFingerprint != cert.Fingerprint {
+		writeSealedError(w, http.StatusConflict, "cert_changed", "controller sealing certificate rotated; retry to re-seal")
+		return
+	}
 	if err := sealedsecrets.ValidateCiphertext(req.Ciphertext, cert.Public); err != nil {
 		writeSealedError(w, http.StatusBadRequest, "invalid_ciphertext", err.Error())
 		return
@@ -594,6 +613,10 @@ func (h *Handler) sealedSecretsApply(w http.ResponseWriter, r *http.Request) {
 	sec, found := findLiveSealedSecret(res.Secrets, secretName)
 	if !found {
 		writeSealedError(w, http.StatusNotFound, "secret_not_found", "SealedSecret not found in namespace "+env.Namespace)
+		return
+	}
+	if sec.Namespace != "" && sec.Namespace != env.Namespace {
+		writeSealedError(w, http.StatusForbidden, "namespace_mismatch", "SealedSecret does not belong to environment namespace")
 		return
 	}
 	if isVertoManagedSealedSecret(sec) {
@@ -605,10 +628,15 @@ func (h *Handler) sealedSecretsApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := auth.RequestAuthFromContext(r.Context()).User.Login
+	liveScope := sealedsecrets.ScopeFromAnnotations(sec.Annotations)
+	if req.Scope != "" && req.Scope != string(liveScope) {
+		writeSealedError(w, http.StatusConflict, "scope_changed", "SealedSecret scope changed; refresh and retry")
+		return
+	}
 	live := sealedsecrets.Live{
 		Name:      sec.Name,
-		Namespace: sec.Namespace,
-		Scope:     sealedsecrets.ScopeFromAnnotations(sec.Annotations),
+		Namespace: env.Namespace,
+		Scope:     liveScope,
 		Keys:      sec.EncryptedData,
 	}
 	svc := &sealedsecrets.Service{GH: gh}
@@ -659,7 +687,8 @@ func (h *Handler) sealedSecretsApply(w http.ResponseWriter, r *http.Request) {
 		Actor:            actor,
 	})
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", "PR opened ("+applyRes.PR.URL+") but failed to record it: "+err.Error())
+		slog.Error("record sealed secret change", "pr_url", applyRes.PR.URL, "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "PR opened ("+applyRes.PR.URL+") but failed to record it")
 		return
 	}
 	audit.AddMeta(r.Context(), "secret", secretName)
@@ -698,7 +727,8 @@ func (h *Handler) sealedSecretsChangeRefresh(w http.ResponseWriter, r *http.Requ
 			writeSealedError(w, http.StatusNotFound, "not_found", "change not found")
 			return
 		}
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("get sealed secret change", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	if gh, ok := h.sealedSecretsGH(r.Context()); ok {
@@ -715,9 +745,10 @@ func (h *Handler) sealedSecretsChangeRefresh(w http.ResponseWriter, r *http.Requ
 				state = "closed"
 			}
 			if updated, uerr := h.q.UpdateSealedSecretChangeState(r.Context(), store.UpdateSealedSecretChangeStateParams{
-				ID:       ch.ID,
-				State:    state,
-				MergedAt: mergedAt,
+				ID:            ch.ID,
+				EnvironmentID: env.ID,
+				State:         state,
+				MergedAt:      mergedAt,
 			}); uerr == nil {
 				ch = updated
 			}
@@ -729,7 +760,10 @@ func (h *Handler) sealedSecretsChangeRefresh(w http.ResponseWriter, r *http.Requ
 		if s, ok := findLiveSealedSecret(liveSecrets, ch.SecretName); ok {
 			if ct, exists := s.EncryptedData[ch.KeyName]; exists && sealedsecrets.Fingerprint(ct) == ch.CiphertextSha256 {
 				if !ch.AppliedAt.Valid {
-					_ = h.q.MarkSealedSecretChangeApplied(r.Context(), ch.ID)
+					_ = h.q.MarkSealedSecretChangeApplied(r.Context(), store.MarkSealedSecretChangeAppliedParams{
+						ID:            ch.ID,
+						EnvironmentID: env.ID,
+					})
 					if reloaded, err := h.q.GetSealedSecretChange(r.Context(), store.GetSealedSecretChangeParams{
 						ID:            ch.ID,
 						EnvironmentID: env.ID,
@@ -771,17 +805,33 @@ func (h *Handler) sealedSecretsRestart(w http.ResponseWriter, r *http.Request) {
 		writeSealedError(w, http.StatusBadGateway, "agent_offline", "agent is offline for cluster "+ws.Cluster)
 		return
 	}
+	liveRes, _, err := h.fetchLiveSealedSecrets(r.Context(), ws.Cluster, env.Namespace, false)
+	if err != nil {
+		writeSealedError(w, http.StatusBadGateway, "agent_error", err.Error())
+		return
+	}
+	sec, found := findLiveSealedSecret(liveRes.Secrets, secretName)
+	if !found {
+		writeSealedError(w, http.StatusNotFound, "secret_not_found", "SealedSecret not found in namespace "+env.Namespace)
+		return
+	}
+	if isVertoManagedSealedSecret(sec) {
+		writeSealedError(w, http.StatusForbidden, "managed_secret", "verto-managed secrets cannot be restarted here")
+		return
+	}
 	row, err := h.cmds.Enqueue(r.Context(), ws.Cluster, agentrpc.KindRestartWorkloads, agentrpc.RestartWorkloadsPayload{
 		Namespace: env.Namespace,
 		Secret:    secretName,
 	})
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("enqueue restart workloads", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	row, err = h.cmds.Wait(r.Context(), row.ID, sealedSecretsWait)
 	if err != nil {
-		writeSealedError(w, http.StatusInternalServerError, "internal", err.Error())
+		slog.Error("wait restart workloads", "err", err)
+		writeSealedError(w, http.StatusInternalServerError, "internal", "internal error")
 		return
 	}
 	if row.Status == agentrpc.StatusPending || row.Status == agentrpc.StatusClaimed {

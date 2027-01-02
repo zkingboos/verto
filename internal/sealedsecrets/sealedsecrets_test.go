@@ -121,16 +121,18 @@ func TestValidateCiphertextRejectsNonSealedValues(t *testing.T) {
 	_ = other
 	otherCert, _ := ParseCert(otherPEM)
 	good, _ := Seal(nil, cert.Public, []byte("x"), Label(ScopeStrict, "a", "b"))
+	emptyPlaintext, _ := Seal(nil, cert.Public, []byte{}, Label(ScopeStrict, "a", "b"))
 	wrongKeySize, _ := Seal(nil, otherCert.Public, []byte("x"), nil)
 	for name, in := range map[string]string{
-		"empty":       "",
-		"plaintext":   "hunter2",
-		"spaces":      "hunter 2 hunter 2",
-		"newline":     good + "\n",
-		"quoted":      `"` + good + `"`,
-		"short":       base64.StdEncoding.EncodeToString([]byte{1, 0, 1, 2}),
-		"wrong key":   wrongKeySize,
-		"base64 junk": "%%%%",
+		"empty":           "",
+		"empty plaintext": emptyPlaintext,
+		"plaintext":       "hunter2",
+		"spaces":          "hunter 2 hunter 2",
+		"newline":         good + "\n",
+		"quoted":          `"` + good + `"`,
+		"short":           base64.StdEncoding.EncodeToString([]byte{1, 0, 1, 2}),
+		"wrong key":       wrongKeySize,
+		"base64 junk":     "%%%%",
 	} {
 		if err := ValidateCiphertext(in, cert.Public); err == nil {
 			t.Errorf("%s: accepted %q", name, in)
@@ -157,6 +159,59 @@ func TestValidateNames(t *testing.T) {
 	}
 	if ValidateObjectName("db-creds.v1") != nil || ValidateObjectName("-x") == nil {
 		t.Error("object name validation wrong")
+	}
+	for _, r := range []string{"./.", "a/.", "./b", "a/../b", "../b"} {
+		if ValidRepo(r) {
+			t.Errorf("ValidRepo(%q) = true, want false", r)
+		}
+	}
+	if !ValidRepo("acme/infra") || !ValidRepo("acme/my-repo.v1") {
+		t.Error("ValidRepo rejected valid repo")
+	}
+}
+
+func TestInsertKeyNextToDoubleQuotedYAMLNoCommas(t *testing.T) {
+	in := []byte("apiVersion: bitnami.com/v1alpha1\nkind: SealedSecret\nspec:\n  encryptedData:\n    \"password\": \"AgOLD\"\n")
+	off := bytes.Index(in, []byte("AgOLD"))
+	out, err := InsertKeyNextTo(in, off, "AgOLD", "token", "AgNEW")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if bytes.Contains(out, []byte(",")) {
+		t.Fatalf("double-quoted YAML was corrupted with comma:\n%s", out)
+	}
+	want := "apiVersion: bitnami.com/v1alpha1\nkind: SealedSecret\nspec:\n  encryptedData:\n    \"password\": \"AgOLD\"\n    \"token\": \"AgNEW\"\n"
+	if string(out) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+
+	// Inserting alphabetically before the existing double-quoted entry also omits commas.
+	outBefore, err := InsertKeyNextTo(in, off, "AgOLD", "api_key", "AgAPI")
+	if err != nil {
+		t.Fatalf("unexpected error (before): %v", err)
+	}
+	if bytes.Contains(outBefore, []byte(",")) {
+		t.Fatalf("double-quoted YAML (before) was corrupted with comma:\n%s", outBefore)
+	}
+	wantBefore := "apiVersion: bitnami.com/v1alpha1\nkind: SealedSecret\nspec:\n  encryptedData:\n    \"api_key\": \"AgAPI\"\n    \"password\": \"AgOLD\"\n"
+	if string(outBefore) != wantBefore {
+		t.Fatalf("got:\n%s\nwant:\n%s", outBefore, wantBefore)
+	}
+}
+
+func TestInsertKeyNextToDuplicateAcrossComment(t *testing.T) {
+	in := []byte("spec:\n  encryptedData:\n    alpha: AgA\n    # separator comment\n    beta: AgB\n")
+	off := bytes.Index(in, []byte("AgA"))
+	if _, err := InsertKeyNextTo(in, off, "AgA", "beta", "AgNEW"); !errors.Is(err, ErrUnsafeInsert) {
+		t.Fatalf("expected ErrUnsafeInsert for duplicate key across comment, got: %v", err)
+	}
+}
+
+func TestNeedsYAMLQuotingFloatKeywords(t *testing.T) {
+	for _, k := range []string{".inf", "-.inf", "+.inf", ".nan", ".NAN", ".Inf"} {
+		if !needsYAMLQuoting(k) {
+			t.Errorf("needsYAMLQuoting(%q) = false, want true", k)
+		}
 	}
 }
 
