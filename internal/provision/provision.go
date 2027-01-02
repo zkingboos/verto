@@ -76,6 +76,7 @@ type Manager struct {
 	cfg        Config
 	pgAdmin    string
 	redis      string // host:port of the Redis admin endpoint
+	redisAdmin string // admin address as configured, credentials and TLS scheme kept
 	garage     *garageClient
 	s3Endpoint string
 	s3Region   string
@@ -90,6 +91,7 @@ func NewManager(q *store.Queries, cfg Config) *Manager {
 	}
 	if cfg.RedisAdminURL != "" {
 		m.redis = normalizeRedisAddr(cfg.RedisAdminURL)
+		m.redisAdmin = strings.TrimSpace(cfg.RedisAdminURL)
 	}
 	if cfg.GarageAdminURL != "" {
 		m.garage = newGarageClient(cfg.GarageAdminURL, cfg.GarageAdminToken)
@@ -225,6 +227,9 @@ func (m *Manager) Ensure(ctx context.Context, envID pgtype.UUID, workspace, app,
 			if secret, err = generatePassword(); err != nil {
 				return nil, err
 			}
+		}
+		if name, err = m.redisUserFor(ctx, envID, pgtype.UUID{}, "", name, cred, ok); err != nil {
+			return nil, err
 		}
 		prefix := name + ":"
 		if err := m.ensureRedis(ctx, name, secret, prefix); err != nil {

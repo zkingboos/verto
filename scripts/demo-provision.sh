@@ -30,7 +30,7 @@ echo "==> 1/4 postgres + redis + garage"
 docker compose up -d postgres redis garage >/dev/null
 for _ in $(seq 1 30); do
   if docker exec verto-postgres-1 pg_isready -U verto -d verto >/dev/null 2>&1 && \
-     docker exec verto-redis-1 redis-cli ping >/dev/null 2>&1 && \
+     docker exec verto-redis-1 redis-cli -a verto --no-auth-warning ping >/dev/null 2>&1 && \
      curl -sf http://localhost:3903/health >/dev/null 2>&1; then break; fi
   sleep 1
 done
@@ -44,7 +44,7 @@ echo "==> 3/4 central with provisioning enabled"
 VERTO_DATABASE_URL="$DB_URL" \
 VERTO_RECIPE_ROOT=examples \
 VERTO_PG_ADMIN_DSN="$DB_URL" \
-VERTO_REDIS_ADMIN_URL="localhost:6379" \
+VERTO_REDIS_ADMIN_URL="redis://:verto@localhost:6379" \
 VERTO_GARAGE_ADMIN_URL="http://localhost:3903" \
 VERTO_GARAGE_ADMIN_TOKEN="verto-garage-admin" \
 VERTO_S3_ENDPOINT="http://localhost:3900" \

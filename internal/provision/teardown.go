@@ -116,7 +116,7 @@ func DropPostgresDirect(ctx context.Context, adminDSN, name string) error {
 
 // dropRedis deletes the environment's Redis ACL user (idempotent).
 func (m *Manager) dropRedis(ctx context.Context, name string) error {
-	return DropRedisDirect(ctx, m.redis, name)
+	return DropRedisDirect(ctx, m.redisAdmin, name)
 }
 
 // DropRedisDirect deletes a Redis ACL user on adminAddr.
@@ -128,10 +128,16 @@ func DropRedisDirect(ctx context.Context, adminAddr, name string) error {
 	if err != nil {
 		return fmt.Errorf("parse redis admin url: %w", err)
 	}
+	if err := checkRedisUserReserved(name, opts.Username); err != nil {
+		return err
+	}
 	client := redis.NewClient(opts)
 	defer client.Close()
 	if err := client.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("connect redis admin: %w", err)
+	}
+	if err := redisUserOwnedByVerto(ctx, client, name, name+":"); err != nil {
+		return err
 	}
 	if err := client.ACLDelUser(ctx, name).Err(); err != nil {
 		return fmt.Errorf("acl deluser %q: %w", name, err)

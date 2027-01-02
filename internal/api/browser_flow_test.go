@@ -14,7 +14,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	redismodule "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
@@ -49,15 +48,7 @@ func TestBrowserFlowEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connection string: %v", err)
 	}
-	redisC, err := redismodule.Run(ctx, "redis:7-alpine")
-	if err != nil {
-		t.Fatalf("start redis: %v", err)
-	}
-	t.Cleanup(func() { _ = redisC.Terminate(context.Background()) })
-	redisURL, err := redisC.ConnectionString(ctx)
-	if err != nil {
-		t.Fatalf("redis connection string: %v", err)
-	}
+	redisURL, redisAddr := startLockedRedis(t)
 	if err := Migrate(ctx, connStr); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -150,7 +141,7 @@ func TestBrowserFlowEndToEnd(t *testing.T) {
 
 	// Seed Redis with one key inside the environment's ACL prefix and one
 	// belonging to another workspace namespace (must never be visible).
-	admin := redis.NewClient(&redis.Options{Addr: strings.TrimPrefix(redisURL, "redis://")})
+	admin := redis.NewClient(&redis.Options{Addr: redisAddr, Password: testRedisAdminPassword})
 	defer admin.Close()
 	scopedKey := redisName + ":session:1"
 	if err := admin.Set(ctx, scopedKey, "ok-value", 0).Err(); err != nil {

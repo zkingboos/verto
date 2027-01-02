@@ -17,7 +17,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	redismodule "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
@@ -52,16 +51,7 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 		t.Fatalf("connection string: %v", err)
 	}
 
-	redisC, err := redismodule.Run(ctx, "redis:7-alpine")
-	if err != nil {
-		t.Fatalf("start redis: %v", err)
-	}
-	t.Cleanup(func() { _ = redisC.Terminate(context.Background()) })
-
-	redisURL, err := redisC.ConnectionString(ctx)
-	if err != nil {
-		t.Fatalf("redis connection string: %v", err)
-	}
+	redisURL, redisAddr := startLockedRedis(t)
 
 	if err := Migrate(ctx, connStr); err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -184,7 +174,6 @@ func TestProvisionedDeployInjectsSecret(t *testing.T) {
 			redisName, redisPassword = res.Name, res.Secret
 		}
 	}
-	redisAddr := strings.TrimPrefix(redisURL, "redis://")
 	userClient := redis.NewClient(&redis.Options{
 		Addr:     redisAddr,
 		Username: redisName,

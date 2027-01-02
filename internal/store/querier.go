@@ -19,6 +19,11 @@ type Querier interface {
 	CompleteAgentCommand(ctx context.Context, arg CompleteAgentCommandParams) (AgentCommand, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
 	CountOtherActiveSuperAdmins(ctx context.Context, id pgtype.UUID) (int64, error)
+	// Other environments whose Redis user has the same name on the same server
+	// (provider_id NULL = the central admin Redis; an in-cluster provider is one
+	// server per cluster). Sanitizing and truncating workspace/app/environment
+	// names can map two environments to one ACL user.
+	CountOtherRedisResourcesWithName(ctx context.Context, arg CountOtherRedisResourcesWithNameParams) (int64, error)
 	CreateAgentCommand(ctx context.Context, arg CreateAgentCommandParams) (AgentCommand, error)
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
 	// Append-only audit trail of mutating requests.
@@ -155,6 +160,7 @@ type Querier interface {
 	// Skipped runs hold no object and do not count, so an unchanged instance never
 	// ages out its only copy; the newest backup is kept whatever N is.
 	ListPrunableBackupRuns(ctx context.Context, arg ListPrunableBackupRunsParams) ([]BackupRun, error)
+	ListRedisManagedResourcesForReconcile(ctx context.Context) ([]ListRedisManagedResourcesForReconcileRow, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
 	// Every workspace and project, for the permission editor's scope picker.
 	ListScopeTargets(ctx context.Context) ([]ListScopeTargetsRow, error)

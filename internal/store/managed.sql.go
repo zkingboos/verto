@@ -11,6 +11,41 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countOtherRedisResourcesWithName = `-- name: CountOtherRedisResourcesWithName :one
+SELECT count(*) FROM managed_resources mr
+JOIN environments e ON e.id = mr.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE mr.kind = 'redis'
+  AND mr.name = $1
+  AND mr.environment_id <> $2
+  AND mr.provider_id IS NOT DISTINCT FROM $3::uuid
+  AND (mr.provider_scope <> 'in_cluster' OR w.cluster = $4::text)
+`
+
+type CountOtherRedisResourcesWithNameParams struct {
+	Name          string
+	EnvironmentID pgtype.UUID
+	ProviderID    pgtype.UUID
+	Cluster       string
+}
+
+// Other environments whose Redis user has the same name on the same server
+// (provider_id NULL = the central admin Redis; an in-cluster provider is one
+// server per cluster). Sanitizing and truncating workspace/app/environment
+// names can map two environments to one ACL user.
+func (q *Queries) CountOtherRedisResourcesWithName(ctx context.Context, arg CountOtherRedisResourcesWithNameParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherRedisResourcesWithName,
+		arg.Name,
+		arg.EnvironmentID,
+		arg.ProviderID,
+		arg.Cluster,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createManagedResource = `-- name: CreateManagedResource :one
 INSERT INTO managed_resources (
     environment_id, kind, name, access_key_id, secret, ref,
@@ -160,6 +195,72 @@ func (q *Queries) ListManagedResourcesForWorkspace(ctx context.Context, name str
 			&i.ProviderScope,
 			&i.ProviderName,
 			&i.CreatedAt,
+			&i.AppName,
+			&i.EnvName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRedisManagedResourcesForReconcile = `-- name: ListRedisManagedResourcesForReconcile :many
+SELECT mr.id, mr.environment_id, mr.kind, mr.name, mr.access_key_id, mr.secret, mr.ref,
+       mr.provider_id, mr.provider_scope, mr.provider_name, mr.created_at,
+       w.name AS workspace_name, w.cluster AS cluster, a.name AS app_name, e.name AS env_name
+FROM managed_resources mr
+JOIN environments e ON e.id = mr.environment_id
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE mr.kind = 'redis'
+ORDER BY w.name, a.name, e.name
+`
+
+type ListRedisManagedResourcesForReconcileRow struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	Kind          string
+	Name          string
+	AccessKeyID   string
+	Secret        string
+	Ref           string
+	ProviderID    pgtype.UUID
+	ProviderScope string
+	ProviderName  string
+	CreatedAt     pgtype.Timestamptz
+	WorkspaceName string
+	Cluster       string
+	AppName       string
+	EnvName       string
+}
+
+func (q *Queries) ListRedisManagedResourcesForReconcile(ctx context.Context) ([]ListRedisManagedResourcesForReconcileRow, error) {
+	rows, err := q.db.Query(ctx, listRedisManagedResourcesForReconcile)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRedisManagedResourcesForReconcileRow{}
+	for rows.Next() {
+		var i ListRedisManagedResourcesForReconcileRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.Kind,
+			&i.Name,
+			&i.AccessKeyID,
+			&i.Secret,
+			&i.Ref,
+			&i.ProviderID,
+			&i.ProviderScope,
+			&i.ProviderName,
+			&i.CreatedAt,
+			&i.WorkspaceName,
+			&i.Cluster,
 			&i.AppName,
 			&i.EnvName,
 		); err != nil {

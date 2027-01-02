@@ -93,6 +93,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}()
 
 	backups.Start()
+	go srv.RunRedisACLReconciler(ctx)
 
 	log.Printf("verto central listening on %s (recipe_root=%s)", cfg.Addr, cfg.RecipeRoot)
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

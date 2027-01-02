@@ -119,6 +119,12 @@ func (m *Manager) ensureInClusterViaAgent(
 	if kind == "s3" {
 		resName = bucketName(workspace, app, env)
 	}
+	if kind == "redis" {
+		var err error
+		if resName, err = m.redisUserFor(ctx, envID, row.ID, cluster, name, existing, hasExisting); err != nil {
+			return store.ManagedResource{}, err
+		}
+	}
 	secret := ""
 	accessKey := ""
 	if hasExisting {
@@ -284,6 +290,10 @@ func (m *Manager) ensureExternalProvider(
 				return store.ManagedResource{}, err
 			}
 		}
+		name, err := m.redisUserFor(ctx, envID, row.ID, "", name, existing, hasExisting)
+		if err != nil {
+			return store.ManagedResource{}, err
+		}
 		prefix := name + ":"
 		if err := EnsureRedisDirect(ctx, adminURL, name, secret, prefix); err != nil {
 			return store.ManagedResource{}, err
@@ -403,6 +413,10 @@ func (m *Manager) ensureLegacyKind(
 			if secret, err = generatePassword(); err != nil {
 				return store.ManagedResource{}, false, err
 			}
+		}
+		name, err := m.redisUserFor(ctx, envID, pgtype.UUID{}, "", name, existing, hasExisting)
+		if err != nil {
+			return store.ManagedResource{}, false, err
 		}
 		prefix := name + ":"
 		if err := m.ensureRedis(ctx, name, secret, prefix); err != nil {
@@ -559,7 +573,13 @@ func (m *Manager) TeardownForCluster(ctx context.Context, cluster string, resour
 func redisOptionsFromAddr(raw string) (*redis.Options, error) {
 	raw = strings.TrimSpace(raw)
 	if strings.Contains(raw, "://") {
-		return redis.ParseURL(raw)
+		opts, err := redis.ParseURL(raw)
+		if err != nil {
+			// The parser's error quotes the whole URL, password included, and
+			// this one is logged and relayed to the UI. Say nothing about it.
+			return nil, errors.New("invalid redis URL (details withheld because the URL may contain the admin password)")
+		}
+		return opts, nil
 	}
 	return &redis.Options{Addr: raw}, nil
 }

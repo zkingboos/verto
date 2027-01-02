@@ -18,7 +18,6 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	redismodule "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
@@ -64,15 +63,7 @@ func TestEnvironmentRemovalFlowEndToEnd(t *testing.T) {
 	t.Cleanup(pool.Close)
 	q := store.New(pool)
 
-	redisC, err := redismodule.Run(ctx, "redis:7-alpine")
-	if err != nil {
-		t.Fatalf("start redis: %v", err)
-	}
-	t.Cleanup(func() { _ = redisC.Terminate(context.Background()) })
-	redisURL, err := redisC.ConnectionString(ctx)
-	if err != nil {
-		t.Fatalf("redis connection string: %v", err)
-	}
+	redisURL, redisAddr := startLockedRedis(t)
 
 	recipeRoot := t.TempDir()
 	if err := os.WriteFile(filepath.Join(recipeRoot, "deploy.yaml"),
@@ -285,8 +276,7 @@ func TestEnvironmentRemovalFlowEndToEnd(t *testing.T) {
 	}
 
 	// Redis ACL user is gone.
-	redisAddr := strings.TrimPrefix(redisURL, "redis://")
-	rc := redis.NewClient(&redis.Options{Addr: redisAddr})
+	rc := redis.NewClient(&redis.Options{Addr: redisAddr, Password: testRedisAdminPassword})
 	defer rc.Close()
 	acl, err := rc.ACLList(ctx).Result()
 	if err != nil {
