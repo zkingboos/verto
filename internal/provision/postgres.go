@@ -11,7 +11,13 @@ import (
 // environment on the admin endpoint. Names are sanitized to [a-z0-9_] and
 // passwords to hex, so they are safe to embed as quoted identifiers/literals.
 func (m *Manager) ensurePostgres(ctx context.Context, name, password string) error {
-	conn, err := pgx.Connect(ctx, m.pgAdmin)
+	return EnsurePostgresDirect(ctx, m.pgAdmin, name, password)
+}
+
+// EnsurePostgresDirect idempotently creates a role and database on adminDSN.
+// Used by both the central (external/legacy) and the in-cluster agent.
+func EnsurePostgresDirect(ctx context.Context, adminDSN, name, password string) error {
+	conn, err := pgx.Connect(ctx, adminDSN)
 	if err != nil {
 		return fmt.Errorf("connect postgres admin: %w", err)
 	}

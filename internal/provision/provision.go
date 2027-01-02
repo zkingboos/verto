@@ -19,8 +19,10 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/store"
 	"gopkg.in/yaml.v3"
 )
@@ -77,6 +79,8 @@ type Manager struct {
 	garage     *garageClient
 	s3Endpoint string
 	s3Region   string
+	cmds       *agentrpc.Service
+	rpcTimeout time.Duration
 }
 
 func NewManager(q *store.Queries, cfg Config) *Manager {
@@ -258,18 +262,18 @@ func (m *Manager) Ensure(ctx context.Context, envID pgtype.UUID, workspace, app,
 				EnvironmentID: envID,
 				Kind:          "s3",
 				Name:          bucket,
-				AccessKeyID:   s3.accessKeyID,
-				Secret:        s3.secret,
+				AccessKeyID:   s3.AccessKeyID,
+				Secret:        s3.Secret,
 				Ref:           m.s3Endpoint,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("record s3 resource: %w", err)
 			}
-		case cred.AccessKeyID != s3.accessKeyID || cred.Secret != s3.secret:
+		case cred.AccessKeyID != s3.AccessKeyID || cred.Secret != s3.Secret:
 			cred, err = m.q.UpdateManagedResourceCredentials(ctx, store.UpdateManagedResourceCredentialsParams{
 				ID:          cred.ID,
-				AccessKeyID: s3.accessKeyID,
-				Secret:      s3.secret,
+				AccessKeyID: s3.AccessKeyID,
+				Secret:      s3.Secret,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("update s3 credentials: %w", err)
@@ -391,14 +395,27 @@ func (m *Manager) ValuesFor(resources []store.ManagedResource) Values {
 	for _, r := range resources {
 		switch r.Kind {
 		case "postgres":
-			v.DatabaseURL = m.DatabaseURL(r.Name, r.Secret)
+			if r.ProviderScope != "" && r.Ref != "" {
+				host, port := splitHostPortDefault(r.Ref, "5432")
+				v.DatabaseURL = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable", r.Name, r.Secret, host, port, r.Name)
+			} else {
+				v.DatabaseURL = m.DatabaseURL(r.Name, r.Secret)
+			}
 		case "redis":
-			v.RedisURL = m.RedisURL(r.Name, r.Secret)
+			if host, port, ok := parseRedisRefEndpoint(r.Ref); ok {
+				v.RedisURL = fmt.Sprintf("redis://%s:%s@%s:%s/0", r.Name, r.Secret, host, port)
+			} else {
+				v.RedisURL = m.RedisURL(r.Name, r.Secret)
+			}
 		case "s3":
 			v.S3Bucket = r.Name
 			v.S3AccessKeyID = r.AccessKeyID
 			v.S3SecretAccessKey = r.Secret
-			v.S3Endpoint = m.s3Endpoint
+			if r.Ref != "" {
+				v.S3Endpoint = r.Ref
+			} else {
+				v.S3Endpoint = m.s3Endpoint
+			}
 			v.S3Region = m.s3Region
 		}
 	}

@@ -26,6 +26,7 @@ type AgentView struct {
 	Online   bool
 	LastSeen string
 	Snapshot ClusterSnapshotView
+	Services []ClusterServiceView
 }
 
 type NodeView struct {
@@ -473,19 +474,22 @@ func stageClass(stage string, isLast bool) string {
 }
 
 type SharedServiceView struct {
-	App       string
-	Env       string
-	Kind      string
-	Name      string
-	Ref       string
-	EnvURL    string
-	BrowseURL string
+	App           string
+	Env           string
+	Kind          string
+	Name          string
+	Ref           string
+	ProviderScope string
+	ProviderName  string
+	EnvURL        string
+	BrowseURL     string
 }
 
 type SharedServicesView struct {
-	Workspace string
-	Cluster   string
-	Services  []SharedServiceView
+	Workspace       string
+	Cluster         string
+	Services        []SharedServiceView
+	ClusterServices []ClusterServiceView
 }
 
 type SQLBrowseView struct {

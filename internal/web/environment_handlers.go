@@ -57,7 +57,14 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	wsName := chi.URLParam(r, "workspace")
 	appName := chi.URLParam(r, "app")
-	app, err := h.requireApp(r, wsName, appName)
+	ws, err := h.q.GetWorkspaceByName(r.Context(), wsName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	app, err := h.q.GetAppByWorkspaceIDAndName(r.Context(), store.GetAppByWorkspaceIDAndNameParams{
+		WorkspaceID: ws.ID, Name: appName,
+	})
 	if err != nil {
 		notFound(w, r, err)
 		return
@@ -90,13 +97,13 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	// Managed provisioning: create the environment's database/user and Redis
-	// ACL user when the central has admin endpoints configured. A failure
-	// here does not roll back the environment — the resource can be
-	// re-provisioned later (Ensure is idempotent).
-	if h.prov != nil && h.prov.Enabled() {
-		if _, err := h.prov.Ensure(r.Context(), env.ID, wsName, appName, name); err != nil {
-			log.Printf("provisioning environment %s/%s: %v", wsName, name, err)
+	// Managed provisioning: resolve the 2-layer service provider (in-cluster
+	// via agent RPC > external provider > central env fallback) for each data
+	// service. A failure here does not roll back the environment — resources
+	// can be re-provisioned idempotently.
+	if h.prov != nil {
+		if _, err := h.prov.EnsureForCluster(r.Context(), env.ID, ws.Cluster, wsName, appName, name); err != nil {
+			log.Printf("provisioning environment %s/%s (cluster %s): %v", wsName, name, ws.Cluster, err)
 		}
 	}
 	if h.integ.GlitchTipEnabled(r.Context()) {
@@ -212,7 +219,7 @@ func (h *Handler) removeEnvironment(w http.ResponseWriter, r *http.Request) {
 	wsName := chi.URLParam(r, "workspace")
 	appName := chi.URLParam(r, "app")
 	envName := chi.URLParam(r, "env")
-	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	ws, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
 	if err != nil {
 		notFound(w, r, err)
 		return
@@ -233,7 +240,7 @@ func (h *Handler) removeEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	var errs []error
 	if h.prov != nil && len(resources) > 0 {
-		if err := h.prov.Teardown(ctx, resources); err != nil {
+		if err := h.prov.TeardownForCluster(ctx, ws.Cluster, resources); err != nil {
 			errs = append(errs, fmt.Errorf("provisioned data: %w", err))
 		}
 	}

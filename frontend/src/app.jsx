@@ -7,6 +7,7 @@ import * as Environments from "./pages/environments";
 import * as Deploys from "./pages/deploys";
 import * as Clusters from "./pages/clusters";
 import * as Settings from "./pages/settings";
+import * as Services from "./pages/services";
 import * as Browsers from "./pages/browsers";
 import * as Tokens from "./pages/tokens";
 import * as Auth from "./pages/auth";
@@ -18,6 +19,7 @@ const pages = {
   ...Deploys,
   ...Clusters,
   ...Settings,
+  ...Services,
   ...Browsers,
   ...Tokens,
 };

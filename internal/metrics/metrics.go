@@ -15,17 +15,27 @@ import (
 	"time"
 )
 
-// Client queries a VictoriaMetrics (or Prometheus-compatible) endpoint.
+// Client queries a Prometheus- or VictoriaMetrics-compatible HTTP endpoint
+// (/api/v1/query and /api/v1/query_range).
 type Client struct {
-	BaseURL string
-	http    *http.Client
+	BaseURL    string
+	AuthHeader string
+	http       *http.Client
 }
 
 func New(baseURL string) *Client {
 	return &Client{
-		BaseURL: strings.TrimRight(baseURL, "/"),
+		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		http:    &http.Client{Timeout: 10 * time.Second},
 	}
+}
+
+// NewWithAuth builds a PromQL client with an optional Authorization header
+// (e.g. "Bearer <token>" or "Basic <base64>").
+func NewWithAuth(baseURL, authHeader string) *Client {
+	c := New(baseURL)
+	c.AuthHeader = strings.TrimSpace(authHeader)
+	return c
 }
 
 func (c *Client) Enabled() bool { return c != nil && c.BaseURL != "" }
@@ -102,6 +112,9 @@ func (c *Client) QueryRange(ctx context.Context, query string, start, end time.T
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return Series{}, err
+	}
+	if c.AuthHeader != "" {
+		req.Header.Set("Authorization", c.AuthHeader)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

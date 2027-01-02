@@ -10,7 +10,17 @@ import (
 // ensureRedis idempotently creates (or resets) the ACL user for an
 // environment, scoped to its key prefix.
 func (m *Manager) ensureRedis(ctx context.Context, name, password, prefix string) error {
-	client := redis.NewClient(&redis.Options{Addr: m.redis})
+	return EnsureRedisDirect(ctx, m.redis, name, password, prefix)
+}
+
+// EnsureRedisDirect idempotently creates (or resets) a Redis ACL user on
+// adminAddr (host:port or redis:// URL).
+func EnsureRedisDirect(ctx context.Context, adminAddr, name, password, prefix string) error {
+	opts, err := redisOptionsFromAddr(adminAddr)
+	if err != nil {
+		return fmt.Errorf("parse redis admin url: %w", err)
+	}
+	client := redis.NewClient(opts)
 	defer client.Close()
 
 	if err := client.Ping(ctx).Err(); err != nil {

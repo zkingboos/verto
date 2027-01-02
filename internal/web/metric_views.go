@@ -13,7 +13,7 @@ import (
 // selector (30m/1h/6h/24h), large SVG chart and min/max/avg/latest labels.
 func (h *Handler) metricDetail(w http.ResponseWriter, r *http.Request) {
 	wsName, appName, envName := chi.URLParam(r, "workspace"), chi.URLParam(r, "app"), chi.URLParam(r, "env")
-	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	ws, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
 	if err != nil {
 		notFound(w, r, err)
 		return
@@ -42,7 +42,7 @@ func (h *Handler) metricDetail(w http.ResponseWriter, r *http.Request) {
 			Active: rg.Key == rng.Key,
 		})
 	}
-	mc := h.metricClient(r.Context())
+	mc := h.metricClientForCluster(r.Context(), ws.Cluster)
 	if mc == nil || !mc.Enabled() {
 		view.Error = "metrics are not configured (set VERTO_VM_URL on the central to query VictoriaMetrics)"
 	} else {

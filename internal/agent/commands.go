@@ -129,6 +129,24 @@ func (a *Agent) executeCommand(ctx context.Context, cmd rpcCommand) (any, error)
 			return nil, fmt.Errorf("invalid secrets payload: %w", err)
 		}
 		return a.secrets(ctx, p.Namespace)
+	case agentrpc.KindProvision:
+		var p agentrpc.ProvisionPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return nil, fmt.Errorf("invalid provision payload: %w", err)
+		}
+		return a.provisionResource(ctx, p)
+	case agentrpc.KindDeprovision:
+		var p agentrpc.DeprovisionPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return nil, fmt.Errorf("invalid deprovision payload: %w", err)
+		}
+		return a.deprovisionResource(ctx, p)
+	case agentrpc.KindSyncRegistrySecret:
+		var p agentrpc.SyncRegistrySecretPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return nil, fmt.Errorf("invalid sync_registry_secret payload: %w", err)
+		}
+		return a.syncRegistrySecret(ctx, p)
 	default:
 		return nil, fmt.Errorf("unknown command kind %q", cmd.Kind)
 	}

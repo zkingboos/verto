@@ -377,6 +377,7 @@ export function ConfirmWorkspace({ name, cluster, baseDomain }) {
 
 export function SharedServicesPage({ view }) {
   const v = view;
+  const clusterServices = v.ClusterServices || [];
   return (
     <Layout>
       <PageBreadcrumb
@@ -390,61 +391,147 @@ export function SharedServicesPage({ view }) {
           {v.Cluster}
         </Badge>
       </PageBreadcrumb>
-      <Section
-        title="Shared services"
-        description="Provisioned PostgreSQL, Redis and S3 resources across this workspace's apps and environments. Browsers connect with each environment's own scoped credentials."
-      >
-        {!v.Services || v.Services.length === 0 ? (
-          <Empty icon={Database}>No shared services provisioned in this workspace yet.</Empty>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>app</TableHead>
-                <TableHead>env</TableHead>
-                <TableHead>kind</TableHead>
-                <TableHead>name</TableHead>
-                <TableHead>ref</TableHead>
-                <TableHead className="w-20" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {v.Services.map((svc, i) => (
-                <TableRow key={i}>
-                  <TableCell>
-                    <Link
-                      href={svc.EnvURL}
-                      className="font-medium text-primary underline-offset-4 hover:underline"
-                    >
-                      {svc.App} · {svc.Env}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{svc.Env}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="font-mono text-[11px]">
-                      {svc.Kind}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <Code>{svc.Name}</Code>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">{svc.Ref}</TableCell>
-                  <TableCell className="text-right">
-                    {svc.BrowseURL ? (
-                      <Button asChild variant="ghost" size="xs">
-                        <Link href={svc.BrowseURL}>
-                          browse
-                          <ArrowUpRight />
-                        </Link>
-                      </Button>
-                    ) : null}
-                  </TableCell>
+      <div className="space-y-4">
+        <Section
+          title="Provisioned shared services"
+          description="PostgreSQL, Redis and S3 resources provisioned across this workspace's apps and environments, with the backing provider layer (In-Cluster vs External)."
+          action={
+            <ButtonLink href="/settings/services" variant="outline" size="sm">
+              Manage service providers
+            </ButtonLink>
+          }
+        >
+          {!v.Services || v.Services.length === 0 ? (
+            <Empty icon={Database}>No shared services provisioned in this workspace yet.</Empty>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>app</TableHead>
+                  <TableHead>env</TableHead>
+                  <TableHead>kind</TableHead>
+                  <TableHead>layer / provider</TableHead>
+                  <TableHead>name</TableHead>
+                  <TableHead>ref</TableHead>
+                  <TableHead className="w-20" />
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </Section>
+              </TableHeader>
+              <TableBody>
+                {v.Services.map((svc, i) => (
+                  <TableRow key={i}>
+                    <TableCell>
+                      <Link
+                        href={svc.EnvURL}
+                        className="font-medium text-primary underline-offset-4 hover:underline"
+                      >
+                        {svc.App} · {svc.Env}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{svc.Env}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {svc.Kind}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          tone={
+                            svc.ProviderScope === "in_cluster"
+                              ? "brand"
+                              : svc.ProviderScope === "external"
+                                ? "auto"
+                                : ""
+                          }
+                        >
+                          {svc.ProviderScope === "in_cluster"
+                            ? "In-Cluster"
+                            : svc.ProviderScope === "external"
+                              ? "External"
+                              : "Central env"}
+                        </Badge>
+                        {svc.ProviderName ? (
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {svc.ProviderName}
+                          </span>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Code>{svc.Name}</Code>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{svc.Ref}</TableCell>
+                    <TableCell className="text-right">
+                      {svc.BrowseURL ? (
+                        <Button asChild variant="ghost" size="xs">
+                          <Link href={svc.BrowseURL}>
+                            browse
+                            <ArrowUpRight />
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+
+        <Section
+          title={`Active providers on ${v.Cluster}`}
+          description="Cluster-local (In-Cluster) and shared (External) providers resolved for this workspace's cluster."
+        >
+          {clusterServices.length === 0 ? (
+            <Sub>
+              No 2-layer providers configured for <Code>{v.Cluster}</Code> yet.
+            </Sub>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>service</TableHead>
+                  <TableHead>provider</TableHead>
+                  <TableHead>layer</TableHead>
+                  <TableHead>endpoint / secret ref</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {clusterServices.map((cs) => (
+                  <TableRow key={cs.id} className={cs.overridden ? "opacity-55" : ""}>
+                    <TableCell>
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {cs.kind_label}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {cs.name}
+                      {cs.overridden ? (
+                        <span className="ml-1.5 text-[11px] text-muted-foreground">
+                          (overridden)
+                        </span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <Badge tone={cs.scope === "in_cluster" ? "brand" : "auto"}>
+                        {cs.scope === "in_cluster" ? "In-Cluster" : "External"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {cs.endpoint || "—"}
+                      {cs.secret_ref ? (
+                        <span className="ml-2 text-muted-foreground">
+                          secret: <Code>{cs.secret_ref}</Code>
+                        </span>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+      </div>
     </Layout>
   );
 }
