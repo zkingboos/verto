@@ -613,7 +613,7 @@ export function WarnBanner({ children, className = "" }) {
 }
 
 export function Sub({ children, className = "" }) {
-  return <div className={cn("text-xs leading-relaxed text-muted-foreground", className)}>{children}</div>;
+  return <div className={cn("min-w-0 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]", className)}>{children}</div>;
 }
 
 export function Code({ children, className = "" }) {
