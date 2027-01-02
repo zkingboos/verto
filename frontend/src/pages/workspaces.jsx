@@ -1,55 +1,103 @@
 import { useEffect, useState } from "react";
 import { Link } from "@inertiajs/react";
 import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  Boxes,
+  Database,
+  Plus,
+  Server,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
   Actions,
   Badge,
-  Btn,
-  Card,
+  ButtonLink,
   Code,
-  Crumb,
   Dot,
   Empty,
   Field,
   Layout,
-  PageCard,
+  PageBreadcrumb,
+  Section,
+  SelectBox,
   Sub,
-  TD,
-  TH,
-  TRow,
-  Table,
-  inputClass,
+  WarnBanner,
 } from "../components";
 import { podLogURL, stateTone } from "../utils";
 
 export function WorkspacesPage({ workspaces = [] }) {
   return (
     <Layout>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="text-xl font-semibold tracking-tight">Workspaces</h2>
+          <p className="text-sm text-muted-foreground">
+            Group the projects of one company on one cluster.
+          </p>
+        </div>
+        <ButtonLink href="/workspaces/new" size="sm">
+          <Plus />
+          Add workspace
+        </ButtonLink>
+      </div>
+
       {workspaces.length === 0 ? (
-        <Empty>
+        <Empty icon={Boxes} className="mb-4">
           No workspaces yet. Workspaces group the projects of one company on one cluster.
         </Empty>
       ) : null}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {workspaces.map((ws) => (
-          <Card key={ws.Name}>
-            <h3 className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
-              <Link
-                href={"/workspaces/" + ws.Name}
-                className="inline-flex items-center text-ink hover:text-brand-dark"
-              >
-                <Dot tone={ws.AppCount > 0 ? "ok" : ""} />
-                {ws.Name}
-              </Link>
-              <Badge>{ws.Cluster}</Badge>
-            </h3>
-            <Sub>{ws.AppCount} projects</Sub>
-          </Card>
+          <Link
+            key={ws.Name}
+            href={"/workspaces/" + ws.Name}
+            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card className="h-full gap-3 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
+              <CardHeader className="gap-2">
+                <CardTitle className="flex min-w-0 items-center gap-2">
+                  <Dot tone={ws.AppCount > 0 ? "ok" : ""} />
+                  <span className="truncate">{ws.Name}</span>
+                </CardTitle>
+                <CardAction>
+                  <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+                    <Server className="size-3" />
+                    {ws.Cluster}
+                  </Badge>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <Boxes className="size-3.5" />
+                  {ws.AppCount} {ws.AppCount === 1 ? "project" : "projects"}
+                </span>
+                <ArrowRight className="size-4 text-muted-foreground/50 transition-all group-hover:translate-x-0.5 group-hover:text-primary" />
+              </CardContent>
+            </Card>
+          </Link>
         ))}
         <Link
           href="/workspaces/new"
-          className="flex min-h-24 items-center justify-center gap-1.5 rounded-xl border border-dashed border-line px-5 py-4 text-sm font-semibold text-dim transition hover:border-brand hover:text-brand-dark"
+          className="group flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-base">＋</span> Add workspace
+          <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
+            <Plus className="size-4" />
+          </span>
+          Add workspace
         </Link>
       </div>
     </Layout>
@@ -59,72 +107,99 @@ export function WorkspacesPage({ workspaces = [] }) {
 export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
   return (
     <Layout>
-      <Crumb>
-        <Link href="/">‹ Workspaces</Link> / <b>{ws.Name}</b> <Badge>{ws.Cluster}</Badge>
-      </Crumb>
-      <Actions className="mb-3">
-        <Btn small href={"/workspaces/" + ws.Name + "/health"}>
+      <PageBreadcrumb items={[{ label: "Workspaces", href: "/" }]} current={ws.Name}>
+        <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+          <Server className="size-3" />
+          {ws.Cluster}
+        </Badge>
+      </PageBreadcrumb>
+
+      <Actions className="mb-4">
+        <ButtonLink href={"/workspaces/" + ws.Name + "/health"} variant="outline" size="sm">
+          <Activity />
           Health
-        </Btn>
-        <Btn small href={"/workspaces/" + ws.Name + "/shared"}>
+        </ButtonLink>
+        <ButtonLink href={"/workspaces/" + ws.Name + "/shared"} variant="outline" size="sm">
+          <Database />
           Shared services
-        </Btn>
+        </ButtonLink>
       </Actions>
-      <Card className="mb-4">
-        <h3 className="mb-1 text-[15px] font-semibold">Default domain</h3>
-        <div className="mb-2.5 text-xs text-dim">
-          Automatic hostnames use <Code>{ws.BaseDomain}</Code> (
-          <Code>{"<project>-<environment>-<cluster>." + ws.BaseDomain}</Code>). Change it to
-          another registry domain (domains are shared across clusters); the new host is picked up on
-          the next deploy.
-        </div>
+
+      <Section
+        className="mb-5"
+        title="Default domain"
+        description={
+          <>
+            Automatic hostnames use <Code>{ws.BaseDomain}</Code> (
+            <Code>{"<project>-<environment>-<cluster>." + ws.BaseDomain}</Code>). Change it to
+            another registry domain (domains are shared across clusters); the new host is picked up
+            on the next deploy.
+          </>
+        }
+      >
         <form
           method="post"
           action={"/workspaces/" + ws.Name + "/domain"}
-          className="flex flex-wrap items-center gap-2.5"
+          className="flex flex-col gap-3 sm:flex-row sm:items-end"
         >
-          <select
-            name="base_domain"
-            required
-            autoComplete="off"
-            defaultValue={ws.BaseDomain}
-            className={inputClass + " min-w-64"}
-          >
-            <option value="">Select a registered domain…</option>
-            {domainOptions.map((d) => (
-              <option key={d} value={d}>
-                {d === ws.BaseDomain ? d + "  (current)" : d}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="rounded-md border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink transition hover:bg-canvas">
+          <div className="grid flex-1 gap-2">
+            <label htmlFor="base_domain" className="text-sm leading-none font-medium select-none">
+              Base domain
+            </label>
+            <SelectBox
+              id="base_domain"
+              name="base_domain"
+              required
+              defaultValue={ws.BaseDomain}
+              placeholder="Select a registered domain…"
+              options={[...new Set([ws.BaseDomain, ...domainOptions])]
+                .filter(Boolean)
+                .map((d) => ({
+                  value: d,
+                  label: d === ws.BaseDomain ? d + " (current)" : d,
+                }))}
+            />
+          </div>
+          <Button type="submit" variant="outline">
             Use domain
-          </button>
+          </Button>
         </form>
-      </Card>
-      {apps.length === 0 ? <Empty>No projects in this workspace yet.</Empty> : null}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      </Section>
+
+      {apps.length === 0 ? (
+        <Empty icon={Boxes} className="mb-4">
+          No projects in this workspace yet.
+        </Empty>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {apps.map((app) => (
-          <Card key={app.Name}>
-            <h3 className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
-              <Link
-                href={"/workspaces/" + ws.Name + "/apps/" + app.Name}
-                className="inline-flex items-center text-ink hover:text-brand-dark"
-              >
-                <Dot tone="ok" />
-                {app.Name}
-              </Link>
-            </h3>
-            <Sub>
-              {app.Repo} · {app.EnvCount} environments
-            </Sub>
-          </Card>
+          <Link
+            key={app.Name}
+            href={"/workspaces/" + ws.Name + "/apps/" + app.Name}
+            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Card className="h-full gap-2 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
+              <CardHeader className="gap-1.5">
+                <CardTitle className="flex items-center gap-2">
+                  <Dot tone="ok" />
+                  <span className="truncate">{app.Name}</span>
+                </CardTitle>
+                <CardDescription className="truncate">
+                  {app.Repo} · {app.EnvCount} {app.EnvCount === 1 ? "environment" : "environments"}
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          </Link>
         ))}
         <Link
           href={"/workspaces/" + ws.Name + "/apps/new"}
-          className="flex min-h-24 items-center justify-center gap-1.5 rounded-xl border border-dashed border-line px-5 py-4 text-sm font-semibold text-dim transition hover:border-brand hover:text-brand-dark"
+          className="group flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="text-base">＋</span> Add project
+          <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
+            <Plus className="size-4" />
+          </span>
+          Add project
         </Link>
       </div>
     </Layout>
@@ -149,93 +224,101 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
 
   return (
     <Layout>
-      <Crumb>
-        <Link href="/">‹ Workspaces</Link> / <b>New workspace</b>
-      </Crumb>
-      <form method="post" action="/workspaces/preview" className="max-w-lg rounded-xl border border-line bg-white p-5 shadow-sm">
-        <h3 className="mb-2.5 text-[15px] font-semibold">Create workspace</h3>
-        <Field
-          label="Name"
-          htmlFor="name"
-          hint="Your GitHub realms (login + organizations) are suggested as the workspace name."
-        >
-          <input
-            id="name"
-            name="name"
-            required
-            placeholder="company-a"
-            autoComplete="off"
-            list="gh-owners"
-            className={inputClass}
-          />
-        </Field>
-        <datalist id="gh-owners">
-          {owners.map((o) => (
-            <option key={o.login} value={o.login} label={o.type === "org" ? "organization" : "user"} />
-          ))}
-        </datalist>
-        <Field
-          label="Cluster"
-          htmlFor="cluster"
-          hint={
-            <>
-              Only clusters with a registered agent appear here (see{" "}
-              <Link href="/clusters" className="text-info hover:underline">
-                Clusters
-              </Link>
-              ).
-            </>
-          }
-        >
-          <select id="cluster" name="cluster" required autoComplete="off" defaultValue="" className={inputClass}>
-            <option value="">Select a registered cluster…</option>
-            {clusters.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          label="Base domain"
-          htmlFor="base_domain"
-          hint={
-            <>
-              Only domains pre-registered under{" "}
-              <Link href="/settings/domains" className="text-info hover:underline">
-                Domains
-              </Link>{" "}
-              appear here; any registered domain works on any cluster.
-            </>
-          }
-        >
-          <select id="base_domain" name="base_domain" required autoComplete="off" defaultValue="" className={inputClass}>
-            <option value="">Select a registered domain…</option>
-            {domains.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {clusters.length === 0 || domains.length === 0 ? (
-          <div className="mb-2.5 text-xs text-dim">
-            ⚠ Register an agent (Clusters) and add a base domain (
-            <Link href="/settings/domains" className="text-info hover:underline">
-              Domains
-            </Link>
-            ) first — workspaces can only use pre-registered values.
-          </div>
-        ) : null}
-        <Actions>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center rounded-md border border-brand bg-brand px-3.5 py-2 text-sm font-medium text-white transition hover:border-brand-dark hover:bg-brand-dark"
-          >
-            Review
-          </button>
-        </Actions>
-      </form>
+      <PageBreadcrumb items={[{ label: "Workspaces", href: "/" }]} current="New workspace" />
+      <Card className="max-w-xl">
+        <CardHeader>
+          <CardTitle>Create workspace</CardTitle>
+          <CardDescription>Group the projects of one company on one cluster.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form method="post" action="/workspaces/preview" className="grid gap-4">
+            <Field
+              label="Name"
+              htmlFor="name"
+              hint="Your GitHub realms (login + organizations) are suggested as the workspace name."
+            >
+              <Input
+                id="name"
+                name="name"
+                required
+                placeholder="company-a"
+                autoComplete="off"
+                list="gh-owners"
+              />
+            </Field>
+            <datalist id="gh-owners">
+              {owners.map((o) => (
+                <option
+                  key={o.login}
+                  value={o.login}
+                  label={o.type === "org" ? "organization" : "user"}
+                />
+              ))}
+            </datalist>
+
+            <Field
+              label="Cluster"
+              htmlFor="cluster"
+              hint={
+                <>
+                  Only clusters with a registered agent appear here (see{" "}
+                  <Link href="/clusters" className="font-medium text-primary underline-offset-4 hover:underline">
+                    Clusters
+                  </Link>
+                  ).
+                </>
+              }
+            >
+              <SelectBox
+                id="cluster"
+                name="cluster"
+                required
+                placeholder="Select a registered cluster…"
+                options={clusters.map((c) => ({ value: c, label: c }))}
+              />
+            </Field>
+
+            <Field
+              label="Base domain"
+              htmlFor="base_domain"
+              hint={
+                <>
+                  Only domains pre-registered under{" "}
+                  <Link
+                    href="/settings/domains"
+                    className="font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    Domains
+                  </Link>{" "}
+                  appear here; any registered domain works on any cluster.
+                </>
+              }
+            >
+              <SelectBox
+                id="base_domain"
+                name="base_domain"
+                required
+                placeholder="Select a registered domain…"
+                options={domains.map((d) => ({ value: d, label: d }))}
+              />
+            </Field>
+
+            {clusters.length === 0 || domains.length === 0 ? (
+              <WarnBanner>
+                Register an agent (Clusters) and add a base domain (
+                <Link href="/settings/domains" className="font-medium underline underline-offset-2">
+                  Domains
+                </Link>
+                ) first — workspaces can only use pre-registered values.
+              </WarnBanner>
+            ) : null}
+
+            <Actions>
+              <Button type="submit">Review</Button>
+            </Actions>
+          </form>
+        </CardContent>
+      </Card>
     </Layout>
   );
 }
@@ -243,48 +326,50 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
 export function ConfirmWorkspace({ name, cluster, baseDomain }) {
   return (
     <Layout>
-      <Crumb>
-        <Link href="/workspaces/new">‹ New workspace</Link> / <b>Confirm</b>
-      </Crumb>
-      <Card className="max-w-lg">
-        <h3 className="mb-1.5 text-[15px] font-semibold">Confirm creation</h3>
-        <div className="mb-3 text-xs text-dim">This will create:</div>
-        <Table>
-          <tbody>
-            <TRow>
-              <TD className="font-mono text-xs text-ink">name</TD>
-              <TD>
-                <Code>{name}</Code>
-              </TD>
-            </TRow>
-            <TRow>
-              <TD className="font-mono text-xs text-ink">cluster</TD>
-              <TD>
-                <Code>{cluster}</Code>
-              </TD>
-            </TRow>
-            <TRow>
-              <TD className="font-mono text-xs text-ink">base domain</TD>
-              <TD>
-                <Code>{baseDomain}</Code>
-              </TD>
-            </TRow>
-          </tbody>
-        </Table>
-        <form method="post" action="/workspaces">
-          <input type="hidden" name="name" value={name} />
-          <input type="hidden" name="cluster" value={cluster} />
-          <input type="hidden" name="base_domain" value={baseDomain} />
-          <Actions>
-            <button
-              type="submit"
-              className="inline-flex items-center justify-center rounded-md border border-brand bg-brand px-3.5 py-2 text-sm font-medium text-white transition hover:border-brand-dark hover:bg-brand-dark"
-            >
-              Confirm creation
-            </button>
-            <Btn href="/workspaces/new">Cancel</Btn>
-          </Actions>
-        </form>
+      <PageBreadcrumb
+        items={[{ label: "New workspace", href: "/workspaces/new" }]}
+        current="Confirm"
+      />
+      <Card className="max-w-xl">
+        <CardHeader>
+          <CardTitle>Confirm creation</CardTitle>
+          <CardDescription>This will create:</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table className="mb-4">
+            <TableBody>
+              <TableRow>
+                <TableCell className="w-36 font-mono text-xs text-muted-foreground">name</TableCell>
+                <TableCell>
+                  <Code>{name}</Code>
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell className="font-mono text-xs text-muted-foreground">cluster</TableCell>
+                <TableCell>
+                  <Code>{cluster}</Code>
+                </TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell className="font-mono text-xs text-muted-foreground">base domain</TableCell>
+                <TableCell>
+                  <Code>{baseDomain}</Code>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+          <form method="post" action="/workspaces">
+            <input type="hidden" name="name" value={name} />
+            <input type="hidden" name="cluster" value={cluster} />
+            <input type="hidden" name="base_domain" value={baseDomain} />
+            <Actions>
+              <Button type="submit">Confirm creation</Button>
+              <ButtonLink href="/workspaces/new" variant="outline">
+                Cancel
+              </ButtonLink>
+            </Actions>
+          </form>
+        </CardContent>
       </Card>
     </Layout>
   );
@@ -294,57 +379,72 @@ export function SharedServicesPage({ view }) {
   const v = view;
   return (
     <Layout>
-      <Crumb>
-        <Link href="/">‹ Workspaces</Link> / <Link href={"/workspaces/" + v.Workspace}>{v.Workspace}</Link>{" "}
-        / <b>Shared services</b> <Badge>{v.Cluster}</Badge>
-      </Crumb>
-      <Card className="mb-4">
-        <h3 className="mb-2.5 text-[15px] font-semibold">Shared services</h3>
-        <div className="mb-2 text-xs text-dim">
-          Provisioned PostgreSQL, Redis and S3 resources across this workspace&apos;s apps and
-          environments. Browsers connect with each environment&apos;s own scoped credentials.
-        </div>
+      <PageBreadcrumb
+        items={[
+          { label: "Workspaces", href: "/" },
+          { label: v.Workspace, href: "/workspaces/" + v.Workspace },
+        ]}
+        current="Shared services"
+      >
+        <Badge variant="outline" className="font-mono text-[11px]">
+          {v.Cluster}
+        </Badge>
+      </PageBreadcrumb>
+      <Section
+        title="Shared services"
+        description="Provisioned PostgreSQL, Redis and S3 resources across this workspace's apps and environments. Browsers connect with each environment's own scoped credentials."
+      >
         {!v.Services || v.Services.length === 0 ? (
-          <Empty>No shared services provisioned in this workspace yet.</Empty>
+          <Empty icon={Database}>No shared services provisioned in this workspace yet.</Empty>
         ) : (
           <Table>
-            <thead>
-              <tr>
-                <TH>app</TH>
-                <TH>env</TH>
-                <TH>kind</TH>
-                <TH>name</TH>
-                <TH>ref</TH>
-                <TH></TH>
-              </tr>
-            </thead>
-            <tbody>
+            <TableHeader>
+              <TableRow>
+                <TableHead>app</TableHead>
+                <TableHead>env</TableHead>
+                <TableHead>kind</TableHead>
+                <TableHead>name</TableHead>
+                <TableHead>ref</TableHead>
+                <TableHead className="w-20" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {v.Services.map((svc, i) => (
-                <TRow key={i}>
-                  <TD className="font-mono text-xs">
-                    <a href={svc.EnvURL} className="text-info hover:underline">
+                <TableRow key={i}>
+                  <TableCell>
+                    <Link
+                      href={svc.EnvURL}
+                      className="font-medium text-primary underline-offset-4 hover:underline"
+                    >
                       {svc.App} · {svc.Env}
-                    </a>
-                  </TD>
-                  <TD>{svc.Env}</TD>
-                  <TD>{svc.Kind}</TD>
-                  <TD>
+                    </Link>
+                  </TableCell>
+                  <TableCell>{svc.Env}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="font-mono text-[11px]">
+                      {svc.Kind}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
                     <Code>{svc.Name}</Code>
-                  </TD>
-                  <TD className="font-mono text-xs">{svc.Ref}</TD>
-                  <TD>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{svc.Ref}</TableCell>
+                  <TableCell className="text-right">
                     {svc.BrowseURL ? (
-                      <a href={svc.BrowseURL} className="text-info hover:underline">
-                        browse ›
-                      </a>
+                      <Button asChild variant="ghost" size="xs">
+                        <Link href={svc.BrowseURL}>
+                          browse
+                          <ArrowUpRight />
+                        </Link>
+                      </Button>
                     ) : null}
-                  </TD>
-                </TRow>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
+            </TableBody>
           </Table>
         )}
-      </Card>
+      </Section>
     </Layout>
   );
 }
@@ -354,156 +454,193 @@ export function WorkspaceHealthPage({ view }) {
   const graph = v.Graph || { HasData: false, Nodes: [], Edges: [] };
   return (
     <Layout>
-      <Crumb>
-        <Link href="/">‹ Workspaces</Link> / <Link href={"/workspaces/" + v.Workspace}>{v.Workspace}</Link>{" "}
-        / <b>Health</b> <Badge>{v.Cluster}</Badge>
-      </Crumb>
-      <Actions className="mb-3">
-        <Btn small href={"/workspaces/" + v.Workspace + "/shared"}>
+      <PageBreadcrumb
+        items={[
+          { label: "Workspaces", href: "/" },
+          { label: v.Workspace, href: "/workspaces/" + v.Workspace },
+        ]}
+        current="Health"
+      >
+        <Badge variant="outline" className="font-mono text-[11px]">
+          {v.Cluster}
+        </Badge>
+      </PageBreadcrumb>
+
+      <Actions className="mb-4">
+        <ButtonLink
+          href={"/workspaces/" + v.Workspace + "/shared"}
+          variant="outline"
+          size="sm"
+        >
+          <Database />
           Shared services
-        </Btn>
+        </ButtonLink>
       </Actions>
-      <PageCard title="Dependency map">
-        {(v.RecipeErrors || []).map((re, i) => (
-          <div key={i} className="text-xs text-warn">
-            {re}
-          </div>
-        ))}
-        {!graph.HasData ? (
-          <Empty>No projects in this workspace yet.</Empty>
-        ) : (
-          <>
-            <div className="mt-2.5 overflow-x-auto">
-              <svg
-                viewBox={"0 0 " + graph.Width + " " + graph.Height}
-                width={graph.Width}
-                height={graph.Height}
-                role="img"
-                aria-label="dependency graph"
-              >
-                {(graph.Edges || []).map((e, i) => (
-                  <line
-                    key={"e" + i}
-                    x1={e.X1}
-                    y1={e.Y1}
-                    x2={e.X2}
-                    y2={e.Y2}
-                    stroke="#98a2b3"
-                    strokeWidth="1.5"
-                  />
-                ))}
-                {(graph.Nodes || []).map((n, i) => (
-                  <g key={"n" + i}>
-                    <rect x={n.X} y={n.Y} width="160" height="32" rx="7" fill={n.Fill} stroke={n.Stroke} />
-                    <text
-                      x={n.TX}
-                      y={n.TY}
-                      textAnchor="middle"
-                      fontSize="12.5"
-                      fontFamily="system-ui,sans-serif"
-                      fill="#232429"
-                    >
-                      {n.Label}
-                    </text>
-                  </g>
-                ))}
-              </svg>
+
+      <div className="space-y-4">
+        <Section title="Dependency map">
+          {(v.RecipeErrors || []).map((re, i) => (
+            <div key={i} className="mb-2 text-xs text-amber-700">
+              {re}
             </div>
-            {v.EdgeLabels && v.EdgeLabels.length > 0 ? (
-              <Table className="mt-2.5">
-                <thead>
-                  <tr>
-                    <TH>dependency</TH>
-                  </tr>
-                </thead>
-                <tbody>
-                  {v.EdgeLabels.map((e, i) => (
-                    <TRow key={i}>
-                      <TD className="font-mono text-xs text-ink">{e.Text}</TD>
-                    </TRow>
+          ))}
+          {!graph.HasData ? (
+            <Empty icon={Boxes}>No projects in this workspace yet.</Empty>
+          ) : (
+            <>
+              <div className="overflow-x-auto rounded-lg border bg-muted/20 p-3">
+                <svg
+                  viewBox={"0 0 " + graph.Width + " " + graph.Height}
+                  width={graph.Width}
+                  height={graph.Height}
+                  role="img"
+                  aria-label="dependency graph"
+                  className="mx-auto max-w-none"
+                >
+                  {(graph.Edges || []).map((e, i) => (
+                    <line
+                      key={"e" + i}
+                      x1={e.X1}
+                      y1={e.Y1}
+                      x2={e.X2}
+                      y2={e.Y2}
+                      stroke="var(--border)"
+                      strokeWidth="1.5"
+                    />
                   ))}
-                </tbody>
-              </Table>
-            ) : (
-              <Sub>No depends_on entries yet and no %VERTO_*% placeholders inferred.</Sub>
-            )}
-            <Sub>
-              Edges come from <Code>depends_on</Code> in each app&apos;s recipe and from shared
-              services inferred from <Code>%VERTO_DATABASE%</Code>, <Code>%VERTO_REDIS%</Code> and{" "}
-              <Code>%VERTO_S3_*%</Code> placeholders in manifests or environment variables.
-            </Sub>
-          </>
-        )}
-      </PageCard>
-      <PageCard title="Deployments">
-        {!v.Deploys || v.Deploys.length === 0 ? (
-          <Empty>No deploys in this workspace yet.</Empty>
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <TH>sha</TH>
-                <TH>app</TH>
-                <TH>env</TH>
-                <TH>state</TH>
-                <TH>actor</TH>
-                <TH>when</TH>
-                <TH></TH>
-              </tr>
-            </thead>
-            <tbody>
-              {v.Deploys.map((d) => (
-                <TRow key={d.ID}>
-                  <TD className="font-mono text-xs text-ink">{d.SHA}</TD>
-                  <TD>{d.App}</TD>
-                  <TD>{d.Env}</TD>
-                  <TD>
-                    <Dot tone={stateTone(d.State)} />
-                    {d.State}
-                  </TD>
-                  <TD>{d.Actor}</TD>
-                  <TD>{d.When}</TD>
-                  <TD>
-                    <Link href={"/deploys/" + d.ID} className="text-info hover:underline">
-                      open ›
-                    </Link>
-                  </TD>
-                </TRow>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </PageCard>
-      <PageCard title="Events">
-        {!v.Events || v.Events.length === 0 ? (
-          <Empty>No deploy events in this workspace yet.</Empty>
-        ) : (
-          <Table>
-            <thead>
-              <tr>
-                <TH>stage</TH>
-                <TH>app</TH>
-                <TH>env</TH>
-                <TH>sha</TH>
-                <TH>detail</TH>
-                <TH>when</TH>
-              </tr>
-            </thead>
-            <tbody>
-              {v.Events.map((ev, i) => (
-                <TRow key={i}>
-                  <TD className="font-mono text-xs text-ink">{ev.Stage}</TD>
-                  <TD>{ev.App}</TD>
-                  <TD>{ev.Env}</TD>
-                  <TD>{ev.SHA}</TD>
-                  <TD>{ev.Detail}</TD>
-                  <TD>{ev.When}</TD>
-                </TRow>
-              ))}
-            </tbody>
-          </Table>
-        )}
-      </PageCard>
+                  {(graph.Nodes || []).map((n, i) => (
+                    <g key={"n" + i}>
+                      <rect
+                        x={n.X}
+                        y={n.Y}
+                        width="160"
+                        height="32"
+                        rx="8"
+                        fill="#ffffff"
+                        stroke={n.Stroke}
+                      />
+                      <text
+                        x={n.TX}
+                        y={n.TY}
+                        textAnchor="middle"
+                        fontSize="12.5"
+                        fontFamily="var(--font-sans)"
+                        fill="#1b1b1e"
+                      >
+                        {n.Label}
+                      </text>
+                    </g>
+                  ))}
+                </svg>
+              </div>
+              {v.EdgeLabels && v.EdgeLabels.length > 0 ? (
+                <Table className="mt-3">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>dependency</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {v.EdgeLabels.map((e, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="font-mono text-xs">{e.Text}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <div className="mt-3">
+                  <Sub>No depends_on entries yet and no %VERTO_*% placeholders inferred.</Sub>
+                </div>
+              )}
+              <div className="mt-3">
+                <Sub>
+                  Edges come from <Code>depends_on</Code> in each app&apos;s recipe and from shared
+                  services inferred from <Code>%VERTO_DATABASE%</Code>, <Code>%VERTO_REDIS%</Code>{" "}
+                  and <Code>%VERTO_S3_*%</Code> placeholders in manifests or environment
+                  variables.
+                </Sub>
+              </div>
+            </>
+          )}
+        </Section>
+
+        <Section title="Deployments">
+          {!v.Deploys || v.Deploys.length === 0 ? (
+            <Empty>No deploys in this workspace yet.</Empty>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>sha</TableHead>
+                  <TableHead>app</TableHead>
+                  <TableHead>env</TableHead>
+                  <TableHead>state</TableHead>
+                  <TableHead>actor</TableHead>
+                  <TableHead>when</TableHead>
+                  <TableHead className="w-16" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {v.Deploys.map((d) => (
+                  <TableRow key={d.ID}>
+                    <TableCell className="font-mono text-xs">{d.SHA}</TableCell>
+                    <TableCell>{d.App}</TableCell>
+                    <TableCell>{d.Env}</TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Dot tone={stateTone(d.State)} />
+                        {d.State}
+                      </span>
+                    </TableCell>
+                    <TableCell>{d.Actor}</TableCell>
+                    <TableCell className="text-muted-foreground">{d.When}</TableCell>
+                    <TableCell className="text-right">
+                      <Button asChild variant="ghost" size="xs">
+                        <Link href={"/deploys/" + d.ID}>
+                          open
+                          <ArrowRight />
+                        </Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+
+        <Section title="Events">
+          {!v.Events || v.Events.length === 0 ? (
+            <Empty>No deploy events in this workspace yet.</Empty>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>stage</TableHead>
+                  <TableHead>app</TableHead>
+                  <TableHead>env</TableHead>
+                  <TableHead>sha</TableHead>
+                  <TableHead>detail</TableHead>
+                  <TableHead>when</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {v.Events.map((ev, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-mono text-xs">{ev.Stage}</TableCell>
+                    <TableCell>{ev.App}</TableCell>
+                    <TableCell>{ev.Env}</TableCell>
+                    <TableCell className="font-mono text-xs">{ev.SHA}</TableCell>
+                    <TableCell>{ev.Detail}</TableCell>
+                    <TableCell className="text-muted-foreground">{ev.When}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+      </div>
     </Layout>
   );
 }

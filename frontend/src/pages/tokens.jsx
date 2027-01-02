@@ -1,54 +1,78 @@
-import { Link } from "@inertiajs/react";
+import { useState } from "react";
+import { KeyRound, Plus, TriangleAlert } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   Actions,
   Badge,
-  Btn,
-  Card,
+  ButtonLink,
   Code,
-  Crumb,
   Empty,
   Field,
   Layout,
-  Sub,
-  TD,
-  TH,
-  TRow,
-  Table,
-  inputClass,
+  PageBreadcrumb,
+  PreBlock,
 } from "../components";
 
 export function NewTokenForm({ wsName, appName, envs = [] }) {
+  const [scope, setScope] = useState("all");
   return (
     <Layout>
-      <Crumb>
-        <Link href={"/workspaces/" + wsName + "/apps/" + appName}>‹ {appName}</Link> /{" "}
-        <b>New deploy token</b>
-      </Crumb>
-      <form
-        method="post"
-        action={"/workspaces/" + wsName + "/apps/" + appName + "/tokens"}
-        className="max-w-lg rounded-xl border border-line bg-white p-5 shadow-sm"
-      >
-        <h3 className="mb-2.5 text-[15px] font-semibold">Create deploy token</h3>
-        <Field label="Scope" htmlFor="environment_id">
-          <select id="environment_id" name="environment_id" className={inputClass} defaultValue="">
-            <option value="">all environments of this app</option>
-            {envs.map((env) => (
-              <option key={env.ID} value={env.ID}>
-                {env.Name}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Actions>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center rounded-md border border-brand bg-brand px-3.5 py-2 text-sm font-medium text-white transition hover:border-brand-dark hover:bg-brand-dark"
+      <PageBreadcrumb
+        items={[
+          { label: wsName, href: "/workspaces/" + wsName },
+          { label: appName, href: "/workspaces/" + wsName + "/apps/" + appName },
+        ]}
+        current="New deploy token"
+      />
+      <Card className="max-w-lg">
+        <CardHeader>
+          <CardTitle>Create deploy token</CardTitle>
+          <CardDescription>
+            Scoped tokens authenticate deploy requests for this project.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form
+            method="post"
+            action={"/workspaces/" + wsName + "/apps/" + appName + "/tokens"}
+            className="grid gap-4"
           >
-            Generate token
-          </button>
-        </Actions>
-      </form>
+            <Field label="Scope" htmlFor="environment_id">
+              <Select value={scope} onValueChange={setScope}>
+                <SelectTrigger id="environment_id" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="all">all environments of this app</SelectItem>
+                  {envs.map((env) => (
+                    <SelectItem key={env.ID} value={env.ID}>
+                      {env.Name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <input type="hidden" name="environment_id" value={scope === "all" ? "" : scope} />
+            </Field>
+            <Actions>
+              <Button type="submit">
+                <KeyRound />
+                Generate token
+              </Button>
+            </Actions>
+          </form>
+        </CardContent>
+      </Card>
     </Layout>
   );
 }
@@ -57,54 +81,66 @@ export function TokensPage({ wsName, appName, tokens = [] }) {
   const base = "/workspaces/" + wsName + "/apps/" + appName;
   return (
     <Layout>
-      <Crumb>
-        <Link href={base}>‹ {appName}</Link> / <b>Deploy tokens</b>
-      </Crumb>
+      <PageBreadcrumb
+        items={[
+          { label: wsName, href: "/workspaces/" + wsName },
+          { label: appName, href: base },
+        ]}
+        current="Deploy tokens"
+      />
       <Card>
-        <h3 className="mb-2.5 text-[15px] font-semibold">Deploy tokens</h3>
-        {tokens.length === 0 ? <Empty>No tokens yet.</Empty> : null}
-        <Table>
-          <thead>
-            <tr>
-              <TH>hash (first 12)</TH>
-              <TH>scope</TH>
-              <TH>created</TH>
-              <TH>status</TH>
-              <TH></TH>
-            </tr>
-          </thead>
-          <tbody>
-            {tokens.map((t) => (
-              <TRow key={t.ID}>
-                <TD>
-                  <Code>{t.HashPrefix}…</Code>
-                </TD>
-                <TD>{t.Scope}</TD>
-                <TD>{t.Created}</TD>
-                <TD>
-                  {t.Revoked ? <Badge>revoked</Badge> : <Badge tone="auto">active</Badge>}
-                </TD>
-                <TD>
-                  {!t.Revoked ? (
-                    <form method="post" action={base + "/tokens/" + t.ID + "/revoke"}>
-                      <button
-                        type="submit"
-                        className="inline-flex items-center justify-center rounded-md border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink transition hover:bg-canvas"
-                      >
-                        Revoke
-                      </button>
-                    </form>
-                  ) : null}
-                </TD>
-              </TRow>
-            ))}
-          </tbody>
-        </Table>
-        <Actions>
-          <Btn primary small href={base + "/tokens/new"}>
-            ＋ New token
-          </Btn>
-        </Actions>
+        <CardHeader>
+          <CardTitle>Deploy tokens</CardTitle>
+          <CardDescription>
+            Tokens authorize deploys for this project; only the hash prefix is shown.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          {tokens.length === 0 ? (
+            <Empty icon={KeyRound}>No tokens yet.</Empty>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>hash (first 12)</TableHead>
+                  <TableHead>scope</TableHead>
+                  <TableHead>created</TableHead>
+                  <TableHead>status</TableHead>
+                  <TableHead className="w-24" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tokens.map((t) => (
+                  <TableRow key={t.ID}>
+                    <TableCell>
+                      <Code>{t.HashPrefix}…</Code>
+                    </TableCell>
+                    <TableCell>{t.Scope}</TableCell>
+                    <TableCell className="text-muted-foreground">{t.Created}</TableCell>
+                    <TableCell>
+                      {t.Revoked ? <Badge>revoked</Badge> : <Badge tone="ok">active</Badge>}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {!t.Revoked ? (
+                        <form method="post" action={base + "/tokens/" + t.ID + "/revoke"}>
+                          <Button type="submit" variant="outline" size="xs">
+                            Revoke
+                          </Button>
+                        </form>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <Actions>
+            <ButtonLink href={base + "/tokens/new"} variant="outline" size="sm">
+              <Plus />
+              New token
+            </ButtonLink>
+          </Actions>
+        </CardContent>
       </Card>
     </Layout>
   );
@@ -113,21 +149,24 @@ export function TokensPage({ wsName, appName, tokens = [] }) {
 export function SecretPage({ title, secret, backURL, backLabel }) {
   return (
     <Layout>
-      <Card className="max-w-xl">
-        <h3 className="mb-1.5 text-[15px] font-semibold">
-          ⚠ Copy this now — it will not be shown again
-        </h3>
-        <div className="mb-3 text-xs text-dim">
-          Only the hash is stored. If you lose it, revoke and generate a new one.
-        </div>
-        <pre className="overflow-x-auto rounded-lg bg-[#16181d] px-3.5 py-3 font-mono text-[13px] break-all text-[#d7dce3]">
-          <code>{secret}</code>
-        </pre>
-        <Actions>
-          <Btn primary href={backURL}>
-            {backLabel}
-          </Btn>
-        </Actions>
+      <Card className="max-w-xl ring-amber-300">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-amber-900">
+            <TriangleAlert className="size-4 text-amber-600" />
+            Copy this now — it will not be shown again
+          </CardTitle>
+          <CardDescription>
+            Only the hash is stored. If you lose it, revoke and generate a new one.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <PreBlock className="break-all text-[13px]">
+            <code>{secret}</code>
+          </PreBlock>
+          <Actions>
+            <ButtonLink href={backURL}>{backLabel}</ButtonLink>
+          </Actions>
+        </CardContent>
       </Card>
     </Layout>
   );
