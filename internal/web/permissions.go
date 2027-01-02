@@ -174,9 +174,11 @@ var routes = map[string]route{
 	"POST " + appPath + "/oidc":                 need(rbac.ProjectTokensManage, "oidc_policy.create", "oidc_policy"),
 	"POST " + appPath + "/oidc/{id}/revoke":     need(rbac.ProjectTokensManage, "oidc_policy.revoke", "oidc_policy"),
 
-	"GET " + envPath:                           need(rbac.ProjectRead, "", ""),
-	"POST " + envPath + "/deploy":              need(rbac.ProjectDeployTrigger, "deploy.trigger", "environment"),
-	"POST " + envPath + "/binding":             need(rbac.ProjectUpdate, "environment.binding_update", "environment"),
+	"GET " + envPath:               need(rbac.ProjectRead, "", ""),
+	"POST " + envPath + "/deploy":  need(rbac.ProjectDeployTrigger, "deploy.trigger", "environment"),
+	"POST " + envPath + "/binding": need(rbac.ProjectUpdate, "environment.binding_update", "environment"),
+	// Switching back to prefix mode deletes data; the handler also asks for project:delete.
+	"POST " + envPath + "/redis-isolation":     need(rbac.ProjectUpdate, "environment.redis_isolation_update", "environment"),
 	"GET " + envPath + "/actions":              need(rbac.ProjectDeploysRead, "", ""),
 	"POST " + envPath + "/health/refresh":      need(rbac.ProjectPodsRead, "environment.health_refresh", "environment"),
 	"POST " + envPath + "/secrets/refresh":     need(rbac.ProjectEnvVarsRead, "environment.secrets_refresh", "environment"),

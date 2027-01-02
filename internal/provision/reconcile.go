@@ -7,7 +7,6 @@ import (
 	"log"
 	"strings"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -54,6 +53,7 @@ func (m *Manager) ReconcileRedisACLs(ctx context.Context) (int, error) {
 			ID: r.ID, EnvironmentID: r.EnvironmentID, Kind: r.Kind, Name: r.Name,
 			AccessKeyID: r.AccessKeyID, Secret: r.Secret, Ref: r.Ref,
 			ProviderID: r.ProviderID, ProviderScope: r.ProviderScope, ProviderName: r.ProviderName,
+			RedisIsolation: r.RedisIsolation, RedisDb: r.RedisDb, RedisServer: r.RedisServer,
 			CreatedAt: r.CreatedAt,
 		}
 		label := r.WorkspaceName + "/" + r.AppName + "/" + r.EnvName
@@ -85,11 +85,7 @@ func (m *Manager) ReconcileRedisACLs(ctx context.Context) (int, error) {
 			if m.redis == "" {
 				continue // central admin Redis not configured: nothing to re-apply against
 			}
-			if _, err := m.redisUserFor(ctx, r.EnvironmentID, pgtype.UUID{}, "", r.Name, existing, true); err != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", label, err))
-				continue
-			}
-			if err := m.ensureRedis(ctx, r.Name, r.Secret, r.Name+":"); err != nil {
+			if _, err := m.ensureRedisResource(ctx, r.EnvironmentID, r.Name, m.legacyRedisTarget(r.Name), existing, true); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", label, err))
 				continue
 			}

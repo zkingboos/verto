@@ -45,6 +45,7 @@ type Config struct {
 	PGPublicHost     string
 	PGPublicPort     string
 	RedisPublicHost  string
+	RedisIsolation   string
 	RedisPublicPort  string
 	// BackupDir receives prior pg_dump backups before an environment's
 	// Postgres database is dropped on removal.
@@ -140,6 +141,7 @@ func Load() Config {
 		PGPublicHost:            getenv("VERTO_PG_PUBLIC_HOST", ""),
 		PGPublicPort:            getenv("VERTO_PG_PUBLIC_PORT", ""),
 		RedisPublicHost:         getenv("VERTO_REDIS_PUBLIC_HOST", ""),
+		RedisIsolation:          getenv("VERTO_REDIS_ISOLATION", ""),
 		RedisPublicPort:         getenv("VERTO_REDIS_PUBLIC_PORT", ""),
 		BackupDir:               getenv("VERTO_BACKUP_DIR", "backups"),
 		BackupMaxUploadMB:       getenvInt64("VERTO_BACKUP_MAX_UPLOAD_MB", 50),

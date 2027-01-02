@@ -1,4 +1,4 @@
-# Local Postgres + Redis + Garage for Verto dev. Start with: docker compose up -d
+# Local Postgres + Valkey (the "redis" service) + Garage for Verto dev. Start with: docker compose up -d
 services:
   postgres:
     image: postgres:16-alpine
@@ -14,16 +14,20 @@ services:
       timeout: 3s
       retries: 30
 
+  # Valkey 9.1 is the first release with the ACL rule db=<id> that the opt-in
+  # "one logical database per environment" mode needs (VERTO_REDIS_ISOLATION=
+  # database); the default key-prefix mode works on any Redis 7+/Valkey 7.2+.
+  # The service keeps its name so the existing URLs and scripts still apply.
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:9.1-alpine
     # The default user must be locked: per-environment ACL users only isolate
     # anything when an app cannot connect unauthenticated as the admin. Point
     # VERTO_REDIS_ADMIN_URL at redis://:verto@localhost:6379.
-    command: ["redis-server", "--requirepass", "verto"]
+    command: ["valkey-server", "--requirepass", "verto"]
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "verto", "--no-auth-warning", "ping"]
+      test: ["CMD", "valkey-cli", "-a", "verto", "--no-auth-warning", "ping"]
       interval: 2s
       timeout: 3s
       retries: 30

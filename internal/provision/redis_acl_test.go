@@ -17,6 +17,13 @@ import (
 // rules must hold on Redis and Valkey.
 const redisTestImage = "redis:7-alpine"
 
+// Valkey images: 9.1 is the first release with ACL db=<id> rules, 9.0 is the
+// newest that lacks them.
+const (
+	valkey91Image = "valkey/valkey:9.1-alpine"
+	valkey90Image = "valkey/valkey:9.0-alpine"
+)
+
 // redisTestAdminPassword is the password of the test servers' default user.
 // Isolation only means something when the default user is locked, so the
 // fixtures mirror a real deployment (docker-compose and the example
@@ -85,8 +92,14 @@ func noperm(err error) bool {
 // DEBUG), or read another environment's keys, while the commands BullMQ,
 // Sidekiq, ioredis and Django rely on keep working.
 func TestRedisAppUserCannotEscapeOrWipe(t *testing.T) {
+	for _, image := range []string{redisTestImage, valkey91Image} {
+		t.Run(image, func(t *testing.T) { testRedisAppUserCannotEscapeOrWipe(t, image) })
+	}
+}
+
+func testRedisAppUserCannotEscapeOrWipe(t *testing.T, image string) {
 	ctx := context.Background()
-	addr := startRedisContainer(t, redisTestImage)
+	addr := startRedisContainer(t, image)
 	admin := redisAs(addr, "", redisTestAdminPassword)
 	defer admin.Close()
 
@@ -218,6 +231,7 @@ func TestRedisAppUserCannotEscapeOrWipe(t *testing.T) {
 			{"SCRIPT", "KILL"},
 			{"SCRIPT", "DEBUG", "SYNC"},
 			{"RANDOMKEY"},
+			{"CLIENT", "TRACKING", "ON", "BCAST"},
 			{"PUBSUB", "CHANNELS"},
 			{"PUBSUB", "NUMPAT"},
 		} {

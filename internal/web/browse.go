@@ -183,7 +183,7 @@ func (h *Handler) browseRedis(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), browseQueryTimeout)
 	defer cancel()
-	dsn := h.prov.RedisURL(res.Name, res.Secret)
+	dsn := h.prov.RedisURLFor(res)
 	keys, next, err := browser.RedisScan(ctx, dsn, pattern, cursor, 100)
 	if err != nil {
 		view.Error = err.Error()

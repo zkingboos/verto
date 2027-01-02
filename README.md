@@ -186,16 +186,16 @@ injected into every deploy as the native `verto-managed` Secret
 deleted out-of-band, the next provision/reconcile recreates it and updates the
 stored credential. The environment page lists the provisioned resources.
 
-**Redis isolation: ACL users, not logical databases.** Each environment gets
+**Redis isolation: ACL users, key prefix by default.** Each environment gets
 its own Redis ACL user (`<workspace>_<app>_<env>`, password) scoped to its key
 prefix `~<name>:*` and connects to database 0. Verto deliberately does **not**
-use Redis logical databases (`SELECT 0`…`15`) as the tenancy boundary:
+use plain Redis logical databases (`SELECT 0`…`15`) as the tenancy boundary,
+because on Redis (any version) and Valkey before 9.1:
 
 - logical databases have no users or permissions of their own — any
   authenticated client can `SELECT` any index and read/write another tenant's
   keys;
-- the 16-database limit is the same in Redis and Valkey (and Valkey uses the
-  same index model);
+- there are only 16 of them by default;
 - cluster mode only supports database 0 (both Redis Cluster and Valkey
   cluster), so a database-per-tenant scheme cannot move to a cluster;
 - the ACL key pattern is enforced server-side on every keyed command and works
@@ -213,7 +213,7 @@ proved against a real server by `TestRedisAppUserCannotEscapeOrWipe`):
   That is `ACL SETUSER/DELUSER/...` (an app cannot widen its own pattern),
   `FLUSHALL`, `FLUSHDB`, `SWAPDB`, `CONFIG`, `DEBUG`, `SHUTDOWN`, `SAVE`,
   `REPLICAOF`, `MODULE`, `MIGRATE`, `RESTORE`, `MONITOR`, `SLOWLOG`, `KEYS`,
-  `SORT`, `CLIENT LIST/KILL/PAUSE`; plus server-global `FUNCTION *`,
+  `SORT`, `CLIENT LIST/KILL/PAUSE/TRACKING`; plus server-global `FUNCTION *`,
   `SCRIPT FLUSH/KILL/DEBUG`, `RANDOMKEY` and `PUBSUB CHANNELS/NUMPAT`.
 - **Kept**: everything BullMQ, Sidekiq, ioredis and Django clients use:
   `INFO` (ioredis' ready check, BullMQ's version check), `CLIENT SETNAME`/
@@ -226,6 +226,65 @@ proved against a real server by `TestRedisAppUserCannotEscapeOrWipe`):
   Use a separate server per tenant if key names are sensitive.
 - **Not prevented**: resource exhaustion (memory, a Lua script that never
   returns) by a tenant on a shared instance.
+
+#### Opt-in: one logical database per environment (Valkey 9.1+)
+
+Valkey 9.1 added database-level ACLs (`ACL SETUSER ... db=<id>`, documented at
+<https://valkey.io/topics/acl/>), which removes the objections above for
+servers that have it. With it, an environment's user is bound to one logical
+database: keys are **not prefixed**, and every command outside that database
+(`SELECT`, `MOVE`, `COPY ... DB`, `SWAPDB`, `FLUSHALL`, Lua `redis.call`
+included) is refused; `SCAN` and `DBSIZE` only ever see the environment's own
+database. Proved against a real Valkey 9.1 by
+`TestValkeyDatabaseIsolation` and `TestRedisDatabaseIsolationLifecycle`.
+
+- **Enable it** per service provider (*Isolation for new environments* on the
+  Redis provider in **Services**, stored as `config.redis_isolation`) or for the
+  central admin Redis with `VERTO_REDIS_ISOLATION=database`. It applies to
+  environments created afterwards. `REDIS_URL` for these ends in `/<database>`
+  (a client that does not `SELECT` lands in database 0 and is refused).
+- **Unsupported servers are refused, never downgraded.** Before writing a user
+  Verto probes the server with a real `db=` rule and, after writing, logs in as
+  the user and checks that `SELECT` on another database is denied. Valkey 9.0
+  and older, and every Redis, fail with an error naming the requirement; no
+  resource row and no user are created. Likewise for a `default` user without a
+  password (the binding would be meaningless) and for a database that already
+  holds keys.
+- **Indexes** `1 … databases-1` are allocated lowest-free per server and stored
+  per environment (`managed_resources.redis_db`, unique per server). Database 0
+  stays with prefix-mode environments, whose users are pinned to `db=0` on a
+  server that hosts database-mode environments, so they cannot write into
+  someone's index. The server's `databases` setting is the ceiling (default 16);
+  at the limit provisioning fails with "no free logical database" and leaves
+  nothing behind; raise `databases` in the server configuration. An index found
+  non-empty is skipped, not reused. Deleting an environment flushes its database
+  so the index is handed out clean.
+- **Existing environments stay in prefix mode** whatever the setting, until
+  someone switches them on the environment page (*Provisioned data*, requires
+  `project:update`):
+  - *To database*: **no data is moved.** The environment gets a new, empty
+    database, and its user loses access to database 0. The keys it wrote under
+    its prefix stay in database 0, unreachable to it. Running pods lose Redis
+    access immediately and need a redeploy to pick up the new `REDIS_URL`.
+  - *Back to prefix* (additionally requires `project:delete`): the user is
+    rewritten with prefix rules, then **every key in its database is deleted**
+    (`FLUSHDB`) so the index can be reused. The old prefixed keys in database 0
+    become reachable again.
+  The page shows this text and requires ticking a confirmation; the server
+  rejects a switch without it.
+- **Channels stay name-prefixed.** Pub/sub channels are server-wide in Redis and
+  Valkey, not per database, so an app using `PUBLISH`/`SUBSCRIBE` must name
+  channels `<environment-name>:...` (the user is confined to `&<name>:*`).
+- **Still visible in both modes**: `PUBSUB NUMSUB` on a guessed channel name and
+  `INFO keyspace` (per-database key counts).
+- `CLIENT TRACKING` is denied in both modes. On Valkey 9.1.5 a `BCAST`
+  subscriber receives invalidation pushes for keys written in databases its ACL
+  forbids, a live feed of other tenants' key names (reproduced in
+  `TestValkeyDatabaseIsolation`). Apps that use client-side caching must turn
+  it off.
+- The bundled `docker-compose.yml` and `examples/in-cluster-services/redis.yaml`
+  now run Valkey 9.1 (`valkey/valkey:9.1-alpine`); key-prefix mode, the default,
+  works on Redis 7+ and Valkey 7.2+.
 
 These rules are applied when an environment is created **and re-applied** to
 every already-provisioned user when central starts (then hourly, retried with
@@ -895,6 +954,7 @@ db/
 examples/dev/       example recipe + manifests (dev)
 frontend/           React pages + Tailwind styles (Vite build → internal/web/dist)
 examples/k3d/       example recipe for the k3d demo (public image)
+examples/in-cluster-services/  example PostgreSQL + Valkey + Garage manifests for in-cluster service providers (see its README)
 scripts/            demo.sh (integration test) + demo-k3d.sh (two real clusters)
 docs/               design + UI mock
 ```

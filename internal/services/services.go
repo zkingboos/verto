@@ -139,6 +139,10 @@ type Config struct {
 	Team           string `json:"team,omitempty"`
 	SecretName     string `json:"secret_name,omitempty"` // target K8s imagePullSecret name for registries
 	Namespace      string `json:"namespace,omitempty"`   // optional default namespace for registry sync
+	// RedisIsolation (redis providers) is the mode NEW environments get:
+	// "" / "prefix" (key prefix ACL) or "database" (one logical database per
+	// environment; needs Valkey 9.1+). Existing environments keep their mode.
+	RedisIsolation string `json:"redis_isolation,omitempty"`
 }
 
 // Provider is the domain representation of a service_providers row.
@@ -475,6 +479,16 @@ func Validate(p *Provider) error {
 		if err := ValidateK8sName(p.Config.Namespace); err != nil {
 			return fmt.Errorf("config namespace: %w", err)
 		}
+	}
+
+	switch p.Config.RedisIsolation {
+	case "":
+	case "prefix", "database":
+		if p.Kind != KindRedis {
+			return errors.New("config redis_isolation only applies to redis providers")
+		}
+	default:
+		return fmt.Errorf("config redis_isolation %q must be prefix or database", p.Config.RedisIsolation)
 	}
 
 	if p.Scope == ScopeInCluster {

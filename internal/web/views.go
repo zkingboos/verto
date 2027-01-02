@@ -202,6 +202,13 @@ type ResourceView struct {
 	Name      string
 	Ref       string
 	BrowseURL string
+	// Redis only: "prefix" or "database", the logical database in database
+	// mode, and whether the viewer may switch. Warning is the exact text
+	// shown before the switch to the other mode.
+	Isolation string
+	Database  int
+	CanSwitch bool
+	Warning   string
 }
 
 type AccessView struct {

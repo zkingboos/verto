@@ -13,17 +13,26 @@ import (
 type Querier interface {
 	AcceptInvitation(ctx context.Context, arg AcceptInvitationParams) error
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
+	// Picks the lowest free logical database on the same server (1..max-1;
+	// database 0 stays with prefix-mode environments), skipping indexes the caller
+	// found non-empty. A NULL redis_db in the result means none is free. The
+	// unique index (redis_server, redis_db) makes concurrent allocations fail
+	// rather than share an index.
+	AllocateManagedResourceRedisDB(ctx context.Context, arg AllocateManagedResourceRedisDBParams) (ManagedResource, error)
 	ClaimNextAgentCommand(ctx context.Context, cluster string) (AgentCommand, error)
 	// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
 	CompleteAgentCommand(ctx context.Context, arg CompleteAgentCommandParams) (AgentCommand, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
 	CountOtherActiveSuperAdmins(ctx context.Context, id pgtype.UUID) (int64, error)
+	CountOtherRedisDatabaseResourcesOnServer(ctx context.Context, arg CountOtherRedisDatabaseResourcesOnServerParams) (int64, error)
 	// Other environments whose Redis user has the same name on the same server
 	// (provider_id NULL = the central admin Redis; an in-cluster provider is one
-	// server per cluster). Sanitizing and truncating workspace/app/environment
-	// names can map two environments to one ACL user.
+	// server per cluster; redis_server also catches two registrations of the same
+	// physical server). Sanitizing and truncating workspace/app/environment names
+	// can map two environments to one ACL user.
 	CountOtherRedisResourcesWithName(ctx context.Context, arg CountOtherRedisResourcesWithNameParams) (int64, error)
+	CountRedisDatabaseResourcesOnServer(ctx context.Context, redisServer string) (int64, error)
 	CreateAgentCommand(ctx context.Context, arg CreateAgentCommandParams) (AgentCommand, error)
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
 	// Append-only audit trail of mutating requests.
@@ -93,6 +102,7 @@ type Querier interface {
 	// The newest backup that still exists in the target.
 	GetLatestStoredBackupRun(ctx context.Context, arg GetLatestStoredBackupRunParams) (BackupRun, error)
 	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
+	GetManagedResource(ctx context.Context, id pgtype.UUID) (ManagedResource, error)
 	// Due when no scheduled run exists, the last one is older than the interval,
 	// or the last one failed and the retry delay has passed. Uses the database
 	// clock so replicas with skewed clocks agree.
@@ -178,6 +188,11 @@ type Querier interface {
 	// Returns 0 rows when the ticket was already redeemed.
 	RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error)
 	ReleaseBackupLock(ctx context.Context, key int64) (bool, error)
+	// Frees the environment's logical database and returns it to prefix mode
+	// (the caller flushes the database first so the index can be reused clean).
+	// redis_server is kept so collision checks continue to know which server the
+	// prefix user lives on.
+	ReleaseManagedResourceRedisDB(ctx context.Context, id pgtype.UUID) (ManagedResource, error)
 	// Replacing service_providers during a restore nulls backup_config.provider_id
 	// (ON DELETE SET NULL); point it back when the provider exists in the archive.
 	RelinkBackupProvider(ctx context.Context, providerID pgtype.UUID) error
@@ -204,6 +219,7 @@ type Querier interface {
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateEnvironmentBinding(ctx context.Context, arg UpdateEnvironmentBindingParams) (Environment, error)
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
+	UpdateManagedResourceRef(ctx context.Context, arg UpdateManagedResourceRefParams) (ManagedResource, error)
 	UpdateServiceProvider(ctx context.Context, arg UpdateServiceProviderParams) (ServiceProvider, error)
 	UpdateWorkspaceAvatar(ctx context.Context, arg UpdateWorkspaceAvatarParams) error
 	UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error

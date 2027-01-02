@@ -114,6 +114,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/deploy", h.triggerEnvironmentDeploy)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/binding", h.updateEnvironmentBinding)
+	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/redis-isolation", h.switchRedisIsolation)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/actions", h.environmentActions)
 	r.Get("/deploys/{id}", h.deploy)
 	// first-access onboarding, users + permissions, audit trail
@@ -437,6 +438,17 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	resourceViews := make([]ResourceView, 0, len(resources))
 	for _, res := range resources {
 		view := ResourceView{Kind: res.Kind, Name: res.Name, Ref: orDash(&res.Ref)}
+		if res.Kind == "redis" {
+			view.Isolation = res.RedisIsolation
+			if res.RedisDb != nil {
+				view.Database = int(*res.RedisDb)
+			}
+			view.CanSwitch = can(r, rbac.ProjectUpdate) && (res.RedisIsolation != provision.RedisIsolationDatabase || can(r, rbac.ProjectDelete))
+			view.Warning = provision.RedisSwitchWarning
+			if res.RedisIsolation == provision.RedisIsolationDatabase {
+				view.Warning = provision.RedisSwitchBackWarning
+			}
+		}
 		if can(r, rbac.ProjectDataBrowse) {
 			view.BrowseURL = browseURL(wsName, appName, envName, res.Kind)
 		}

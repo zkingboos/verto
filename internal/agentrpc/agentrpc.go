@@ -67,6 +67,19 @@ type ProvisionPayload struct {
 	Endpoint    string            `json:"endpoint"`
 	SecretRef   string            `json:"secret_ref,omitempty"`
 	Config      map[string]string `json:"config,omitempty"`
+	// RedisIsolation is "prefix" (default) or "database"; RedisDB is the
+	// logical database index allocated by central in database mode.
+	RedisIsolation string `json:"redis_isolation,omitempty"`
+	RedisDB        int    `json:"redis_db,omitempty"`
+	// RedisPinDB0 pins prefix-mode users to database 0 when the server
+	// supports db=<id> rules (set when the provider hosts database-mode envs).
+	RedisPinDB0 bool `json:"redis_pin_db0,omitempty"`
+	// RedisDBFresh means RedisDB was just allocated and must be empty.
+	RedisDBFresh bool `json:"redis_db_fresh,omitempty"`
+	// RedisFlushDB >= 1 empties that logical database once the (prefix-mode)
+	// user is applied: the tail of switching an environment back to prefix
+	// mode, so the index can be reused clean.
+	RedisFlushDB int `json:"redis_flush_db,omitempty"`
 }
 
 // ProvisionResult carries the created resource credentials and app-facing
@@ -88,6 +101,9 @@ type DeprovisionPayload struct {
 	AccessKeyID string `json:"access_key_id,omitempty"`
 	Endpoint    string `json:"endpoint"`
 	SecretRef   string `json:"secret_ref,omitempty"`
+	// RedisDB >= 1 is the database-mode logical database to flush after the
+	// user is removed.
+	RedisDB int `json:"redis_db,omitempty"`
 }
 
 // DeprovisionResult reports whether the in-cluster resource was removed.

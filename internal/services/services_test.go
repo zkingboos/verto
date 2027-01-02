@@ -301,3 +301,27 @@ func TestRegistryPullSecretManifest(t *testing.T) {
 		t.Fatalf("auth = %q, want %q", entry.Auth, wantAuth)
 	}
 }
+
+func TestValidateRedisIsolation(t *testing.T) {
+	base := func(kind, iso string) Provider {
+		return Provider{
+			Name: "shared-cache", Kind: kind, Scope: ScopeExternal, TargetMode: TargetAll,
+			Endpoint: "cache.acme.example.com:6379", Enabled: true,
+			Config: Config{RedisIsolation: iso},
+		}
+	}
+	for _, iso := range []string{"", "prefix", "database"} {
+		p := base(KindRedis, iso)
+		if err := Validate(&p); err != nil {
+			t.Errorf("redis isolation %q rejected: %v", iso, err)
+		}
+	}
+	for name, p := range map[string]Provider{
+		"unknown mode":   base(KindRedis, "schema"),
+		"non-redis kind": base(KindPostgres, "database"),
+	} {
+		if err := Validate(&p); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
