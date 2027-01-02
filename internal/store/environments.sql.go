@@ -12,16 +12,18 @@ import (
 )
 
 const createEnvironment = `-- name: CreateEnvironment :one
-INSERT INTO environments (app_id, name, namespace, mode)
-VALUES ($1, $2, $3, $4)
-RETURNING id, app_id, workspace_id, name, namespace, mode, created_at
+INSERT INTO environments (app_id, name, namespace, mode, branch, image_template)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, app_id, workspace_id, name, namespace, mode, branch, image_template, created_at
 `
 
 type CreateEnvironmentParams struct {
-	AppID     pgtype.UUID
-	Name      string
-	Namespace string
-	Mode      string
+	AppID         pgtype.UUID
+	Name          string
+	Namespace     string
+	Mode          string
+	Branch        string
+	ImageTemplate string
 }
 
 func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error) {
@@ -30,6 +32,8 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		arg.Name,
 		arg.Namespace,
 		arg.Mode,
+		arg.Branch,
+		arg.ImageTemplate,
 	)
 	var i Environment
 	err := row.Scan(
@@ -39,6 +43,8 @@ func (q *Queries) CreateEnvironment(ctx context.Context, arg CreateEnvironmentPa
 		&i.Name,
 		&i.Namespace,
 		&i.Mode,
+		&i.Branch,
+		&i.ImageTemplate,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -53,8 +59,51 @@ func (q *Queries) DeleteEnvironment(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const getEnvironmentByBranchWithDomain = `-- name: GetEnvironmentByBranchWithDomain :one
+SELECT e.id, e.app_id, e.name, e.namespace, e.mode, e.branch, e.image_template, w.base_domain, w.cluster
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE e.app_id = $1 AND e.branch <> '' AND lower(e.branch) = lower($2::text)
+`
+
+type GetEnvironmentByBranchWithDomainParams struct {
+	AppID  pgtype.UUID
+	Branch string
+}
+
+type GetEnvironmentByBranchWithDomainRow struct {
+	ID            pgtype.UUID
+	AppID         pgtype.UUID
+	Name          string
+	Namespace     string
+	Mode          string
+	Branch        string
+	ImageTemplate string
+	BaseDomain    string
+	Cluster       string
+}
+
+// Environment lookup by bound Git branch (case-insensitive, non-empty).
+func (q *Queries) GetEnvironmentByBranchWithDomain(ctx context.Context, arg GetEnvironmentByBranchWithDomainParams) (GetEnvironmentByBranchWithDomainRow, error) {
+	row := q.db.QueryRow(ctx, getEnvironmentByBranchWithDomain, arg.AppID, arg.Branch)
+	var i GetEnvironmentByBranchWithDomainRow
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Name,
+		&i.Namespace,
+		&i.Mode,
+		&i.Branch,
+		&i.ImageTemplate,
+		&i.BaseDomain,
+		&i.Cluster,
+	)
+	return i, err
+}
+
 const getEnvironmentByName = `-- name: GetEnvironmentByName :one
-SELECT id, app_id, workspace_id, name, namespace, mode, created_at
+SELECT id, app_id, workspace_id, name, namespace, mode, branch, image_template, created_at
 FROM environments
 WHERE app_id = $1 AND name = $2
 `
@@ -74,13 +123,15 @@ func (q *Queries) GetEnvironmentByName(ctx context.Context, arg GetEnvironmentBy
 		&i.Name,
 		&i.Namespace,
 		&i.Mode,
+		&i.Branch,
+		&i.ImageTemplate,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getEnvironmentByNameWithDomain = `-- name: GetEnvironmentByNameWithDomain :one
-SELECT e.id, e.app_id, e.name, e.namespace, e.mode, w.base_domain, w.cluster
+SELECT e.id, e.app_id, e.name, e.namespace, e.mode, e.branch, e.image_template, w.base_domain, w.cluster
 FROM environments e
 JOIN apps a ON a.id = e.app_id
 JOIN workspaces w ON w.id = a.workspace_id
@@ -93,13 +144,15 @@ type GetEnvironmentByNameWithDomainParams struct {
 }
 
 type GetEnvironmentByNameWithDomainRow struct {
-	ID         pgtype.UUID
-	AppID      pgtype.UUID
-	Name       string
-	Namespace  string
-	Mode       string
-	BaseDomain string
-	Cluster    string
+	ID            pgtype.UUID
+	AppID         pgtype.UUID
+	Name          string
+	Namespace     string
+	Mode          string
+	Branch        string
+	ImageTemplate string
+	BaseDomain    string
+	Cluster       string
 }
 
 // Environment lookup that also carries the workspace base domain and cluster
@@ -114,6 +167,8 @@ func (q *Queries) GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnv
 		&i.Name,
 		&i.Namespace,
 		&i.Mode,
+		&i.Branch,
+		&i.ImageTemplate,
 		&i.BaseDomain,
 		&i.Cluster,
 	)
@@ -150,7 +205,7 @@ func (q *Queries) ListEnvironmentNamespacesForCluster(ctx context.Context, clust
 }
 
 const listEnvironmentsForApp = `-- name: ListEnvironmentsForApp :many
-SELECT id, app_id, workspace_id, name, namespace, mode, created_at
+SELECT id, app_id, workspace_id, name, namespace, mode, branch, image_template, created_at
 FROM environments
 WHERE app_id = $1
 ORDER BY name
@@ -172,6 +227,8 @@ func (q *Queries) ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID)
 			&i.Name,
 			&i.Namespace,
 			&i.Mode,
+			&i.Branch,
+			&i.ImageTemplate,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -182,4 +239,34 @@ func (q *Queries) ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID)
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateEnvironmentBinding = `-- name: UpdateEnvironmentBinding :one
+UPDATE environments
+SET branch = $2, image_template = $3
+WHERE id = $1
+RETURNING id, app_id, workspace_id, name, namespace, mode, branch, image_template, created_at
+`
+
+type UpdateEnvironmentBindingParams struct {
+	ID            pgtype.UUID
+	Branch        string
+	ImageTemplate string
+}
+
+func (q *Queries) UpdateEnvironmentBinding(ctx context.Context, arg UpdateEnvironmentBindingParams) (Environment, error) {
+	row := q.db.QueryRow(ctx, updateEnvironmentBinding, arg.ID, arg.Branch, arg.ImageTemplate)
+	var i Environment
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.Namespace,
+		&i.Mode,
+		&i.Branch,
+		&i.ImageTemplate,
+		&i.CreatedAt,
+	)
+	return i, err
 }

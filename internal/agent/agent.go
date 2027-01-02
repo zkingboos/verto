@@ -91,7 +91,7 @@ func (a *Agent) poll(ctx context.Context) (deploy.Job, bool, error) {
 
 func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	a.report(ctx, job, deploy.StateRunning, "job received, applying manifests")
-	fullImage := job.Image + ":" + job.Sha
+	fullImage := resolveFullImage(job.Image, job.Sha)
 
 	if err := a.ensureNamespace(ctx, job.Namespace); err != nil {
 		a.report(ctx, job, deploy.StateFailed, "namespace failed: "+err.Error())
@@ -113,6 +113,29 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 
 	a.report(ctx, job, deploy.StateDone, "rollout complete, environment healthy")
 	return nil
+}
+
+// resolveFullImage returns the container image reference to pin on Deployments.
+// When image is empty, it returns "". When image already carries a digest
+// (@...) or a tag (: after the last /), it is preserved as-is so tagged
+// image_template values or digest-pinned overrides are never double-tagged.
+func resolveFullImage(image, sha string) string {
+	image = strings.TrimSpace(image)
+	if image == "" {
+		return ""
+	}
+	if strings.Contains(image, "@") {
+		return image
+	}
+	lastSlash := strings.LastIndex(image, "/")
+	if idx := strings.LastIndex(image, ":"); idx > lastSlash {
+		return image
+	}
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return image
+	}
+	return image + ":" + sha
 }
 
 // kubectl runs kubectl with the configured kubeconfig context (empty

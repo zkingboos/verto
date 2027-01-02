@@ -154,11 +154,20 @@ func (h *Handler) servicesPage(w http.ResponseWriter, r *http.Request) {
 	for _, row := range rows {
 		views = append(views, toServiceProviderView(row))
 	}
+	initialScope := strings.TrimSpace(r.URL.Query().Get("scope"))
+	if initialScope != services.ScopeInCluster && initialScope != services.ScopeExternal {
+		initialScope = ""
+	}
+	initialCluster := strings.TrimSpace(r.URL.Query().Get("cluster"))
+	initialAdd := r.URL.Query().Get("add") == "1" || initialScope != "" || initialCluster != ""
 	h.renderPage(r, w, "ServicesPage", "Services & providers", "services", false, httpx.Props{
-		"providers": views,
-		"clusters":  clusters,
-		"saved":     r.URL.Query().Get("saved") == "1",
-		"synced":    r.URL.Query().Get("synced"),
+		"providers":      views,
+		"clusters":       clusters,
+		"saved":          r.URL.Query().Get("saved") == "1",
+		"synced":         r.URL.Query().Get("synced"),
+		"initialScope":   initialScope,
+		"initialCluster": initialCluster,
+		"initialAdd":     initialAdd,
 	})
 }
 

@@ -44,6 +44,8 @@ type Querier interface {
 	// Full deploy row with app/environment/workspace names, for the UI detail page.
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
+	// Environment lookup by bound Git branch (case-insensitive, non-empty).
+	GetEnvironmentByBranchWithDomain(ctx context.Context, arg GetEnvironmentByBranchWithDomainParams) (GetEnvironmentByBranchWithDomainRow, error)
 	GetEnvironmentByName(ctx context.Context, arg GetEnvironmentByNameParams) (Environment, error)
 	// Environment lookup that also carries the workspace base domain and cluster
 	// (the automatic public hostname is
@@ -103,6 +105,7 @@ type Querier interface {
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
+	UpdateEnvironmentBinding(ctx context.Context, arg UpdateEnvironmentBindingParams) (Environment, error)
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
 	UpdateServiceProvider(ctx context.Context, arg UpdateServiceProviderParams) (ServiceProvider, error)
 	UpdateWorkspaceAvatar(ctx context.Context, arg UpdateWorkspaceAvatarParams) error

@@ -109,10 +109,22 @@ function draftFromProvider(p) {
   };
 }
 
-export function ServicesPage({ providers = [], clusters = [], saved = false, synced = "" }) {
-  const [filter, setFilter] = useState("all");
-  const [showForm, setShowForm] = useState(providers.length === 0);
-  const [draft, setDraft] = useState(() => emptyDraft(clusters[0] || ""));
+export function ServicesPage({
+  providers = [],
+  clusters = [],
+  saved = false,
+  synced = "",
+  initialScope = "",
+  initialCluster = "",
+  initialAdd = false,
+}) {
+  const [filter, setFilter] = useState(initialScope === "in_cluster" ? "in_cluster" : "all");
+  const [showForm, setShowForm] = useState(Boolean(initialAdd) || providers.length === 0);
+  const [draft, setDraft] = useState(() => ({
+    ...emptyDraft(initialCluster || clusters[0] || ""),
+    scope: initialScope === "in_cluster" || initialScope === "external" ? initialScope : "external",
+    cluster_name: initialCluster || clusters[0] || "",
+  }));
 
   const isEdit = Boolean(draft.id);
   const meta = kindMeta(draft.kind);
@@ -264,7 +276,10 @@ export function ServicesPage({ providers = [], clusters = [], saved = false, syn
                         name="cluster_name"
                         value={draft.cluster_name || clusters[0]}
                         onValueChange={(v) => setDraft({ ...draft, cluster_name: v })}
-                        options={clusters.map((c) => ({ value: c, label: c }))}
+                        options={(draft.cluster_name && !clusters.includes(draft.cluster_name)
+                          ? [draft.cluster_name, ...clusters]
+                          : clusters
+                        ).map((c) => ({ value: c, label: c }))}
                       />
                     ) : (
                       <Input

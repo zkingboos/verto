@@ -140,13 +140,15 @@ type AppView struct {
 }
 
 type EnvView struct {
-	ID          string
-	Name        string
-	Namespace   string
-	Mode        string
-	LatestSHA   string
-	LatestState string
-	LatestWhen  string
+	ID            string
+	Name          string
+	Namespace     string
+	Mode          string
+	Branch        string
+	ImageTemplate string
+	LatestSHA     string
+	LatestState   string
+	LatestWhen    string
 }
 
 type TokenView struct {

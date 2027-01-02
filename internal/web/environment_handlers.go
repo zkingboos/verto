@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
+	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
@@ -41,6 +42,16 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	mode := strings.TrimSpace(r.FormValue("mode"))
 	namespace := strings.TrimSpace(r.FormValue("namespace"))
+	branch, err := deploy.ValidateBranch(r.FormValue("branch"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	imageTemplate, err := deploy.ValidateImageTemplate(r.FormValue("image_template"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
 	if name == "" {
 		badRequest(w, "name is required")
 		return
@@ -51,7 +62,15 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 	if namespace == "" {
 		namespace = wsName + "-" + name
 	}
-	h.renderPage(r, w, "ConfirmEnvironment", "Confirm environment", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "name": name, "mode": mode, "namespace": namespace})
+	h.renderPage(r, w, "ConfirmEnvironment", "Confirm environment", "workspaces", false, httpx.Props{
+		"wsName":        wsName,
+		"appName":       appName,
+		"name":          name,
+		"mode":          mode,
+		"namespace":     namespace,
+		"branch":        branch,
+		"imageTemplate": imageTemplate,
+	})
 }
 
 func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +95,16 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.FormValue("name"))
 	mode := strings.TrimSpace(r.FormValue("mode"))
 	namespace := strings.TrimSpace(r.FormValue("namespace"))
+	branch, err := deploy.ValidateBranch(r.FormValue("branch"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	imageTemplate, err := deploy.ValidateImageTemplate(r.FormValue("image_template"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
 	if name == "" {
 		badRequest(w, "name is required")
 		return
@@ -87,10 +116,19 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		namespace = wsName + "-" + name
 	}
 	env, err := h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
-		AppID: app.ID, Name: name, Namespace: namespace, Mode: mode,
+		AppID:         app.ID,
+		Name:          name,
+		Namespace:     namespace,
+		Mode:          mode,
+		Branch:        branch,
+		ImageTemplate: imageTemplate,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
+			if strings.Contains(err.Error(), "environments_app_branch_unique_idx") {
+				badRequest(w, "branch "+branch+" is already bound to another environment in app "+appName)
+				return
+			}
 			badRequest(w, "environment "+name+" already exists for app "+appName)
 			return
 		}
@@ -112,6 +150,116 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
+}
+
+func (h *Handler) updateEnvironmentBinding(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	branch, err := deploy.ValidateBranch(r.FormValue("branch"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	imageTemplate, err := deploy.ValidateImageTemplate(r.FormValue("image_template"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if _, err := h.q.UpdateEnvironmentBinding(r.Context(), store.UpdateEnvironmentBindingParams{
+		ID:            env.ID,
+		Branch:        branch,
+		ImageTemplate: imageTemplate,
+	}); err != nil {
+		if isUniqueViolation(err) {
+			badRequest(w, "branch "+branch+" is already bound to another environment in app "+appName)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+func (h *Handler) triggerEnvironmentDeploy(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	ws, app, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	ref := deploy.NormalizeBranch(r.FormValue("ref"))
+	if ref == "" {
+		ref = env.Branch
+	}
+	if ref == "" {
+		badRequest(w, "ref or commit SHA is required (bind a branch on this environment or specify ref)")
+		return
+	}
+	ref, err = deploy.ValidateRef(ref)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	image, err := deploy.ValidateImageRef(r.FormValue("image"))
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+
+	// Validate the recipe is reachable from the configured recipe source
+	// (GitHub repo or local recipe root) before enqueueing the rollout job.
+	if h.recipes != nil {
+		if _, err := h.recipes.Load(r.Context(), app.Repo, app.RecipePath, ref); err != nil {
+			log.Printf("ui deploy recipe load failed for %s/%s/%s (repo=%s ref=%s): %v", wsName, appName, envName, app.Repo, ref, err)
+			http.Error(w, "failed to load deployment recipe for this ref; verify repository access and recipe path", http.StatusBadGateway)
+			return
+		}
+	}
+
+	actor := "ui"
+	if ra := auth.RequestAuthFromContext(r.Context()); ra.Authenticated && ra.User.Login != "" {
+		actor = ra.User.Login
+	}
+
+	svc := deploy.NewService(h.q)
+	res, err := svc.CreateDirect(r.Context(), deploy.CreateDirectInput{
+		AppID:         app.ID,
+		AppName:       app.Name,
+		EnvironmentID: env.ID,
+		EnvName:       env.Name,
+		Branch:        env.Branch,
+		ImageTemplate: env.ImageTemplate,
+		BaseDomain:    ws.BaseDomain,
+		Cluster:       ws.Cluster,
+		Ref:           ref,
+		Image:         image,
+		Actor:         actor,
+	})
+	if err != nil {
+		if errors.Is(err, deploy.ErrMissingSHA) || errors.Is(err, deploy.ErrInvalidInput) {
+			badRequest(w, err.Error())
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/deploys/"+res.DeployID)
 }
 
 // ---- variables ----

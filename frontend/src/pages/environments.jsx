@@ -9,11 +9,14 @@ import {
   Database,
   GitBranch,
   KeyRound,
+  Play,
   Plus,
   Plug,
   RefreshCw,
+  Rocket,
   Shield,
   Trash2,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -95,6 +98,12 @@ export function AppPage({ wsName, appName, repo, envs = [] }) {
                     <Dot tone={stateTone(env.LatestState)} />
                     <span>{env.Name}</span>
                     <Badge tone={env.Mode}>{env.Mode}</Badge>
+                    {env.Branch ? (
+                      <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+                        <GitBranch className="size-3" />
+                        {env.Branch}
+                      </Badge>
+                    ) : null}
                   </CardTitle>
                   <CardDescription className="font-mono text-xs">
                     ns {env.Namespace}
@@ -135,6 +144,158 @@ function LayersIcon(props) {
   return <Boxes {...props} />;
 }
 
+function formatRelativeTime(iso) {
+  if (!iso) return "—";
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return iso;
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
+}
+
+function actionConclusionTone(status, conclusion) {
+  if (status === "in_progress" || status === "queued") return "roll";
+  if (conclusion === "success") return "ok";
+  if (conclusion === "failure" || conclusion === "timed_out" || conclusion === "action_required") {
+    return "err";
+  }
+  return "";
+}
+
+function GitHubActionsSection({ envBase, branch }) {
+  const [state, setState] = useState({
+    loading: true,
+    connected: false,
+    repo: "",
+    branch: branch || "",
+    runs: [],
+    error: "",
+  });
+
+  const loadRuns = () => {
+    setState((prev) => ({ ...prev, loading: true, error: "" }));
+    fetch(envBase + "/actions", { headers: { Accept: "application/json" } })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("HTTP " + res.status))))
+      .then((data) => {
+        setState({
+          loading: false,
+          connected: Boolean(data.connected),
+          repo: data.repo || "",
+          branch: data.branch || branch || "",
+          runs: Array.isArray(data.runs) ? data.runs : [],
+          error: data.error || "",
+        });
+      })
+      .catch((err) => {
+        setState((prev) => ({
+          ...prev,
+          loading: false,
+          error: err?.message || "failed to load GitHub Actions runs",
+        }));
+      });
+  };
+
+  useEffect(() => {
+    loadRuns();
+  }, [envBase, branch]);
+
+  return (
+    <Section
+      title="GitHub Actions"
+      description={
+        state.branch ? (
+          <>
+            Recent workflow runs for branch <Code>{state.branch}</Code>.
+          </>
+        ) : (
+          "Recent workflow runs for this repository."
+        )
+      }
+      action={
+        <Button type="button" variant="outline" size="sm" onClick={loadRuns} disabled={state.loading}>
+          <RefreshCw className={state.loading ? "animate-spin" : ""} />
+          Refresh
+        </Button>
+      }
+    >
+      {state.loading && state.runs.length === 0 ? (
+        <Sub>Loading GitHub Actions runs…</Sub>
+      ) : state.error ? (
+        <Sub>GitHub Actions unavailable: {state.error}</Sub>
+      ) : !state.connected ? (
+        <Empty icon={Play}>
+          GitHub is not connected (configure a GitHub App or sign in with GitHub OAuth to view
+          live workflow runs here).
+        </Empty>
+      ) : state.runs.length === 0 ? (
+        <Empty icon={Play}>
+          {state.branch
+            ? `No recent GitHub Actions runs found for branch "${state.branch}".`
+            : "No recent GitHub Actions runs found for this repository."}
+        </Empty>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>workflow</TableHead>
+              <TableHead>status</TableHead>
+              <TableHead>branch</TableHead>
+              <TableHead>sha</TableHead>
+              <TableHead>actor</TableHead>
+              <TableHead>when</TableHead>
+              <TableHead className="w-16" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {state.runs.map((run) => {
+              const label = run.conclusion || run.status || "unknown";
+              const tone = actionConclusionTone(run.status, run.conclusion);
+              return (
+                <TableRow key={run.id}>
+                  <TableCell className="font-medium">{run.name || "Workflow"}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="gap-1.5 font-mono text-[11px]">
+                      <Dot tone={tone} />
+                      {run.status === "completed" && run.conclusion ? run.conclusion : label}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {run.head_branch ? (
+                      <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+                        <GitBranch className="size-3" />
+                        {run.head_branch}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{run.short_sha || "—"}</TableCell>
+                  <TableCell>{run.actor || "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatRelativeTime(run.created_at || run.updated_at)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {run.html_url ? (
+                      <Button asChild variant="ghost" size="xs">
+                        <a href={run.html_url} target="_blank" rel="noreferrer">
+                          GitHub
+                          <ArrowUpRight />
+                        </a>
+                      </Button>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </Section>
+  );
+}
+
 export function EnvironmentPage({
   wsName,
   appName,
@@ -153,6 +314,11 @@ export function EnvironmentPage({
   const a = access || {};
   const s = secrets || {};
   const h = health || {};
+  const [deployOpen, setDeployOpen] = useState(false);
+  const [deployRef, setDeployRef] = useState(env.Branch || "main");
+  const [deployImage, setDeployImage] = useState("");
+  const [editingBinding, setEditingBinding] = useState(false);
+
   return (
     <Layout>
       <PageBreadcrumb
@@ -166,9 +332,212 @@ export function EnvironmentPage({
         <Badge variant="outline" className="font-mono text-[11px]">
           ns {env.Namespace}
         </Badge>
+        {env.Branch ? (
+          <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+            <GitBranch className="size-3" />
+            {env.Branch}
+          </Badge>
+        ) : null}
+        <Button
+          type="button"
+          size="sm"
+          className="ml-auto"
+          onClick={() => {
+            setDeployRef(env.Branch || "main");
+            setDeployOpen((v) => !v);
+          }}
+        >
+          <Rocket />
+          Deploy now
+        </Button>
       </PageBreadcrumb>
 
       <div className="space-y-4">
+        {deployOpen ? (
+          <Card className="border-primary/40 ring-1 ring-primary/20">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Rocket className="size-4 text-primary" />
+                Deploy {appName} · {env.Name}
+              </CardTitle>
+              <CardDescription>
+                Fetch the recipe from the repository and enqueue a rollout job on the cluster agent.
+              </CardDescription>
+              <CardAction>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Close deploy dialog"
+                  onClick={() => setDeployOpen(false)}
+                >
+                  <X />
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <form method="post" action={envBase + "/deploy"} className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Branch, tag, or commit SHA"
+                  htmlFor="deploy-ref"
+                  hint={
+                    env.Branch ? (
+                      <>
+                        Defaults to bound branch <Code>{env.Branch}</Code>.
+                      </>
+                    ) : (
+                      "Enter a Git branch name or commit SHA to deploy."
+                    )
+                  }
+                >
+                  <Input
+                    id="deploy-ref"
+                    name="ref"
+                    required
+                    value={deployRef}
+                    onChange={(e) => setDeployRef(e.target.value)}
+                    placeholder={env.Branch || "main"}
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field
+                  label="Image override (optional)"
+                  htmlFor="deploy-image"
+                  hint={
+                    env.ImageTemplate ? (
+                      <>
+                        Leave empty to expand template <Code>{env.ImageTemplate}</Code>.
+                      </>
+                    ) : (
+                      "Leave empty to use the app or manifest default image."
+                    )
+                  }
+                >
+                  <Input
+                    id="deploy-image"
+                    name="image"
+                    value={deployImage}
+                    onChange={(e) => setDeployImage(e.target.value)}
+                    placeholder={env.ImageTemplate || "registry.acme.example.com/acme/api:sha"}
+                    autoComplete="off"
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Actions>
+                    <Button type="submit">
+                      <Rocket />
+                      Trigger deploy
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDeployOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </Actions>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        <Section
+          title="Branch & image binding"
+          description="Bind a Git branch for zero-config keyless OIDC deploys and an optional container image template."
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditingBinding((v) => !v)}
+            >
+              {editingBinding ? "Cancel" : "Edit binding"}
+            </Button>
+          }
+        >
+          {editingBinding ? (
+            <form method="post" action={envBase + "/binding"} className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Git branch (optional)"
+                htmlFor="binding-branch"
+                hint={
+                  <>
+                    Normalized automatically (e.g. <Code>staging</Code> or <Code>main</Code>).
+                    Must be unique per app.
+                  </>
+                }
+              >
+                <Input
+                  id="binding-branch"
+                  name="branch"
+                  defaultValue={env.Branch || ""}
+                  placeholder="staging"
+                  autoComplete="off"
+                />
+              </Field>
+              <Field
+                label="Image template (optional)"
+                htmlFor="binding-image-template"
+                hint={
+                  <>
+                    Supports <Code>{"{{sha}}"}</Code>, <Code>{"{{short_sha}}"}</Code>, and{" "}
+                    <Code>{"{{branch}}"}</Code>.
+                  </>
+                }
+              >
+                <Input
+                  id="binding-image-template"
+                  name="image_template"
+                  defaultValue={env.ImageTemplate || ""}
+                  placeholder="registry.acme.example.com/acme/api:{{sha}}"
+                  autoComplete="off"
+                />
+              </Field>
+              <div className="sm:col-span-2">
+                <Actions>
+                  <Button type="submit" size="sm">
+                    Save binding
+                  </Button>
+                </Actions>
+              </div>
+            </form>
+          ) : (
+            <Table>
+              <TableBody>
+                <TableRow>
+                  <TableCell className="w-44 font-mono text-xs text-muted-foreground">
+                    bound branch
+                  </TableCell>
+                  <TableCell>
+                    {env.Branch ? (
+                      <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+                        <GitBranch className="size-3" />
+                        {env.Branch}
+                      </Badge>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">Not bound</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    image template
+                  </TableCell>
+                  <TableCell>
+                    {env.ImageTemplate ? (
+                      <Code>{env.ImageTemplate}</Code>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">None (uses manifest/app image)</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
+          )}
+        </Section>
+
+        <GitHubActionsSection envBase={envBase} branch={env.Branch} />
         <Section
           title="Provisioned data"
           description={
@@ -1104,6 +1473,40 @@ export function NewEnvironmentForm({ wsName, appName }) {
                 autoComplete="off"
               />
             </Field>
+            <Field
+              label="Git branch (optional)"
+              htmlFor="branch"
+              hint={
+                <>
+                  Bind a branch (e.g. <Code>staging</Code>, <Code>main</Code>) to auto-resolve this
+                  environment on keyless OIDC deploys.
+                </>
+              }
+            >
+              <Input
+                id="branch"
+                name="branch"
+                placeholder="staging"
+                autoComplete="off"
+              />
+            </Field>
+            <Field
+              label="Image template (optional)"
+              htmlFor="image_template"
+              hint={
+                <>
+                  Supports <Code>{"{{sha}}"}</Code>, <Code>{"{{short_sha}}"}</Code>, and{" "}
+                  <Code>{"{{branch}}"}</Code> placeholders.
+                </>
+              }
+            >
+              <Input
+                id="image_template"
+                name="image_template"
+                placeholder="registry.acme.example.com/acme/api:{{sha}}"
+                autoComplete="off"
+              />
+            </Field>
             <Actions>
               <Button type="submit">Review</Button>
             </Actions>
@@ -1114,7 +1517,15 @@ export function NewEnvironmentForm({ wsName, appName }) {
   );
 }
 
-export function ConfirmEnvironment({ wsName, appName, name, mode, namespace }) {
+export function ConfirmEnvironment({
+  wsName,
+  appName,
+  name,
+  mode,
+  namespace,
+  branch = "",
+  imageTemplate = "",
+}) {
   return (
     <Layout>
       <PageBreadcrumb
@@ -1151,6 +1562,26 @@ export function ConfirmEnvironment({ wsName, appName, name, mode, namespace }) {
                   <Code>{namespace}</Code>
                 </TableCell>
               </TableRow>
+              {branch ? (
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    branch
+                  </TableCell>
+                  <TableCell>
+                    <Code>{branch}</Code>
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              {imageTemplate ? (
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    image template
+                  </TableCell>
+                  <TableCell>
+                    <Code>{imageTemplate}</Code>
+                  </TableCell>
+                </TableRow>
+              ) : null}
               <TableRow>
                 <TableCell className="font-mono text-xs text-muted-foreground">cluster</TableCell>
                 <TableCell>
@@ -1166,6 +1597,8 @@ export function ConfirmEnvironment({ wsName, appName, name, mode, namespace }) {
             <input type="hidden" name="name" value={name} />
             <input type="hidden" name="mode" value={mode} />
             <input type="hidden" name="namespace" value={namespace} />
+            <input type="hidden" name="branch" value={branch} />
+            <input type="hidden" name="image_template" value={imageTemplate} />
             <Actions>
               <Button type="submit">Confirm creation</Button>
               <ButtonLink

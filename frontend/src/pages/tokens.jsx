@@ -98,11 +98,10 @@ export function TokensPage({
     "    contents: read",
     "    id-token: write",
     "  steps:",
-    "    - uses: actions/checkout@v5",
     "    - uses: zkingboos/verto@main",
     "      with:",
     "        central: https://verto.acme.example.com",
-    "        environment: " + sampleEnv,
+    "        # environment: " + sampleEnv + "  # optional when environment has a bound branch",
   ].join("\n");
 
   const copySnippet = () => {

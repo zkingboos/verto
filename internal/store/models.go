@@ -93,13 +93,15 @@ type DeployToken struct {
 }
 
 type Environment struct {
-	ID          pgtype.UUID
-	AppID       pgtype.UUID
-	WorkspaceID pgtype.UUID
-	Name        string
-	Namespace   string
-	Mode        string
-	CreatedAt   pgtype.Timestamptz
+	ID            pgtype.UUID
+	AppID         pgtype.UUID
+	WorkspaceID   pgtype.UUID
+	Name          string
+	Namespace     string
+	Mode          string
+	Branch        string
+	ImageTemplate string
+	CreatedAt     pgtype.Timestamptz
 }
 
 type EnvironmentDomain struct {

@@ -17,10 +17,12 @@ import (
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/zkingboos/verto/internal/oidc"
 	"gopkg.in/yaml.v3"
 )
 
@@ -515,4 +517,142 @@ func (g *GitHubSource) listDir(ctx context.Context, repo, dir, ref string) ([]gi
 		return nil, fmt.Errorf("decode directory listing: %w", err)
 	}
 	return entries, nil
+}
+
+// WorkflowRun represents a single GitHub Actions workflow run shown on the
+// Verto environment page.
+type WorkflowRun struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	HeadBranch string `json:"head_branch"`
+	HeadSHA    string `json:"head_sha"`
+	ShortSHA   string `json:"short_sha"`
+	Actor      string `json:"actor"`
+	HTMLURL    string `json:"html_url"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+}
+
+const (
+	workflowRunsTimeout  = 8 * time.Second
+	workflowRunsMaxBytes = 2 << 20 // 2 MiB bounded read
+)
+
+// ListWorkflowRuns fetches recent GitHub Actions workflow runs for repo
+// (optionally filtered by branch) using this GitHubSource's configured
+// TokenSource (GitHub App installation token or static token).
+func (g *GitHubSource) ListWorkflowRuns(ctx context.Context, repo, branch string, limit int) ([]WorkflowRun, error) {
+	if g == nil {
+		return nil, errors.New("github source not configured")
+	}
+	var tok string
+	if g.tokens != nil {
+		var err error
+		tok, err = g.tokens.Token(ctx, repo)
+		if err != nil {
+			return nil, fmt.Errorf("github authentication failed")
+		}
+	}
+	return FetchWorkflowRuns(ctx, g.client, g.apiBase, tok, repo, branch, limit)
+}
+
+// FetchWorkflowRuns queries GitHub's Actions workflow runs endpoint with a
+// strict timeout and bounded response read, never leaking bearer tokens in
+// error messages.
+func FetchWorkflowRuns(ctx context.Context, client *http.Client, apiBase, bearerToken, repo, branch string, limit int) ([]WorkflowRun, error) {
+	normRepo, err := oidc.NormalizeRepository(repo)
+	if err != nil {
+		return nil, fmt.Errorf("invalid repository: %w", err)
+	}
+	if apiBase == "" {
+		apiBase = "https://api.github.com"
+	}
+	apiBase = strings.TrimRight(apiBase, "/")
+	if limit <= 0 || limit > 30 {
+		limit = 10
+	}
+	if client == nil {
+		client = &http.Client{Timeout: workflowRunsTimeout}
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, workflowRunsTimeout)
+	defer cancel()
+
+	q := url.Values{}
+	q.Set("per_page", strconv.Itoa(limit))
+	if b := NormalizeBranch(branch); b != "" {
+		q.Set("branch", b)
+	}
+	owner, repoName, _ := strings.Cut(normRepo, "/")
+	endpoint := apiBase + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repoName) + "/actions/runs?" + q.Encode()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build github actions request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if tok := strings.TrimSpace(bearerToken); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("github actions request failed")
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, workflowRunsMaxBytes))
+	if err != nil {
+		return nil, errors.New("failed to read github actions response")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("github actions api returned HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		WorkflowRuns []struct {
+			ID         int64  `json:"id"`
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+			HeadBranch string `json:"head_branch"`
+			HeadSHA    string `json:"head_sha"`
+			HTMLURL    string `json:"html_url"`
+			CreatedAt  string `json:"created_at"`
+			UpdatedAt  string `json:"updated_at"`
+			Actor      struct {
+				Login string `json:"login"`
+			} `json:"actor"`
+		} `json:"workflow_runs"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, errors.New("failed to decode github actions response")
+	}
+
+	runs := make([]WorkflowRun, 0, len(payload.WorkflowRuns))
+	for _, r := range payload.WorkflowRuns {
+		short := r.HeadSHA
+		if len(short) > 7 {
+			short = short[:7]
+		}
+		htmlURL := ""
+		if u, err := url.Parse(strings.TrimSpace(r.HTMLURL)); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" {
+			htmlURL = u.String()
+		}
+		runs = append(runs, WorkflowRun{
+			ID:         r.ID,
+			Name:       r.Name,
+			Status:     r.Status,
+			Conclusion: r.Conclusion,
+			HeadBranch: r.HeadBranch,
+			HeadSHA:    r.HeadSHA,
+			ShortSHA:   short,
+			Actor:      r.Actor.Login,
+			HTMLURL:    htmlURL,
+			CreatedAt:  r.CreatedAt,
+			UpdatedAt:  r.UpdatedAt,
+		})
+	}
+	return runs, nil
 }

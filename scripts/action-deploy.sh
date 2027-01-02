@@ -11,8 +11,8 @@ central="${VERTO_CENTRAL:?central is required}"
 token="${VERTO_TOKEN:-}"
 app_name="${VERTO_APP:-}"
 oidc_audience="${VERTO_OIDC_AUDIENCE:-}"
-env_name="${VERTO_ENVIRONMENT:?environment is required}"
-image="${VERTO_IMAGE:-}" # empty = the manifests' own image wins
+env_name="${VERTO_ENVIRONMENT:-}"
+image="${VERTO_IMAGE:-}" # empty = environment image_template or manifests' own image wins
 sha="${VERTO_SHA:-}"
 actor="${VERTO_ACTOR:-action}"
 wait="${VERTO_WAIT:-true}"
@@ -44,15 +44,19 @@ fi
 
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
+payload_parts=()
 if [ -n "$app_name" ]; then
-  payload=$(printf '{"app":"%s","env":"%s","sha":"%s","image":"%s","actor":"%s"}' \
-    "$(json_escape "$app_name")" "$(json_escape "$env_name")" "$(json_escape "$sha")" \
-    "$(json_escape "$image")" "$(json_escape "$actor")")
-else
-  payload=$(printf '{"env":"%s","sha":"%s","image":"%s","actor":"%s"}' \
-    "$(json_escape "$env_name")" "$(json_escape "$sha")" \
-    "$(json_escape "$image")" "$(json_escape "$actor")")
+  payload_parts+=("$(printf '"app":"%s"' "$(json_escape "$app_name")")")
 fi
+if [ -n "$env_name" ]; then
+  payload_parts+=("$(printf '"env":"%s"' "$(json_escape "$env_name")")")
+fi
+payload_parts+=("$(printf '"sha":"%s"' "$(json_escape "$sha")")")
+payload_parts+=("$(printf '"image":"%s"' "$(json_escape "$image")")")
+payload_parts+=("$(printf '"actor":"%s"' "$(json_escape "$actor")")")
+IFS=,
+payload="{${payload_parts[*]}}"
+unset IFS
 
 if ! resp=$(curl -fsS -X POST "$central/api/deploy" \
   -H "Authorization: Bearer $token" \
