@@ -70,6 +70,11 @@ func (s *Server) accessVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	proto := strings.ToLower(r.Header.Get("X-Forwarded-Proto"))
+	// TLS ending before the proxy: the environment's own Middleware says so
+	// (a client cannot add query parameters to that address).
+	if r.URL.Query().Get(access.SchemeParam) == "https" {
+		proto = "https"
+	}
 	uri := r.Header.Get("X-Forwarded-Uri")
 	if path, _, _ := strings.Cut(uri, "?"); path == access.CallbackPath {
 		s.accessCallback(w, r, st.Auth, host, proto, uri)

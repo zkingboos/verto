@@ -22,6 +22,8 @@ type AccessPolicy struct {
 	RequiredPermission string
 	ProxyMode          string
 	EnforcedAt         pgtype.Timestamptz
+	EnforceError       string
+	ForceHttps         bool
 }
 
 type AccessTicketsUsed struct {

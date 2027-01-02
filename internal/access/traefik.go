@@ -15,9 +15,15 @@ import (
 // Traefik's router.middlewares annotation. Everything here is pure so the
 // deploy path (central) and the agent render exactly the same objects.
 const (
-	// MiddlewareName is the Middleware Verto creates in the environment's
-	// namespace.
-	MiddlewareName = "verto-access"
+	// MiddlewarePrefix starts the name of each environment's Middleware. One
+	// Middleware per environment: namespaces are free text and can be shared,
+	// so disabling one environment must never remove another's.
+	MiddlewarePrefix = "verto-access-"
+	// EnvLabel carries the owning environment's id on every object Verto
+	// creates for it. The agent only changes objects whose label matches the
+	// environment named in the command, so a colliding namespace and Ingress
+	// name in another workspace is refused rather than edited.
+	EnvLabel = "verto.dev/environment"
 	// MiddlewareAPIVersion is the Traefik CRD group Verto automates
 	// (Traefik v2.10+ and v3).
 	MiddlewareAPIVersion = "traefik.io/v1alpha1"
@@ -32,9 +38,24 @@ const (
 	ManagedByValue = "verto"
 )
 
+var envIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// ValidEnvID reports whether s is an environment id as deploy.UUIDString
+// writes it (32 hex digits, a valid label value and name part).
+func ValidEnvID(s string) bool { return envIDPattern.MatchString(s) }
+
+// MiddlewareName is the Middleware of one environment.
+func MiddlewareName(envID string) string { return MiddlewarePrefix + envID }
+
 // MiddlewareRef is the reference to put in the Ingress annotation.
-func MiddlewareRef(namespace string) string {
-	return namespace + "-" + MiddlewareName + "@kubernetescrd"
+func MiddlewareRef(namespace, envID string) string {
+	return namespace + "-" + MiddlewareName(envID) + "@kubernetescrd"
+}
+
+// IsVertoMiddlewareRef reports whether ref (an entry of router.middlewares)
+// points at a Verto Access Middleware in the given namespace.
+func IsVertoMiddlewareRef(ref, namespace string) bool {
+	return strings.HasPrefix(ref, namespace+"-"+MiddlewarePrefix) && strings.HasSuffix(ref, "@kubernetescrd")
 }
 
 var dns1123 = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
@@ -57,24 +78,34 @@ func VerifyAddress(publicURL string) (string, error) {
 	return publicURL + VerifyPath, nil
 }
 
-// BuildMiddleware renders the forwardAuth Middleware. trustForwardHeader stays
-// false on purpose: Traefik then builds X-Forwarded-Host/-Proto/-Uri itself
-// from the request it received, so a client cannot claim to be visiting a
-// public environment's hostname while asking for a protected one.
-func BuildMiddleware(namespace, verifyAddress string) (string, error) {
+// BuildMiddleware renders the environment's forwardAuth Middleware.
+// trustForwardHeader stays false on purpose: Traefik then builds
+// X-Forwarded-Host/-Proto/-Uri itself from the request it received, so a
+// client cannot claim to be visiting a public environment's hostname while
+// asking for a protected one. forceHTTPS is for TLS that ends before Traefik
+// (which then sees plain http): the address carries scheme=https, which only
+// this Middleware can add, so the return URL stays https and the access cookie
+// Secure.
+func BuildMiddleware(namespace, envID, verifyAddress string, forceHTTPS bool) (string, error) {
 	if !ValidName(namespace) {
 		return "", fmt.Errorf("invalid namespace %q", namespace)
 	}
+	if !ValidEnvID(envID) {
+		return "", fmt.Errorf("invalid environment id %q", envID)
+	}
 	if !strings.HasSuffix(verifyAddress, VerifyPath) {
 		return "", fmt.Errorf("verify address must end in %s", VerifyPath)
+	}
+	if forceHTTPS {
+		verifyAddress += "?" + SchemeParam + "=https"
 	}
 	doc := map[string]any{
 		"apiVersion": MiddlewareAPIVersion,
 		"kind":       "Middleware",
 		"metadata": map[string]any{
-			"name":      MiddlewareName,
+			"name":      MiddlewareName(envID),
 			"namespace": namespace,
-			"labels":    map[string]string{ManagedByLabel: ManagedByValue},
+			"labels":    map[string]string{ManagedByLabel: ManagedByValue, EnvLabel: envID},
 		},
 		"spec": map[string]any{
 			"forwardAuth": map[string]any{
@@ -93,8 +124,8 @@ func BuildMiddleware(namespace, verifyAddress string) (string, error) {
 
 // IngressAnnotations are added to Verto's Ingress while Verto Access protects
 // it.
-func IngressAnnotations(namespace string) map[string]string {
-	return map[string]string{MiddlewaresAnnotation: MiddlewareRef(namespace)}
+func IngressAnnotations(namespace, envID string) map[string]string {
+	return map[string]string{MiddlewaresAnnotation: MiddlewareRef(namespace, envID)}
 }
 
 // SetMiddleware adds or removes ref in an existing comma-separated

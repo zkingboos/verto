@@ -175,6 +175,39 @@ func (q *Queries) GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnv
 	return i, err
 }
 
+const getEnvironmentProxyContext = `-- name: GetEnvironmentProxyContext :one
+SELECT e.id AS environment_id, e.name AS env_name, e.namespace,
+       a.name AS app_name, w.base_domain, w.cluster
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE e.id = $1
+`
+
+type GetEnvironmentProxyContextRow struct {
+	EnvironmentID pgtype.UUID
+	EnvName       string
+	Namespace     string
+	AppName       string
+	BaseDomain    string
+	Cluster       string
+}
+
+// Everything needed to address an environment's objects in its cluster.
+func (q *Queries) GetEnvironmentProxyContext(ctx context.Context, id pgtype.UUID) (GetEnvironmentProxyContextRow, error) {
+	row := q.db.QueryRow(ctx, getEnvironmentProxyContext, id)
+	var i GetEnvironmentProxyContextRow
+	err := row.Scan(
+		&i.EnvironmentID,
+		&i.EnvName,
+		&i.Namespace,
+		&i.AppName,
+		&i.BaseDomain,
+		&i.Cluster,
+	)
+	return i, err
+}
+
 const listEnvironmentNamespacesForCluster = `-- name: ListEnvironmentNamespacesForCluster :many
 SELECT e.namespace
 FROM environments e

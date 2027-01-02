@@ -117,13 +117,19 @@ type SyncRegistrySecretResult struct {
 
 // ProxyAccessPayload instructs a cluster's agent to put Verto Access in front
 // of (or remove it from) the Ingress Verto generated for an environment: it
-// creates or deletes the Traefik forwardAuth Middleware and edits the Ingress
-// annotation that references it.
+// creates or deletes the environment's Traefik forwardAuth Middleware and
+// edits the Ingress annotation that references it. EnvironmentID (32 hex) is
+// the ownership key: the agent touches only objects labeled with it.
 type ProxyAccessPayload struct {
+	EnvironmentID string `json:"environment_id"`
 	Namespace     string `json:"namespace"`
 	Ingress       string `json:"ingress"`
 	Enabled       bool   `json:"enabled"`
 	VerifyAddress string `json:"verify_address,omitempty"`
+	// Hosts are the hostnames the environment answers on; the agent refuses to
+	// enable when another router in the cluster also serves one unprotected.
+	Hosts      []string `json:"hosts,omitempty"`
+	ForceHTTPS bool     `json:"force_https,omitempty"`
 }
 
 // ProxyAccessResult reports what the agent changed. Applied is false when the

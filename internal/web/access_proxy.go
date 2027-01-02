@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/agentrpc"
-	"github.com/zkingboos/verto/internal/deploy"
-	"github.com/zkingboos/verto/internal/store"
 )
 
 // proxyCommandWait is how long the UI waits for the agent to wire the proxy.
@@ -22,26 +21,23 @@ const (
 	proxyManual = "manual"
 )
 
-// enforceProxy asks the cluster's agent to put Verto Access in front of the
-// environment's Ingress (enable) or take it off (disable) and waits for the
-// answer. An error means the proxy state is unknown, never "protected".
-func (h *Handler) enforceProxy(ctx context.Context, ws store.Workspace, app store.App, env store.Environment, enable bool, publicURL string) (agentrpc.ProxyAccessResult, error) {
-	payload := agentrpc.ProxyAccessPayload{
-		Namespace: env.Namespace,
-		Ingress:   deploy.IngressName(app.Name, env.Name),
-		Enabled:   enable,
+// errProxyTimeout means the agent did not answer in time. The command stays
+// queued and may still run later, so the state of the proxy is unknown.
+var errProxyTimeout = errors.New("the agent did not answer in time; the request stays queued and may still be applied, check the environment page")
+
+// enforceProxy asks the environment's cluster agent to put Verto Access in
+// front of the environment's Ingress (enable) or take it off (disable) and
+// waits for the answer. An error means the proxy state is unknown, never
+// "protected".
+func (h *Handler) enforceProxy(ctx context.Context, envID pgtype.UUID, enable, forceHTTPS bool, publicURL string) (agentrpc.ProxyAccessResult, error) {
+	cluster, payload, err := access.ProxyCommand(ctx, h.q, envID, enable, forceHTTPS, publicURL)
+	if err != nil {
+		return agentrpc.ProxyAccessResult{}, err
 	}
-	if enable {
-		addr, err := access.VerifyAddress(publicURL)
-		if err != nil {
-			return agentrpc.ProxyAccessResult{}, err
-		}
-		payload.VerifyAddress = addr
+	if !h.agentOnline(ctx, cluster) {
+		return agentrpc.ProxyAccessResult{}, fmt.Errorf("the agent of cluster %q is offline, so Verto cannot wire Traefik there", cluster)
 	}
-	if !h.agentOnline(ctx, ws.Cluster) {
-		return agentrpc.ProxyAccessResult{}, fmt.Errorf("the agent of cluster %q is offline, so Verto cannot wire Traefik there", ws.Cluster)
-	}
-	row, err := h.cmds.Enqueue(ctx, ws.Cluster, agentrpc.KindProxyAccess, payload)
+	row, err := h.cmds.Enqueue(ctx, cluster, agentrpc.KindProxyAccess, payload)
 	if err != nil {
 		return agentrpc.ProxyAccessResult{}, err
 	}
@@ -54,7 +50,7 @@ func (h *Handler) enforceProxy(ctx context.Context, ws store.Workspace, app stor
 	case agentrpc.StatusError:
 		return agentrpc.ProxyAccessResult{}, errors.New(done.Error)
 	default:
-		return agentrpc.ProxyAccessResult{}, fmt.Errorf("the agent of cluster %q did not answer in time", ws.Cluster)
+		return agentrpc.ProxyAccessResult{}, errProxyTimeout
 	}
 	var res agentrpc.ProxyAccessResult
 	if err := agentrpc.DecodeResult(done, &res); err != nil {

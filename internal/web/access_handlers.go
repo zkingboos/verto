@@ -62,11 +62,14 @@ func (h *Handler) accessView(ctx context.Context, env store.Environment, hostnam
 		view.AppID = pol.AppID
 		view.RequiredPermission = pol.RequiredPermission
 		view.ProxyMode = pol.ProxyMode
+		view.ForceHTTPS = pol.ForceHttps
+		view.EnforceError = pol.EnforceError
 		if pol.EnforcedAt.Valid {
 			view.EnforcedAt = pol.EnforcedAt.Time.UTC().Format(time.RFC3339)
 		}
 	}
 	if st, ok := instance.StateFrom(ctx); ok {
+		view.PublicHTTPS = strings.HasPrefix(st.PublicURL, "https://")
 		view.VertoEnabled = st.Gate == instance.GateLogin && st.PublicURL != ""
 		if view.VertoEnabled || view.Provider == access.ProviderVerto {
 			view.Snippets = access.Snippets(st.PublicURL, env.Namespace, hostname)
@@ -124,7 +127,7 @@ func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
 	if provider != access.ProviderPublic && provider != access.ProviderVerto {
 		_, canonical, _ = integrations.ParseAllowList(emails)
 	}
-	h.renderPage(r, w, "ConfirmAccess", "Confirm access", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "provider": provider, "allowedEmails": canonical, "hostname": hostname, "requiredPermission": required, "proxyMode": proxyModeFrom(r)})
+	h.renderPage(r, w, "ConfirmAccess", "Confirm access", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "provider": provider, "allowedEmails": canonical, "hostname": hostname, "requiredPermission": required, "proxyMode": proxyModeFrom(r), "forceHttps": r.FormValue("force_https") == "1"})
 }
 
 func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
@@ -156,14 +159,27 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 		publicURL = st.PublicURL
 	}
 
+	forceHTTPS := r.FormValue("force_https") == "1"
 	// Turning Verto Access on: wire Traefik first and save only once the agent
 	// confirms, so the UI never shows "protected" for an open environment.
 	var enforcedAt *time.Time
 	if provider == access.ProviderVerto && proxyMode == proxyAuto {
-		res, err := h.enforceProxy(r.Context(), ws, app, env, true, publicURL)
+		// A deploy already handed to the agent may have its manifests built
+		// without the protection; wait for it rather than race it.
+		if n, err := h.q.CountInFlightDeploysForEnvironment(r.Context(), env.ID); err != nil {
+			serverError(w, err)
+			return
+		} else if n > 0 {
+			http.Error(w, "A deploy of this environment is running. Try again when it finishes, so the new Ingress is protected from the start.", http.StatusConflict)
+			return
+		}
+		res, err := h.enforceProxy(r.Context(), env.ID, true, forceHTTPS, publicURL)
 		if err != nil {
-			http.Error(w, "Verto could not protect this environment automatically, so nothing was changed: "+err.Error()+
-				". If this cluster does not use Traefik, or the Ingress is not managed by Verto, choose \"I wire the proxy myself\".", http.StatusBadGateway)
+			msg := "Verto could not protect this environment automatically, so nothing was changed: " + err.Error()
+			if errors.Is(err, errProxyTimeout) {
+				msg = "Verto could not confirm the protection: " + err.Error()
+			}
+			http.Error(w, msg+". If this cluster does not use Traefik, or the Ingress is not managed by Verto, choose \"I wire the proxy myself\".", http.StatusBadGateway)
 			return
 		}
 		if res.Applied {
@@ -191,7 +207,7 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 	if provider != access.ProviderVerto {
 		proxyMode = proxyAuto
 	}
-	if _, err := h.integ.SetAccessProxy(r.Context(), env.ID, proxyMode, enforcedAt); err != nil {
+	if _, err := h.integ.SetAccessProxy(r.Context(), env.ID, proxyMode, forceHTTPS && provider == access.ProviderVerto, enforcedAt); err != nil {
 		serverError(w, err)
 		return
 	}
@@ -200,7 +216,7 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 	// answers 200 for it, so a failure here leaves a harmless leftover that the
 	// next deploy replaces.
 	if wasAuto && !(provider == access.ProviderVerto && proxyMode == proxyAuto) {
-		if _, err := h.enforceProxy(r.Context(), ws, app, env, false, publicURL); err != nil {
+		if _, err := h.enforceProxy(r.Context(), env.ID, false, false, publicURL); err != nil {
 			log.Printf("access: remove proxy wiring for %s/%s: %v", appName, envName, err)
 		}
 	}

@@ -24,8 +24,11 @@ const (
 	// CallbackPath is served on the protected hostname itself and finishes the
 	// login handshake there.
 	CallbackPath = "/.verto/access/callback"
-	UserHeader   = "X-Verto-User"
-	LoginHeader  = "X-Verto-Login-Url"
+	// SchemeParam is set by the per-environment Middleware when TLS ends before
+	// the proxy ("scheme=https").
+	SchemeParam = "scheme"
+	UserHeader  = "X-Verto-User"
+	LoginHeader = "X-Verto-Login-Url"
 )
 
 // Target is an environment that answers on a hostname.

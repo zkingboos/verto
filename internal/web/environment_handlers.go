@@ -64,6 +64,10 @@ func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
 	if namespace == "" {
 		namespace = wsName + "-" + name
 	}
+	if !access.ValidName(namespace) {
+		badRequest(w, "namespace must be a lowercase DNS label (letters, digits and hyphens, at most 63 characters)")
+		return
+	}
 	h.renderPage(r, w, "ConfirmEnvironment", "Confirm environment", "workspaces", false, httpx.Props{
 		"wsName":        wsName,
 		"appName":       appName,
@@ -116,6 +120,10 @@ func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
 	}
 	if namespace == "" {
 		namespace = wsName + "-" + name
+	}
+	if !access.ValidName(namespace) {
+		badRequest(w, "namespace must be a lowercase DNS label (letters, digits and hyphens, at most 63 characters)")
+		return
 	}
 	env, err := h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
 		AppID:         app.ID,

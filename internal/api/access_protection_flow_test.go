@@ -73,7 +73,8 @@ func TestDeployWiresVertoAccessIntoIngress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const ref = "traefik.ingress.kubernetes.io/router.middlewares: acme-web-verto-access@kubernetescrd"
+	envHex := deploy.UUIDString(f.envX.ID)
+	ref := "traefik.ingress.kubernetes.io/router.middlewares: acme-web-verto-access-" + envHex + "@kubernetescrd"
 
 	// No policy, and public: nothing added.
 	job := poll()
@@ -93,7 +94,7 @@ func TestDeployWiresVertoAccessIntoIngress(t *testing.T) {
 	if !strings.Contains(ing, ref) {
 		t.Fatalf("ingress is not annotated:\n%s", ing)
 	}
-	for _, want := range []string{"kind: Middleware", "namespace: acme-web", "address: https://verto.example.com/api/access/verify", "trustForwardHeader: false"} {
+	for _, want := range []string{"kind: Middleware", "namespace: acme-web", "name: verto-access-" + envHex, "verto.dev/environment: " + envHex, "address: https://verto.example.com/api/access/verify", "trustForwardHeader: false"} {
 		if !strings.Contains(mw, want) {
 			t.Errorf("middleware missing %q:\n%s", want, mw)
 		}
@@ -107,6 +108,22 @@ func TestDeployWiresVertoAccessIntoIngress(t *testing.T) {
 	if strings.Join(order, ",") != "verto-access-middleware.yaml,verto-ingress.yaml" {
 		t.Errorf("apply order = %v; the Middleware must exist before the Ingress references it", order)
 	}
+
+	// Every Ingress carries its environment, protected or not: the agent uses
+	// it to refuse overwriting another environment's.
+	if !strings.Contains(ing, "verto.dev/environment: "+envHex) {
+		t.Errorf("ingress lacks the environment label:\n%s", ing)
+	}
+
+	// TLS ends before Traefik: the Middleware says so.
+	if _, err := q.SetAccessPolicyProxy(ctx, store.SetAccessPolicyProxyParams{EnvironmentID: f.envX.ID, ProxyMode: "auto", ForceHttps: true}); err != nil {
+		t.Fatal(err)
+	}
+	job = poll()
+	if mw := manifest(job, "verto-access-middleware.yaml"); !strings.Contains(mw, "/api/access/verify?scheme=https") {
+		t.Errorf("force_https not in the middleware address:\n%s", mw)
+	}
+	setPolicy("verto_access", "auto")
 
 	// The owner wires the proxy: Verto adds nothing.
 	setPolicy("verto_access", "manual")

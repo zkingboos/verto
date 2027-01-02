@@ -144,12 +144,12 @@ func ingressName(app, env string) string {
 // BuildIngress renders a networking.k8s.io/v1 Ingress routing every host/path
 // to the environment's Service. Returns "" when there are no hosts to route.
 func BuildIngress(namespace, app, env, serviceName string, servicePort int32, hosts []IngressHost) (string, error) {
-	return BuildIngressAnnotated(namespace, app, env, serviceName, servicePort, hosts, nil)
+	return BuildIngressAnnotated(namespace, app, env, serviceName, servicePort, hosts, nil, nil)
 }
 
 // BuildIngressAnnotated is BuildIngress with extra metadata annotations (the
 // Traefik middleware reference that puts Verto Access in front of the hosts).
-func BuildIngressAnnotated(namespace, app, env, serviceName string, servicePort int32, hosts []IngressHost, annotations map[string]string) (string, error) {
+func BuildIngressAnnotated(namespace, app, env, serviceName string, servicePort int32, hosts []IngressHost, annotations, extraLabels map[string]string) (string, error) {
 	merged := MergeIngressHosts(hosts)
 	if len(merged) == 0 || serviceName == "" {
 		return "", nil
@@ -196,6 +196,9 @@ func BuildIngressAnnotated(namespace, app, env, serviceName string, servicePort 
 	ing.Metadata.Namespace = namespace
 	ing.Metadata.Labels = map[string]string{"app.kubernetes.io/managed-by": "verto"}
 	ing.Metadata.Annotations = annotations
+	for k, v := range extraLabels {
+		ing.Metadata.Labels[k] = v
+	}
 	for _, h := range merged {
 		var r rule
 		r.Host = h.Host

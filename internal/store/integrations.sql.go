@@ -12,7 +12,7 @@ import (
 )
 
 const getAccessPolicyForEnvironment = `-- name: GetAccessPolicyForEnvironment :one
-SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
+SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at, enforce_error, force_https
 FROM access_policies WHERE environment_id = $1
 `
 
@@ -33,6 +33,8 @@ func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, environment
 		&i.RequiredPermission,
 		&i.ProxyMode,
 		&i.EnforcedAt,
+		&i.EnforceError,
+		&i.ForceHttps,
 	)
 	return i, err
 }
@@ -95,23 +97,50 @@ func (q *Queries) ListEnvironmentIntegrationsForEnvironment(ctx context.Context,
 	return items, nil
 }
 
+const setAccessPolicyEnforcement = `-- name: SetAccessPolicyEnforcement :exec
+UPDATE access_policies
+SET enforced_at = $2, enforce_error = $3, updated_at = now()
+WHERE environment_id = $1 AND provider = 'verto_access' AND proxy_mode = 'auto'
+`
+
+type SetAccessPolicyEnforcementParams struct {
+	EnvironmentID pgtype.UUID
+	EnforcedAt    pgtype.Timestamptz
+	EnforceError  string
+}
+
+// What the agent reported for an enable command: confirmed (error empty) or
+// why the environment is not protected.
+func (q *Queries) SetAccessPolicyEnforcement(ctx context.Context, arg SetAccessPolicyEnforcementParams) error {
+	_, err := q.db.Exec(ctx, setAccessPolicyEnforcement, arg.EnvironmentID, arg.EnforcedAt, arg.EnforceError)
+	return err
+}
+
 const setAccessPolicyProxy = `-- name: SetAccessPolicyProxy :one
 UPDATE access_policies
-SET proxy_mode = $2, enforced_at = $3, updated_at = now()
+SET proxy_mode = $2, force_https = $3, enforced_at = $4, enforce_error = $5, updated_at = now()
 WHERE environment_id = $1
-RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at, enforce_error, force_https
 `
 
 type SetAccessPolicyProxyParams struct {
 	EnvironmentID pgtype.UUID
 	ProxyMode     string
+	ForceHttps    bool
 	EnforcedAt    pgtype.Timestamptz
+	EnforceError  string
 }
 
-// Records how the proxy is wired for an environment (agent-managed or manual)
-// and when the agent last confirmed it.
+// Records how the proxy is wired for an environment (agent-managed or manual),
+// whether TLS ends before Traefik, and when the agent last confirmed it.
 func (q *Queries) SetAccessPolicyProxy(ctx context.Context, arg SetAccessPolicyProxyParams) (AccessPolicy, error) {
-	row := q.db.QueryRow(ctx, setAccessPolicyProxy, arg.EnvironmentID, arg.ProxyMode, arg.EnforcedAt)
+	row := q.db.QueryRow(ctx, setAccessPolicyProxy,
+		arg.EnvironmentID,
+		arg.ProxyMode,
+		arg.ForceHttps,
+		arg.EnforcedAt,
+		arg.EnforceError,
+	)
 	var i AccessPolicy
 	err := row.Scan(
 		&i.ID,
@@ -127,6 +156,8 @@ func (q *Queries) SetAccessPolicyProxy(ctx context.Context, arg SetAccessPolicyP
 		&i.RequiredPermission,
 		&i.ProxyMode,
 		&i.EnforcedAt,
+		&i.EnforceError,
+		&i.ForceHttps,
 	)
 	return i, err
 }
@@ -142,7 +173,7 @@ SET provider = EXCLUDED.provider,
     policy_id = EXCLUDED.policy_id,
     required_permission = EXCLUDED.required_permission,
     updated_at = now()
-RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at, enforce_error, force_https
 `
 
 type UpsertAccessPolicyParams struct {
@@ -180,6 +211,8 @@ func (q *Queries) UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicy
 		&i.RequiredPermission,
 		&i.ProxyMode,
 		&i.EnforcedAt,
+		&i.EnforceError,
+		&i.ForceHttps,
 	)
 	return i, err
 }

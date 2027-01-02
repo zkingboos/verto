@@ -179,6 +179,8 @@ CREATE TABLE access_policies (
     required_permission text NOT NULL DEFAULT 'project:read',
     proxy_mode     text NOT NULL DEFAULT 'auto',
     enforced_at    timestamptz,
+    enforce_error  text NOT NULL DEFAULT '',
+    force_https    boolean NOT NULL DEFAULT false,
     CONSTRAINT access_policies_provider_check
         CHECK (provider IN ('public', 'otp', 'github', 'google', 'verto_access')),
     CONSTRAINT access_policies_proxy_mode_check CHECK (proxy_mode IN ('auto', 'manual'))

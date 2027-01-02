@@ -201,12 +201,12 @@ func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, doma
 
 // SetAccessProxy records whether Verto wires the proxy for an environment
 // ("auto") or the owner does ("manual"), and when the agent last confirmed it.
-func (s *Service) SetAccessProxy(ctx context.Context, envID pgtype.UUID, mode string, enforcedAt *time.Time) (store.AccessPolicy, error) {
+func (s *Service) SetAccessProxy(ctx context.Context, envID pgtype.UUID, mode string, forceHTTPS bool, enforcedAt *time.Time) (store.AccessPolicy, error) {
 	var ts pgtype.Timestamptz
 	if enforcedAt != nil {
 		ts = pgtype.Timestamptz{Time: *enforcedAt, Valid: true}
 	}
-	return s.q.SetAccessPolicyProxy(ctx, store.SetAccessPolicyProxyParams{EnvironmentID: envID, ProxyMode: mode, EnforcedAt: ts})
+	return s.q.SetAccessPolicyProxy(ctx, store.SetAccessPolicyProxyParams{EnvironmentID: envID, ProxyMode: mode, ForceHttps: forceHTTPS, EnforcedAt: ts})
 }
 
 // EnsureGlitchTip idempotently provisions the GlitchTip project for an

@@ -2,29 +2,77 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/agentrpc"
+	"gopkg.in/yaml.v3"
 )
 
 // rbacHint is added when the cluster refuses one of the calls below.
 const rbacHint = "the agent's service account needs the rules in deploy/agent-rbac.yaml"
 
-// proxyAccess wires Traefik for one environment: the forwardAuth Middleware
-// and the annotation that attaches it to the Ingress. Only objects labeled
-// managed-by=verto are touched, so an Ingress someone else owns under the same
-// name is refused rather than edited.
+// liveObject is the part of a Kubernetes object the ownership checks read.
+type liveObject struct {
+	Exists      bool
+	Labels      map[string]string
+	Annotations map[string]string
+	Hosts       []string // Ingress rule hosts
+	Namespace   string
+	Name        string
+}
+
+type rawObject struct {
+	Metadata struct {
+		Name        string            `json:"name"`
+		Namespace   string            `json:"namespace"`
+		Labels      map[string]string `json:"labels"`
+		Annotations map[string]string `json:"annotations"`
+	} `json:"metadata"`
+	Spec struct {
+		Rules []struct {
+			Host string `json:"host"`
+		} `json:"rules"`
+		Routes []struct {
+			Match string `json:"match"`
+		} `json:"routes"`
+	} `json:"spec"`
+}
+
+func (r rawObject) live() liveObject {
+	o := liveObject{Exists: true, Labels: r.Metadata.Labels, Annotations: r.Metadata.Annotations,
+		Namespace: r.Metadata.Namespace, Name: r.Metadata.Name}
+	for _, rule := range r.Spec.Rules {
+		if rule.Host != "" {
+			o.Hosts = append(o.Hosts, strings.ToLower(rule.Host))
+		}
+	}
+	return o
+}
+
+// ownedBy reports whether the object carries this environment's label.
+func (o liveObject) ownedBy(envID string) bool { return o.Labels[access.EnvLabel] == envID }
+
+// proxyAccess wires Traefik for one environment: that environment's
+// forwardAuth Middleware and the annotation that attaches it to the
+// environment's Ingress.
+//
+// Ownership: namespaces are free text and Ingress names are derived from app
+// and environment names, so neither identifies an environment. Every object
+// is checked against the environment id in the command; an Ingress or
+// Middleware that is not labeled for exactly that environment is refused, not
+// adopted and not deleted.
 //
 // Enabling applies the Middleware before the annotation and disabling removes
-// the annotation before the Middleware, so at no point does the Ingress
-// reference a Middleware that does not exist (Traefik answers 404 for such a
-// router, which is safe but would take the app down).
+// the annotation before the Middleware, so the Ingress never references a
+// Middleware that does not exist (Traefik answers 404 for such a router).
 func (a *Agent) proxyAccess(ctx context.Context, p agentrpc.ProxyAccessPayload) (agentrpc.ProxyAccessResult, error) {
-	if !access.ValidName(p.Namespace) || !access.ValidName(p.Ingress) {
-		return agentrpc.ProxyAccessResult{}, errors.New("invalid namespace or ingress name")
+	if !access.ValidName(p.Namespace) || !access.ValidName(p.Ingress) || !access.ValidEnvID(p.EnvironmentID) {
+		return agentrpc.ProxyAccessResult{}, errors.New("invalid namespace, ingress name or environment id")
 	}
 	var manifest string
 	if p.Enabled {
@@ -32,8 +80,11 @@ func (a *Agent) proxyAccess(ctx context.Context, p agentrpc.ProxyAccessPayload) 
 		if _, err = access.VerifyAddress(strings.TrimSuffix(p.VerifyAddress, access.VerifyPath)); err != nil {
 			return agentrpc.ProxyAccessResult{}, err
 		}
-		if manifest, err = access.BuildMiddleware(p.Namespace, p.VerifyAddress); err != nil {
+		if manifest, err = access.BuildMiddleware(p.Namespace, p.EnvironmentID, p.VerifyAddress, p.ForceHTTPS); err != nil {
 			return agentrpc.ProxyAccessResult{}, err
+		}
+		if len(p.Hosts) == 0 {
+			return agentrpc.ProxyAccessResult{}, errors.New("no hostnames to protect")
 		}
 	}
 	if a.cfg.DryRun {
@@ -49,65 +100,155 @@ func (a *Agent) proxyAccess(ctx context.Context, p agentrpc.ProxyAccessPayload) 
 		}
 	}
 
-	managed, found, err := a.ingressManaged(ctx, p.Namespace, p.Ingress)
+	ing, err := a.getObject(ctx, "ingress", p.Namespace, p.Ingress)
 	if err != nil {
 		return agentrpc.ProxyAccessResult{}, err
 	}
-	if found && !managed {
-		return agentrpc.ProxyAccessResult{}, fmt.Errorf("ingress %s/%s is not managed by Verto; wire the proxy manually", p.Namespace, p.Ingress)
+	if ing.Exists && !ing.ownedBy(p.EnvironmentID) {
+		return agentrpc.ProxyAccessResult{}, ownershipError("ingress", p.Namespace, p.Ingress, ing)
+	}
+	mwName := access.MiddlewareName(p.EnvironmentID)
+	mw, err := a.getObject(ctx, access.MiddlewareCRD, p.Namespace, mwName)
+	if err != nil {
+		return agentrpc.ProxyAccessResult{}, err
+	}
+	if mw.Exists && !mw.ownedBy(p.EnvironmentID) && p.Enabled {
+		return agentrpc.ProxyAccessResult{}, ownershipError("middleware", p.Namespace, mwName, mw)
 	}
 
-	ref := access.MiddlewareRef(p.Namespace)
+	ref := access.MiddlewareRef(p.Namespace, p.EnvironmentID)
 	if p.Enabled {
-		if !found {
+		// A second router for the same host would serve the app without the
+		// check, so refuse before changing anything.
+		if err := a.competingRouters(ctx, p); err != nil {
+			return agentrpc.ProxyAccessResult{}, err
+		}
+		if !ing.Exists {
 			return agentrpc.ProxyAccessResult{Detail: "no ingress yet; the next deploy creates it protected"}, nil
 		}
 		if err := a.applyManifest(ctx, p.Namespace, manifest); err != nil {
 			return agentrpc.ProxyAccessResult{}, withHint("apply Middleware", err)
 		}
-		if err := a.setIngressMiddleware(ctx, p.Namespace, p.Ingress, ref, true); err != nil {
+		if err := a.setIngressMiddleware(ctx, p.Namespace, p.Ingress, ing, ref, true); err != nil {
 			return agentrpc.ProxyAccessResult{}, err
 		}
 		return agentrpc.ProxyAccessResult{Applied: true}, nil
 	}
 
-	if found {
-		if err := a.setIngressMiddleware(ctx, p.Namespace, p.Ingress, ref, false); err != nil {
+	if ing.Exists {
+		if err := a.setIngressMiddleware(ctx, p.Namespace, p.Ingress, ing, ref, false); err != nil {
 			return agentrpc.ProxyAccessResult{}, err
 		}
 	}
-	if err := a.deleteManagedMiddleware(ctx, p.Namespace); err != nil {
-		return agentrpc.ProxyAccessResult{}, err
+	if mw.Exists && mw.ownedBy(p.EnvironmentID) {
+		if out, err := a.kubectl(ctx, "delete", access.MiddlewareCRD, mwName, "-n", p.Namespace, "--ignore-not-found").CombinedOutput(); err != nil {
+			return agentrpc.ProxyAccessResult{}, withHint("delete Middleware", kubectlErr("delete middleware", out, err))
+		}
 	}
-	return agentrpc.ProxyAccessResult{Applied: found}, nil
+	return agentrpc.ProxyAccessResult{Applied: ing.Exists}, nil
 }
 
-// ingressManaged reports whether the Ingress exists and carries Verto's label.
-func (a *Agent) ingressManaged(ctx context.Context, ns, name string) (managed, found bool, err error) {
-	out, err := a.kubectl(ctx, "get", "ingress", name, "-n", ns, "--ignore-not-found",
-		"-o", `jsonpath={.metadata.labels.app\.kubernetes\.io/managed-by}`).CombinedOutput()
-	if err != nil {
-		return false, false, withHint("read Ingress", kubectlErr("get ingress", out, err))
+func ownershipError(kind, ns, name string, o liveObject) error {
+	if o.Labels[access.EnvLabel] == "" {
+		return fmt.Errorf("%s %s/%s exists but is not labeled for this environment (created before ownership labels, or by someone else); deploy the environment once to adopt it, or wire the proxy manually", kind, ns, name)
 	}
-	// --ignore-not-found prints nothing for a missing object, and so does an
-	// unlabeled one: tell them apart.
-	if strings.TrimSpace(string(out)) == access.ManagedByValue {
-		return true, true, nil
-	}
-	names, err := a.kubectl(ctx, "get", "ingress", name, "-n", ns, "--ignore-not-found", "-o", "name").CombinedOutput()
-	if err != nil {
-		return false, false, withHint("read Ingress", kubectlErr("get ingress", names, err))
-	}
-	return false, strings.TrimSpace(string(names)) != "", nil
+	return fmt.Errorf("%s %s/%s belongs to another environment; refusing to touch it (two environments share this namespace and name)", kind, ns, name)
 }
 
-func (a *Agent) setIngressMiddleware(ctx context.Context, ns, name, ref string, present bool) error {
-	cur, err := a.kubectl(ctx, "get", "ingress", name, "-n", ns,
-		"-o", `jsonpath={.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares}`).CombinedOutput()
+// getObject reads one namespaced object; a missing one is not an error. A
+// missing resource type (Traefik not installed) reads as "does not exist".
+func (a *Agent) getObject(ctx context.Context, resource, ns, name string) (liveObject, error) {
+	out, err := a.kubectl(ctx, "get", resource, name, "-n", ns, "--ignore-not-found", "-o", "json").CombinedOutput()
 	if err != nil {
-		return withHint("read Ingress", kubectlErr("get ingress", cur, err))
+		if strings.Contains(string(out), "doesn't have a resource type") {
+			return liveObject{}, nil
+		}
+		return liveObject{}, withHint("read "+resource, kubectlErr("get "+resource, out, err))
 	}
-	next := access.SetMiddleware(strings.TrimSpace(string(cur)), ref, present)
+	if strings.TrimSpace(string(out)) == "" {
+		return liveObject{}, nil
+	}
+	var raw rawObject
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return liveObject{}, fmt.Errorf("parse %s %s/%s: %w", resource, ns, name, err)
+	}
+	return raw.live(), nil
+}
+
+// competingRouters fails when another Ingress (not protected by a Verto
+// Access Middleware) or a Traefik IngressRoute also serves one of the hosts.
+// Such a router would answer without asking Verto.
+func (a *Agent) competingRouters(ctx context.Context, p agentrpc.ProxyAccessPayload) error {
+	hosts := map[string]bool{}
+	for _, h := range p.Hosts {
+		hosts[strings.ToLower(h)] = true
+	}
+	var found []string
+	out, err := a.kubectl(ctx, "get", "ingress", "-A", "-o", "json").CombinedOutput()
+	if err != nil {
+		return withHint("scan ingresses", kubectlErr("list ingresses", out, err))
+	}
+	var list struct {
+		Items []rawObject `json:"items"`
+	}
+	if err := json.Unmarshal(out, &list); err != nil {
+		return fmt.Errorf("parse ingress list: %w", err)
+	}
+	for _, it := range list.Items {
+		o := it.live()
+		if o.Namespace == p.Namespace && o.Name == p.Ingress {
+			continue
+		}
+		if o.Labels[access.ManagedByLabel] == access.ManagedByValue && o.Labels[access.EnvLabel] != "" &&
+			protectedByVerto(o) {
+			continue // another environment's own, protected, Ingress
+		}
+		for _, h := range o.Hosts {
+			if hosts[h] {
+				found = append(found, fmt.Sprintf("ingress %s/%s (%s)", o.Namespace, o.Name, h))
+			}
+		}
+	}
+	irOut, err := a.kubectl(ctx, "get", "ingressroutes.traefik.io", "-A", "-o", "json").CombinedOutput()
+	switch {
+	case err == nil:
+		var routes struct {
+			Items []rawObject `json:"items"`
+		}
+		if err := json.Unmarshal(irOut, &routes); err != nil {
+			return fmt.Errorf("parse ingressroute list: %w", err)
+		}
+		for _, it := range routes.Items {
+			for _, r := range it.Spec.Routes {
+				for h := range hosts {
+					if strings.Contains(strings.ToLower(r.Match), "`"+h+"`") {
+						found = append(found, fmt.Sprintf("ingressroute %s/%s (%s)", it.Metadata.Namespace, it.Metadata.Name, h))
+					}
+				}
+			}
+		}
+	case strings.Contains(string(irOut), "doesn't have a resource type"):
+	default:
+		return withHint("scan ingressroutes", kubectlErr("list ingressroutes", irOut, err))
+	}
+	if len(found) > 0 {
+		sort.Strings(found)
+		return fmt.Errorf("another router also serves this environment's hostname and would bypass Verto Access: %s; remove it or wire the proxy manually", strings.Join(found, ", "))
+	}
+	return nil
+}
+
+func protectedByVerto(o liveObject) bool {
+	for _, m := range strings.Split(o.Annotations[access.MiddlewaresAnnotation], ",") {
+		if access.IsVertoMiddlewareRef(strings.TrimSpace(m), o.Namespace) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Agent) setIngressMiddleware(ctx context.Context, ns, name string, cur liveObject, ref string, present bool) error {
+	next := access.SetMiddleware(cur.Annotations[access.MiddlewaresAnnotation], ref, present)
 	arg := access.MiddlewaresAnnotation + "=" + next
 	if next == "" {
 		arg = access.MiddlewaresAnnotation + "-"
@@ -118,24 +259,60 @@ func (a *Agent) setIngressMiddleware(ctx context.Context, ns, name, ref string, 
 	return nil
 }
 
-// deleteManagedMiddleware removes Verto's Middleware, never someone else's
-// object that happens to share the name.
-func (a *Agent) deleteManagedMiddleware(ctx context.Context, ns string) error {
-	out, err := a.kubectl(ctx, "get", access.MiddlewareCRD, access.MiddlewareName, "-n", ns, "--ignore-not-found",
-		"-o", `jsonpath={.metadata.labels.app\.kubernetes\.io/managed-by}`).CombinedOutput()
+// prepareManifest guards the Ingress and Middleware Verto generates before a
+// deploy applies them. It refuses to overwrite a live object that belongs to
+// another environment (a colliding namespace would otherwise let one
+// workspace replace another's Ingress, and its protection), and it keeps the
+// middlewares other parties put on the live Ingress when the manifest adds
+// Verto's own.
+func (a *Agent) prepareManifest(ctx context.Context, jobNS, content string) (string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(content), &doc); err != nil || doc == nil {
+		return content, nil // not ours to judge; kubectl reports syntax errors
+	}
+	kind, _ := doc["kind"].(string)
+	meta, _ := doc["metadata"].(map[string]any)
+	labels, _ := meta["labels"].(map[string]any)
+	envID, _ := labels[access.EnvLabel].(string)
+	if (kind != "Ingress" && kind != "Middleware") || envID == "" || a.cfg.DryRun {
+		return content, nil
+	}
+	name, _ := meta["name"].(string)
+	ns, _ := meta["namespace"].(string)
+	if ns == "" {
+		ns = jobNS
+	}
+	if !access.ValidName(name) || !access.ValidName(ns) || !access.ValidEnvID(envID) {
+		return "", fmt.Errorf("invalid %s identity in manifest", kind)
+	}
+	resource := "ingress"
+	if kind == "Middleware" {
+		resource = access.MiddlewareCRD
+	}
+	live, err := a.getObject(ctx, resource, ns, name)
 	if err != nil {
-		if strings.Contains(string(out), "doesn't have a resource type") || strings.Contains(string(out), "the server doesn't have") {
-			return nil // Traefik was never installed: nothing to remove
-		}
-		return withHint("read Middleware", kubectlErr("get middleware", out, err))
+		return "", err
 	}
-	if strings.TrimSpace(string(out)) != access.ManagedByValue {
-		return nil
+	if !live.Exists {
+		return content, nil
 	}
-	if out, err := a.kubectl(ctx, "delete", access.MiddlewareCRD, access.MiddlewareName, "-n", ns, "--ignore-not-found").CombinedOutput(); err != nil {
-		return withHint("delete Middleware", kubectlErr("delete middleware", out, err))
+	if owner := live.Labels[access.EnvLabel]; owner != "" && owner != envID {
+		return "", ownershipError(strings.ToLower(kind), ns, name, live)
 	}
-	return nil
+	if kind != "Ingress" {
+		return content, nil
+	}
+	annotations, _ := meta["annotations"].(map[string]any)
+	ours, _ := annotations[access.MiddlewaresAnnotation].(string)
+	if ours == "" {
+		return content, nil
+	}
+	annotations[access.MiddlewaresAnnotation] = access.SetMiddleware(live.Annotations[access.MiddlewaresAnnotation], ours, true)
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("marshal ingress: %w", err)
+	}
+	return string(out), nil
 }
 
 func kubectlErr(what string, out []byte, err error) error {

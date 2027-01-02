@@ -172,7 +172,9 @@ spec:
 	}
 	post := func(provider, proxy string) reply {
 		t.Helper()
-		form := url.Values{"provider": {provider}, "required_permission": {"project:read"}}
+		// The test's Traefik listens on plain http, like a load balancer that
+		// ended TLS: force_https keeps the sign-in on https regardless.
+		form := url.Values{"provider": {provider}, "required_permission": {"project:read"}, "force_https": {"1"}}
 		if proxy != "" {
 			form.Set("proxy_mode", proxy)
 		}
@@ -195,14 +197,15 @@ spec:
 		return r.status == http.StatusFound
 	})
 	t.Log("ingress annotations:", strings.TrimSpace(kubectl("-n", "acme-web", "get", "ingress", "-o", `jsonpath={.items[0].metadata.annotations}`)))
-	kubectl("-n", "acme-web", "get", "middlewares.traefik.io", "verto-access")
+	mwName := "verto-access-" + deploy.UUIDString(env.ID)
+	kubectl("-n", "acme-web", "get", "middlewares.traefik.io", mwName)
 	kubectl("-n", "acme-web", "rollout", "status", "deployment/whoami", "--timeout=240s")
 
 	// 3. Anonymous visitors are sent to the central's login, with a return_to
 	//    that names exactly this host. Spoofed identity and host headers change nothing.
 	anon := call(c, "GET", site+"secret?x=1", nil)
 	if anon.status != http.StatusFound || !strings.HasPrefix(anon.loc, central+"/login?return_to=") ||
-		!strings.Contains(anon.loc, url.QueryEscape("http://"+host+"/secret?x=1")) {
+		!strings.Contains(anon.loc, url.QueryEscape("https://"+host+"/secret?x=1")) {
 		t.Fatalf("anonymous: %d %q", anon.status, anon.loc)
 	}
 	for name, hdr := range map[string]map[string]string{
@@ -224,12 +227,16 @@ spec:
 	// 4. The central signs dev in, hands a ticket to exactly this host, and the
 	//    callback (answered through Traefik) sets a cookie for this host only.
 	devSession := as(t, ts.URL, 2, "dev")
-	auth := devSession.get("/access/authorize?return_to=" + url.QueryEscape(site+"secret?x=1"))
-	if auth.status != http.StatusSeeOther || !strings.HasPrefix(auth.location, "http://"+host+"/.verto/access/callback?ticket=") {
+	// TLS ends before this Traefik, so the sign-in stays on https even though
+	// Traefik itself sees http; the test's Traefik only speaks http, so the
+	// callback is fetched over http.
+	auth := devSession.get("/access/authorize?return_to=" + url.QueryEscape("https://"+host+"/secret?x=1"))
+	if auth.status != http.StatusSeeOther || !strings.HasPrefix(auth.location, "https://"+host+"/.verto/access/callback?ticket=") {
 		t.Fatalf("authorize: %d %q %s", auth.status, auth.location, auth.body)
 	}
+	auth.location = "http://" + strings.TrimPrefix(auth.location, "https://")
 	cb := call(c, "GET", auth.location, nil)
-	if cb.status != http.StatusFound || cb.loc != site+"secret?x=1" || cb.cookie == nil || !cb.cookie.HttpOnly {
+	if cb.status != http.StatusFound || cb.loc != "https://"+host+"/secret?x=1" || cb.cookie == nil || !cb.cookie.HttpOnly || !cb.cookie.Secure {
 		t.Fatalf("callback: %+v", cb)
 	}
 	if cb.cookie.Domain != "" {
@@ -264,6 +271,63 @@ spec:
 		}
 	}
 
+	// 5b. Another router for the same hostname would serve the app without the
+	//     check: enabling is refused and says where it is.
+	kubectl("create", "ingress", "rogue", "-n", "default", "--rule="+host+"/*=whoami:80")
+	if r := post("verto_access", ""); r.status != http.StatusBadGateway || !strings.Contains(r.body, "default/rogue") {
+		t.Errorf("competing ingress: %d %s", r.status, r.body)
+	}
+	kubectl("delete", "ingress", "rogue", "-n", "default")
+
+	// 5c. A member of another workspace points an environment with the same
+	//     app and environment names at this namespace and tries to wire (or
+	//     later unwire) the Middleware: refused, the victim stays protected.
+	ws2, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "globex", Cluster: "dev-a", BaseDomain: "*.other.example.com"})
+	must(t, err)
+	app2, err := q.CreateApp(ctx, store.CreateAppParams{WorkspaceID: ws2.ID, Name: "web", Repo: "globex/web", RecipePath: "evil.yaml", Image: whoami})
+	must(t, err)
+	env2, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app2.ID, Name: "prod", Namespace: "acme-web", Mode: "auto"})
+	must(t, err)
+	victimAnnotation := func() string {
+		return strings.TrimSpace(kubectl("-n", "acme-web", "get", "ingress", "verto-web-prod", "-o", `jsonpath={.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares}`))
+	}
+	before := victimAnnotation()
+	if before == "" {
+		t.Fatal("victim ingress has no annotation before the attack")
+	}
+	attack := func(provider string) reply {
+		return as(t, ts.URL, 1, "root").post("/workspaces/globex/apps/web/environments/prod/access",
+			url.Values{"provider": {provider}, "required_permission": {"project:read"}})
+	}
+	if r := attack("verto_access"); r.status != http.StatusBadGateway || !strings.Contains(r.body, "another environment") {
+		t.Errorf("colliding environment enable: %d %s", r.status, r.body)
+	}
+	if got := victimAnnotation(); got != before {
+		t.Errorf("victim annotation %q -> %q", before, got)
+	}
+	// A deploy of the colliding environment goes through the same agent: its
+	// Ingress must be refused. (Its Deployment and Service land in the shared
+	// namespace; namespaces are free text, see the PR description.)
+	write("evil.yaml", "app: web\nimage: "+whoami+"\nmanifests: evil/\n")
+	write("evil/app.yaml", strings.Replace(read(t, filepath.Join(recipeRoot, "deploy/app.yaml")),
+		"metadata: {name: whoami}\nspec:\n  replicas: 1", "metadata: {name: whoami, labels: {overwritten-by: globex}}\nspec:\n  replicas: 1", 1))
+	d2, err := q.CreateDeploy(ctx, store.CreateDeployParams{AppID: app2.ID, EnvironmentID: env2.ID, Sha: "e2e0bad", Image: whoami})
+	must(t, err)
+	waitFor("the colliding deploy to fail", func() bool {
+		d, err := q.GetDeploy(ctx, d2.ID)
+		return err == nil && d.State == "failed"
+	})
+	if got := victimAnnotation(); got != before {
+		t.Errorf("colliding deploy changed the victim's annotation: %q", got)
+	}
+	if out := kubectl("-n", "acme-web", "get", "ingress", "verto-web-prod", "-o", `jsonpath={.metadata.labels.verto\.dev/environment}`); strings.TrimSpace(out) != deploy.UUIDString(env.ID) {
+		t.Errorf("victim ingress now belongs to %q", out)
+	}
+	t.Logf("victim Deployment labels after the colliding deploy: %s", strings.TrimSpace(kubectl("-n", "acme-web", "get", "deployment", "whoami", "-o", `jsonpath={.metadata.labels}`)))
+	if r := call(c, "GET", site, nil); r.status != http.StatusFound {
+		t.Errorf("victim no longer protected: %d", r.status)
+	}
+
 	// 6. Turning it off removes the wiring from the cluster, no redeploy.
 	if r := post("public", ""); r.status != http.StatusSeeOther {
 		t.Fatalf("disable: %d %s", r.status, r.body)
@@ -271,7 +335,7 @@ spec:
 	if out := kubectl("-n", "acme-web", "get", "ingress", "-o", `jsonpath={.items[0].metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares}`); strings.TrimSpace(out) != "" {
 		t.Errorf("annotation still set: %q", out)
 	}
-	if out, err := exec.Command("kubectl", "-n", "acme-web", "get", "middlewares.traefik.io", "verto-access").CombinedOutput(); err == nil {
+	if out, err := exec.Command("kubectl", "-n", "acme-web", "get", "middlewares.traefik.io", mwName).CombinedOutput(); err == nil {
 		t.Errorf("middleware still exists:\n%s", out)
 	}
 	waitFor("the public route", func() bool { return call(c, "GET", site, nil).status == http.StatusOK })
@@ -291,6 +355,15 @@ spec:
 	} else {
 		t.Logf("central down -> %d", r.status)
 	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func must(t *testing.T, err error) {

@@ -100,7 +100,12 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	}
 
 	for _, m := range job.Manifests {
-		if err := a.applyManifest(ctx, job.Namespace, m.Content); err != nil {
+		content, err := a.prepareManifest(ctx, job.Namespace, m.Content)
+		if err != nil {
+			a.report(ctx, job, deploy.StateFailed, "refused "+m.Name+": "+err.Error())
+			return err
+		}
+		if err := a.applyManifest(ctx, job.Namespace, content); err != nil {
 			a.report(ctx, job, deploy.StateFailed, "apply failed: "+err.Error())
 			return err
 		}

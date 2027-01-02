@@ -48,3 +48,12 @@ FROM environments e
 JOIN apps a ON a.id = e.app_id
 JOIN workspaces w ON w.id = a.workspace_id
 WHERE e.app_id = $1 AND e.branch <> '' AND lower(e.branch) = lower(sqlc.arg(branch)::text);
+
+-- Everything needed to address an environment's objects in its cluster.
+-- name: GetEnvironmentProxyContext :one
+SELECT e.id AS environment_id, e.name AS env_name, e.namespace,
+       a.name AS app_name, w.base_domain, w.cluster
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE e.id = $1;
