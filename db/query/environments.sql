@@ -24,3 +24,13 @@ JOIN apps a ON a.id = e.app_id
 JOIN workspaces w ON w.id = a.workspace_id
 WHERE w.cluster = $1
 ORDER BY e.namespace;
+
+-- Environment lookup that also carries the workspace base domain and cluster
+-- (the automatic public hostname is
+-- <app>-<env>-<cluster>.<base domain>).
+-- name: GetEnvironmentByNameWithDomain :one
+SELECT e.id, e.app_id, e.name, e.namespace, e.mode, w.base_domain, w.cluster
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE e.app_id = $1 AND e.name = $2;

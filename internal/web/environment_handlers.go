@@ -1,0 +1,399 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/store"
+)
+
+// ---- environment ----
+
+func (h *Handler) newEnvironmentForm(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	if _, err := h.requireApp(r, wsName, appName); err != nil {
+		notFound(w, r, err)
+		return
+	}
+	render(r, w, NewEnvironmentForm(h.chrome(r), wsName, appName))
+}
+
+func (h *Handler) previewEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	if _, err := h.requireApp(r, wsName, appName); err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	mode := strings.TrimSpace(r.FormValue("mode"))
+	namespace := strings.TrimSpace(r.FormValue("namespace"))
+	if name == "" {
+		badRequest(w, "name is required")
+		return
+	}
+	if mode != "auto" && mode != "manual" {
+		mode = "auto"
+	}
+	if namespace == "" {
+		namespace = wsName + "-" + name
+	}
+	render(r, w, ConfirmEnvironment(h.chrome(r), wsName, appName, name, mode, namespace))
+}
+
+func (h *Handler) createEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	mode := strings.TrimSpace(r.FormValue("mode"))
+	namespace := strings.TrimSpace(r.FormValue("namespace"))
+	if name == "" {
+		badRequest(w, "name is required")
+		return
+	}
+	if mode != "auto" && mode != "manual" {
+		mode = "auto"
+	}
+	if namespace == "" {
+		namespace = wsName + "-" + name
+	}
+	env, err := h.q.CreateEnvironment(r.Context(), store.CreateEnvironmentParams{
+		AppID: app.ID, Name: name, Namespace: namespace, Mode: mode,
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			badRequest(w, "environment "+name+" already exists for app "+appName)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	// Managed provisioning: create the environment's database/user and Redis
+	// ACL user when the central has admin endpoints configured. A failure
+	// here does not roll back the environment — the resource can be
+	// re-provisioned later (Ensure is idempotent).
+	if h.prov != nil && h.prov.Enabled() {
+		if _, err := h.prov.Ensure(r.Context(), env.ID, wsName, appName, name); err != nil {
+			log.Printf("provisioning environment %s/%s: %v", wsName, name, err)
+		}
+	}
+	if h.integ.GlitchTipEnabled(r.Context()) {
+		if _, err := h.integ.EnsureGlitchTip(r.Context(), env.ID, wsName, appName, name); err != nil {
+			log.Printf("glitchtip provisioning environment %s/%s: %v", wsName, name, err)
+		}
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
+}
+
+// ---- variables ----
+
+func (h *Handler) upsertVariable(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("key"))
+	value := r.FormValue("value")
+	if err := provision.ValidateVariableKey(key); err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if _, err := h.q.UpsertEnvironmentVariable(r.Context(), store.UpsertEnvironmentVariableParams{
+		EnvironmentID: env.ID, Key: key, Value: value,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+func (h *Handler) deleteVariable(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("key"))
+	if key == "" {
+		badRequest(w, "key is required")
+		return
+	}
+	if err := h.q.DeleteEnvironmentVariable(r.Context(), store.DeleteEnvironmentVariableParams{
+		EnvironmentID: env.ID, Key: key,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+// ---- environment removal ----
+
+func (h *Handler) confirmRemoveEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	view := RemoveEnvironmentView{Environment: env.Name}
+	ctx := r.Context()
+	resources, err := h.q.ListManagedResourcesForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	for _, res := range resources {
+		view.Resources = append(view.Resources, ResourceView{Kind: res.Kind, Name: res.Name, Ref: orDash(&res.Ref)})
+	}
+	vars, err := h.q.ListEnvironmentVariablesForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	view.Variables = len(vars)
+	domains, err := h.q.ListEnvironmentDomainsForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	view.Domains = len(domains)
+	if pol, err := h.integ.AccessPolicy(ctx, env.ID); err == nil && pol != nil && pol.Provider != "public" {
+		view.AccessAppID = pol.AppID
+	}
+	if ints, err := h.integ.Integrations(ctx, env.ID); err == nil {
+		for _, in := range ints {
+			view.Integrations = append(view.Integrations, IntegrationView{Kind: in.Kind, ExternalID: in.ExternalID, Value: in.Value})
+		}
+	}
+	render(r, w, RemoveEnvironment(h.chrome(r), wsName, appName, envName, view))
+}
+
+func (h *Handler) removeEnvironment(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	if strings.TrimSpace(r.FormValue("confirm")) != env.Name {
+		badRequest(w, "type "+env.Name+" to confirm removal")
+		return
+	}
+	ctx := r.Context()
+	resources, err := h.q.ListManagedResourcesForEnvironment(ctx, env.ID)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	var errs []error
+	if h.prov != nil && len(resources) > 0 {
+		if err := h.prov.Teardown(ctx, resources); err != nil {
+			errs = append(errs, fmt.Errorf("provisioned data: %w", err))
+		}
+	}
+	if err := h.integ.Teardown(ctx, env.ID); err != nil {
+		errs = append(errs, fmt.Errorf("integrations: %w", err))
+	}
+	if len(errs) > 0 {
+		err := errors.Join(errs...)
+		log.Printf("environment removal %s/%s/%s failed during teardown: %v", wsName, appName, envName, err)
+		http.Error(w, "teardown failed, environment not removed: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	if err := h.q.DeleteEnvironment(ctx, env.ID); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName)
+}
+
+// ---- domains ----
+
+var domainHostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+
+// normalizeDomain validates and canonicalizes a custom domain host/path pair.
+func normalizeDomain(host, path string) (string, string, error) {
+	host = strings.ToLower(strings.TrimSpace(host))
+	host = strings.TrimSuffix(host, ".")
+	if host == "" {
+		return "", "", errors.New("host is required")
+	}
+	if len(host) > 253 || !domainHostPattern.MatchString(host) {
+		return "", "", errors.New("host must be a lowercase DNS name without scheme, port or wildcard")
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") || strings.ContainsAny(path, " \t\r\n?#") || len(path) > 200 {
+		return "", "", errors.New("path must start with / and contain no whitespace, query or fragment")
+	}
+	return host, path, nil
+}
+
+// validateDomain checks the domain and rejects a duplicate of the automatic
+// environment hostname/path.
+func (h *Handler) validateDomainForEnv(r *http.Request, env store.Environment, host, path, autoHost string) (string, string, error) {
+	host, path, err := normalizeDomain(host, path)
+	if err != nil {
+		return "", "", err
+	}
+	if host == strings.ToLower(autoHost) && path == "/" {
+		return "", "", errors.New("host " + host + " with path / is already the automatic environment hostname")
+	}
+	return host, path, nil
+}
+
+func (h *Handler) domainForm(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	ws, app, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	render(r, w, DomainForm(h.chrome(r), wsName, appName, envName, envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)))
+}
+
+func (h *Handler) previewDomain(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	ws, app, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	autoHost := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
+	host, path, err := h.validateDomainForEnv(r, env, r.FormValue("host"), r.FormValue("path"), autoHost)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	render(r, w, ConfirmDomain(h.chrome(r), wsName, appName, envName, host, path, autoHost))
+}
+
+func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	ws, app, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	autoHost := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
+	host, path, err := h.validateDomainForEnv(r, env, r.FormValue("host"), r.FormValue("path"), autoHost)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if _, err := h.q.CreateEnvironmentDomain(r.Context(), store.CreateEnvironmentDomainParams{
+		EnvironmentID: env.ID, Host: host, Path: path,
+	}); err != nil {
+		if isUniqueViolation(err) {
+			badRequest(w, "domain "+host+path+" already configured for environment "+envName)
+			return
+		}
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+func (h *Handler) confirmDeleteDomain(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	id, err := deploy.ParseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		badRequest(w, "invalid domain id")
+		return
+	}
+	dom, err := h.q.GetEnvironmentDomain(r.Context(), store.GetEnvironmentDomainParams{ID: id, EnvironmentID: env.ID})
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	render(r, w, ConfirmDeleteDomain(h.chrome(r), wsName, appName, envName, deploy.UUIDString(dom.ID), dom.Host, dom.Path))
+}
+
+func (h *Handler) deleteDomain(w http.ResponseWriter, r *http.Request) {
+	wsName := chi.URLParam(r, "workspace")
+	appName := chi.URLParam(r, "app")
+	envName := chi.URLParam(r, "env")
+	_, _, env, err := h.requireEnvironment(r, wsName, appName, envName)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	id, err := deploy.ParseUUID(chi.URLParam(r, "id"))
+	if err != nil {
+		badRequest(w, "invalid domain id")
+		return
+	}
+	if err := h.q.DeleteEnvironmentDomain(r.Context(), store.DeleteEnvironmentDomainParams{ID: id, EnvironmentID: env.ID}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}

@@ -217,8 +217,8 @@ func (h *Handler) updateWorkspaceDomain(w http.ResponseWriter, r *http.Request) 
 		badRequest(w, "base domain is required")
 		return
 	}
-	if msg := h.validateWorkspaceDomain(r.Context(), ws.Cluster, domain); msg != "" {
-		badRequest(w, msg)
+	if err := h.validateWorkspaceDomain(r.Context(), ws.Cluster, domain); err != nil {
+		badRequest(w, err.Error())
 		return
 	}
 	if err := h.q.UpdateWorkspaceBaseDomain(r.Context(), store.UpdateWorkspaceBaseDomainParams{
@@ -480,7 +480,7 @@ func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName s
 		log.Printf("access view: load workspace %s: %v", wsName, err)
 	}
 	hostname := envHostname(wsBaseDomain(ws), appName, env.Name, ws.Cluster)
-	if h.integ != nil && h.integ.GlitchTipEnabled(ctx) {
+	if h.integ.GlitchTipEnabled(ctx) {
 		if _, err := h.integ.EnsureGlitchTip(ctx, env.ID, wsName, appName, env.Name); err != nil {
 			log.Printf("glitchtip provisioning %s/%s/%s: %v", wsName, appName, env.Name, err)
 		}
@@ -488,16 +488,14 @@ func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName s
 	access := AccessView{
 		Provider:          "public",
 		Hostname:          hostname,
-		CloudflareEnabled: h.integ != nil && h.integ.CloudflareEnabled(ctx),
+		CloudflareEnabled: h.integ.CloudflareEnabled(ctx),
 	}
-	if h.integ != nil {
-		if pol, err := h.integ.AccessPolicy(ctx, env.ID); err != nil {
-			log.Printf("access view: load policy for %s/%s/%s: %v", wsName, appName, env.Name, err)
-		} else if pol != nil {
-			access.Provider = pol.Provider
-			access.AllowedEmails = pol.AllowedEmails
-			access.AppID = pol.AppID
-		}
+	if pol, err := h.integ.AccessPolicy(ctx, env.ID); err != nil {
+		log.Printf("access view: load policy for %s/%s/%s: %v", wsName, appName, env.Name, err)
+	} else if pol != nil {
+		access.Provider = pol.Provider
+		access.AllowedEmails = pol.AllowedEmails
+		access.AppID = pol.AppID
 	}
 	ints, err := h.integ.Integrations(ctx, env.ID)
 	if err != nil {

@@ -29,6 +29,12 @@ func EnvHostname(baseDomain, appName, envName, cluster string) string {
 	return name + "." + d
 }
 
+// EnvironmentURL returns the public URL of an environment's automatic
+// hostname. It is the single place that decides the URL scheme.
+func EnvironmentURL(baseDomain, appName, envName, cluster string) string {
+	return "http://" + EnvHostname(baseDomain, appName, envName, cluster)
+}
+
 // hostLabel lowercases a hostname label and collapses invalid characters into
 // single hyphens (e.g. cluster "Cluster A" -> "cluster-a").
 func hostLabel(s string) string {
