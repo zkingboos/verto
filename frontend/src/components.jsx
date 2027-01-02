@@ -620,7 +620,7 @@ export function Code({ children, className = "" }) {
   return (
     <code
       className={cn(
-        "rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-foreground/85",
+        "rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[11.5px] text-foreground/85 [overflow-wrap:anywhere]",
         className,
       )}
     >

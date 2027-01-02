@@ -56,25 +56,25 @@ export function DeployPage({ d }) {
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
             <Dot tone={stateTone(d.State)} />
-            <span>{d.AppName}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{d.AppName}</span>
             <Badge>{d.EnvName}</Badge>
             <UIBadge variant="outline" className="font-mono text-[11px]">
               ns {d.Namespace}
             </UIBadge>
           </CardTitle>
-          <CardDescription className="grid gap-1 pt-1">
-            <span className="font-mono text-xs text-foreground/80">
+          <CardDescription className="grid grid-cols-[minmax(0,1fr)] gap-1 pt-1">
+            <span className="min-w-0 font-mono text-xs text-foreground/80 [overflow-wrap:anywhere]">
               SHA {d.SHA} · {d.Image}
             </span>
-            {d.Source && d.Source !== "—" ? <span>deployed by {d.Source}</span> : null}
+            {d.Source && d.Source !== "—" ? <span className="min-w-0 [overflow-wrap:anywhere]">deployed by {d.Source}</span> : null}
             {/^https?:\/\//i.test(d.RunURL || "") ? (
-              <span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
                 run{" "}
                 <a
                   href={d.RunURL}
                   target="_blank"
                   rel="noreferrer"
-                  className="font-medium text-primary underline-offset-4 hover:underline"
+                  className="font-medium text-primary underline-offset-4 [overflow-wrap:anywhere] hover:underline"
                 >
                   {d.RunURL}
                 </a>
@@ -106,7 +106,7 @@ export function DeployPage({ d }) {
                     <span className={cn("font-mono text-xs font-medium", stageTextClass[tone])}>
                       {e.Stage}
                     </span>
-                    <span className="ml-auto text-right font-mono text-xs text-muted-foreground">
+                    <span className="ml-auto min-w-0 max-w-full text-right font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {e.Detail} · {e.When}
                     </span>
                   </li>
@@ -137,7 +137,7 @@ export function PodPage({ wsName, appName, envName, p }) {
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
             {p.HasPod ? <Dot tone={phaseTone(p.Pod.Phase)} /> : null}
-            <span>pod {p.PodName}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">pod {p.PodName}</span>
             <UIBadge variant="outline" className="font-mono text-[11px]">
               ns {p.Namespace}
             </UIBadge>

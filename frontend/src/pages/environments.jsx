@@ -71,11 +71,11 @@ export function AppPage({ wsName, appName, repo, envs = [] }) {
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
             <Dot tone="ok" />
-            <span>{appName}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{appName}</span>
           </CardTitle>
           <CardDescription className="flex items-center gap-1.5 font-mono text-xs">
-            <GitBranch className="size-3.5" />
-            repo {repo}
+            <GitBranch className="size-3.5 shrink-0" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">repo {repo}</span>
           </CardDescription>
           {can["project:tokens_manage"] ? (
             <CardAction>
@@ -105,7 +105,7 @@ export function AppPage({ wsName, appName, repo, envs = [] }) {
                 <CardHeader className="gap-2">
                   <CardTitle className="flex flex-wrap items-center gap-2">
                     <Dot tone={stateTone(env.LatestState)} />
-                    <span>{env.Name}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{env.Name}</span>
                     <Badge tone={env.Mode}>{env.Mode}</Badge>
                     {env.Branch ? (
                       <Badge variant="outline" className="gap-1 font-mono text-[11px]">
@@ -1695,7 +1695,7 @@ export function AccessForm({ wsName, appName, envName, cur, permissions = [] }) 
   const [mode, setMode] = useState(isCloudflare ? "cloudflare" : current);
   const [cfProvider, setCfProvider] = useState(isCloudflare ? current : "otp");
   const envBase = "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName;
-  const snippets = c.Snippets || [];
+  const snippets = (c.Snippets || []).filter((sn) => sn.id !== "nginx");
   return (
     <Layout>
       <PageBreadcrumb items={[{ label: appName + " · " + envName, href: envBase }]} current="Access" />
@@ -1804,8 +1804,8 @@ export function AccessForm({ wsName, appName, envName, cur, permissions = [] }) 
             <CardHeader>
               <CardTitle>Connect your reverse proxy</CardTitle>
               <CardDescription>
-                Protection starts once the proxy in front of this environment uses one of these
-                snippets. Until then the environment stays reachable without signing in.
+                Protection starts once the proxy in front of this environment uses this snippet.
+                Until then the environment stays reachable without signing in.
               </CardDescription>
             </CardHeader>
             <CardContent>

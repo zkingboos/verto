@@ -77,7 +77,7 @@ export function WorkspacesPage({ workspaces = [] }) {
           <Link
             key={ws.Name}
             href={"/workspaces/" + ws.Name}
-            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group block min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Card className="h-full gap-3 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
               <CardHeader className="gap-2">
@@ -261,7 +261,7 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
           <Link
             key={app.Name}
             href={"/workspaces/" + ws.Name + "/apps/" + app.Name}
-            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group block min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Card className="h-full gap-2 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
               <CardHeader className="gap-1.5">
@@ -815,7 +815,7 @@ export function WorkspaceHealthPage({ view }) {
       <div className="space-y-4">
         <Section title="Dependency map">
           {(v.RecipeErrors || []).map((re, i) => (
-            <div key={i} className="mb-2 text-xs text-amber-700">
+            <div key={i} className="mb-2 text-xs text-amber-700 [overflow-wrap:anywhere]">
               {re}
             </div>
           ))}
