@@ -12,7 +12,7 @@
 
 Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One Go binary with two roles: **`verto serve`** (the central, outside the clusters) and **`verto agent`** (one per cluster, outbound-only). The app's CI builds + pushes the image and makes a `POST` to the central; the target cluster's agent claims the job and applies the manifests via kubectl.
 
-> **Status:** Phases 0–22 implemented — history and current state live in
+> **Status:** Phases 0–23 implemented — history and current state live in
 > [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap issue](https://github.com/zkingboos/verto/issues/27);
 > changes land through reviewed pull requests. Full design in
 > [`docs/superpowers/specs/2026-12-30-verto-design.md`](docs/superpowers/specs/2026-12-30-verto-design.md).
@@ -21,7 +21,7 @@ Lightweight deploy tool, ArgoCD-style but much smaller, centered on GitHub. One 
 
 ```
 GitHub Actions (build + test + push image)
-        │  POST /api/deploy  (Bearer token per app)
+        │  POST /api/deploy  (GitHub OIDC token, or static deploy token)
         ▼
 ┌─────────────────────────────┐
 │  CENTRAL (verto serve)      │──► Postgres (queue, workspaces, apps, events)
@@ -99,8 +99,10 @@ With the central running (`verto serve`), everything is created in the browser:
    pods/services in one namespace).
 3. Inside the app → ＋ Add environment (name, auto/manual mode; namespace
    defaults to `<workspace>-<name>`).
-4. App → **Deploy tokens** → generate a token (scoped to one environment or
-   all) — the plain value is **shown exactly once**; only its hash is stored.
+4. App → **Deploy tokens** → add an **OIDC trust rule** for the app's GitHub
+   repository (keyless, recommended — see [GitHub Action](#github-action-uses-zkingboosverto)),
+   and/or generate a **static token** (scoped to one environment or all) — the
+   plain value is **shown exactly once**; only its hash is stored.
 5. **Clusters** → ＋ Register agent — generates the agent token (shown once);
    run the agent with `VERTO_AGENT_TOKEN=<token>` and
    `VERTO_CLUSTER=<cluster name>`.
@@ -296,6 +298,9 @@ Both work with the disk source and the GitHub source
 
 The repo is also a reusable composite action (`action.yml` at the root), so
 any workflow deploys with one step — build + push + POST, nothing else.
+The action authenticates to `POST /api/deploy` with a **GitHub Actions OIDC
+token** when no `token:` input is given, and with a **static deploy token**
+when one is.
 
 **Zero-config keyless authentication via GitHub Actions OIDC (recommended):**
 bind each environment to its Git branch (e.g. `staging` -> `staging`, `prod` ->
@@ -321,8 +326,10 @@ deploy:
 
 Verto resolves the app from the verified OIDC `repository` claim, resolves the
 target environment from the verified `ref` (`refs/heads/<branch>` → matching
-environment `branch`), and expands `{{sha}}`, `{{short_sha}}`, and `{{branch}}`
-in the environment's `image_template` when `image:` is omitted. Separate
+environment `branch`), and records the verified GitHub actor and workflow run
+on the deploy. It expands `{{sha}}`, `{{short_sha}}`, and `{{branch}}`
+in the environment's `image_template` when `image:` is omitted (`{{branch}}`
+is the bare branch name). Separate
 frontend and backend repositories (`acme/web` and `acme/api`) can share the
 exact same 1-input workflow snippet with zero extra config — each repo maps to
 its own Verto app and branch-bound environments.
@@ -339,9 +346,18 @@ overrides (100% backwards compatible):
         # image: registry.acme.example.com/acme/api:${{ github.sha }}
 ```
 
-**Static deploy token (fallback):** if you prefer a static secret or are
-deploying from outside GitHub Actions, pass `token: ${{ secrets.VERTO_TOKEN }}`
-(generated under **Verto UI → project → Deploy tokens**):
+**Static deploy token (fallback):** OIDC only works for workflows that run on
+GitHub Actions and whose runner can reach a central that GitHub-issued tokens
+can be verified against. The static token exists for everything else: CI
+systems that are not GitHub Actions (GitLab, Jenkins, a laptop or cron job
+calling `POST /api/deploy`), repositories you cannot or do not want to
+write an OIDC trust rule for, and GitHub Enterprise Server setups whose OIDC
+issuer the central is not configured to trust. It is a long-lived secret
+(`Authorization: Bearer <token>`), so prefer OIDC whenever you can; if you use
+a token, scope it to one environment and revoke it when it leaks or is no
+longer needed. Generate it under **Verto UI → project → Deploy tokens**, store
+it as a secret (e.g. `VERTO_TOKEN`), and pass it with `environment:` — branch
+resolution is OIDC-only, so a token deploy must name its environment:
 
 ```yaml
 deploy:
@@ -360,8 +376,16 @@ By default it waits until the deploy reaches `done` (failing the step on
 `failed`/`superseded` or timeout); `wait: false` fires the deploy and returns.
 Outputs: `deploy-id`, `state`, `url` (central UI page) and
 `environment-url` (the automatic public hostname
-`<project>-<environment>-<cluster>.<base domain>`). Extras: `sha`, `actor`,
-`timeout-seconds`, `poll-seconds`. The entrypoint
+`<project>-<environment>-<cluster>.<base domain>`). Other inputs: `app`,
+`audience`, `environment`, `image`, `sha`, `actor`, `wait`, `timeout-seconds`,
+`poll-seconds` (see [`action.yml`](action.yml)).
+
+**Who deployed.** The **Deploys** table on each environment page (and the
+deploy detail page) shows who performed every deploy: the signed-in UI user, the
+verified GitHub Actions identity (repository, actor and a link to the workflow
+run), or the static deploy token used (short token id; its `actor` is
+self-reported by the caller and marked as such). OIDC identities come from the
+verified token claims, so they cannot be spoofed by the workflow inputs. The entrypoint
 (`scripts/action-deploy.sh`, bash + curl only) is covered by CI
 (`internal/action`) against fake centrals: success, failed state, timeout,
 no-wait mode and bad token.
@@ -394,7 +418,7 @@ disables that card (the UI keeps working and says so).
 
 Each integration has its own variables in [`.env.example`](.env.example)
 under **per-environment integrations** (Cloudflare Access account/token +
-optional identity provider ids, GlitchTip URL/token/org/team, VictoriaMetrics
+optional identity provider ids, Sentry (GlitchTip-compatible) URL/token/org/team, VictoriaMetrics
 URL); an unset group simply disables that card in the UI.
 
 - **Cloudflare Access**: each environment's page has an **Access** card and a
@@ -406,7 +430,7 @@ URL); an unset group simply disables that card in the UI.
   hostname is derived as `<app>-<env>-<cluster>.<workspace base domain>`
   (wildcard prefix stripped). The Cloudflare app id, AUD and policy id are stored on
   `access_policies` and reused on later changes.
-- **GlitchTip**: when an environment is created (and lazily when its page is
+- **Sentry** (GlitchTip-compatible, `VERTO_GLITCHTIP_*` variables): when an environment is created (and lazily when its page is
   opened), the central creates a project named `<workspace>-<app>-<env>` under
   the configured team (reusing an existing project of the same name) and reads
   its DSN from the project keys. The DSN is stored in
@@ -419,8 +443,8 @@ URL); an unset group simply disables that card in the UI.
   sparklines. Without `VERTO_VM_URL` the card explains it is not configured.
 
 `TestIntegrationFlowEndToEnd` exercises the whole path with fake Cloudflare
-Access, GlitchTip and VictoriaMetrics servers: environment creation provisions
-the GlitchTip project, the UI access form/preview/confirm flow creates, updates
+Access, Sentry/GlitchTip and VictoriaMetrics servers: environment creation provisions
+the Sentry project, the UI access form/preview/confirm flow creates, updates
 and deletes the Cloudflare app/policy, metrics render on the environment page,
 and the claimed deploy job carries `SENTRY_DSN` and resolved
 `%VERTO_SENTRY_DSN%`.
@@ -626,13 +650,13 @@ touching anything. On confirmation Verto:
 - deletes the Redis ACL user (`ACL DELUSER`);
 - deletes the Garage/S3 bucket and its scoped key;
 - deletes the Cloudflare Access application (when one was created) and the
-  GlitchTip project;
+  Sentry project;
 - deletes the environment row, cascading variables, domains, managed
   resources, access policy, integrations and deploy history.
 
 Teardown steps are idempotent, so a partially failed removal can be retried
 and resumes where it left off. `TestEnvironmentRemovalFlowEndToEnd` exercises
-the whole flow against real Postgres/Redis and fake Garage/Cloudflare/GlitchTip
+the whole flow against real Postgres/Redis and fake Garage/Cloudflare/Sentry
 (including the pg_dump backup file and the wrong-confirmation rejection).
 
 ### Secrets inventory
@@ -804,7 +828,7 @@ internal/
   store/            code generated by sqlc (db/query/*.sql → internal/store)
   api/              chi: POST /api/deploy, GET /api/deploy/{id}, agent poll/events, migrate
   provision/        managed per-environment provisioning (Postgres role/db, Redis ACL user, Garage/S3 bucket+key) + runtime env.js ConfigMap
-  integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
+  integrations/     per-environment Cloudflare Access apps/policies + Sentry (GlitchTip-compatible) projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
   auth/             GitHub OAuth flow, org allow list, signed session/state/access cookies
   instance/         first-access state, sign-in settings (env over database), registration, first administrator
@@ -835,7 +859,7 @@ docs/               design + UI mock
 
 ## Next phases
 
-Every phase of the roadmap (0–22) is implemented — the per-phase history is
+Every phase of the roadmap (0–23) is implemented — the per-phase history is
 in [`docs/STATUS.md`](docs/STATUS.md) and the [roadmap
 issue](https://github.com/zkingboos/verto/issues/27) tracks what is open:
 Cloudflare DNS SaaS via OAuth2 and tagging `v1` for the deploy action. GitHub

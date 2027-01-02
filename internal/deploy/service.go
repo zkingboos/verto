@@ -37,6 +37,46 @@ const (
 	StateSuperseded = "superseded"
 )
 
+// Deploy sources: how a deploy was authorized.
+const (
+	SourceUI    = "ui"
+	SourceOIDC  = "oidc"
+	SourceToken = "token"
+)
+
+// DescribeSource renders a human-readable "who deployed" label.
+func DescribeSource(source, repo, actor string, tokenID pgtype.UUID) string {
+	switch source {
+	case SourceOIDC:
+		label := "GitHub Actions"
+		if repo != "" {
+			label += " · " + repo
+		}
+		if actor != "" {
+			label += " · @" + actor
+		}
+		return label
+	case SourceToken:
+		label := "Static deploy token"
+		if tokenID.Valid {
+			label += " " + UUIDString(tokenID)[:8]
+		}
+		if actor != "" {
+			label += " · " + actor + " (self-reported)"
+		}
+		return label
+	case SourceUI:
+		if actor == "" || actor == "ui" {
+			return "UI"
+		}
+		return "UI · " + actor
+	}
+	if actor != "" {
+		return actor
+	}
+	return "—"
+}
+
 type Service struct{ q *store.Queries }
 
 func NewService(q *store.Queries) *Service { return &Service{q: q} }
@@ -108,6 +148,9 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		Image:         image,
 		RunUrl:        optString(in.RunURL),
 		Actor:         optString(in.Actor),
+		Source:        SourceToken,
+		SourceRepo:    "",
+		DeployTokenID: tok.ID,
 	})
 	if err != nil {
 		return CreateResult{}, fmt.Errorf("create deploy: %w", err)
@@ -302,6 +345,8 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 		Image:         image,
 		RunUrl:        optString(runURL),
 		Actor:         optString(actor),
+		Source:        SourceOIDC,
+		SourceRepo:    in.Claims.Repository,
 	})
 	if err != nil {
 		return CreateResult{}, fmt.Errorf("create deploy: %w", err)
@@ -389,6 +434,7 @@ func (s *Service) CreateDirect(ctx context.Context, in CreateDirectInput) (Creat
 		Image:         image,
 		RunUrl:        nil,
 		Actor:         optString(actor),
+		Source:        SourceUI,
 	})
 	if err != nil {
 		return CreateResult{}, fmt.Errorf("create deploy: %w", err)

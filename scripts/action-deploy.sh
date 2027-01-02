@@ -54,6 +54,11 @@ fi
 payload_parts+=("$(printf '"sha":"%s"' "$(json_escape "$sha")")")
 payload_parts+=("$(printf '"image":"%s"' "$(json_escape "$image")")")
 payload_parts+=("$(printf '"actor":"%s"' "$(json_escape "$actor")")")
+# Link the deploy to its workflow run (shown on the environment's deploy list).
+if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+  run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+  payload_parts+=("$(printf '"run_url":"%s"' "$(json_escape "$run_url")")")
+fi
 IFS=,
 payload="{${payload_parts[*]}}"
 unset IFS

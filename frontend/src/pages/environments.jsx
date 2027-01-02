@@ -1220,7 +1220,7 @@ export function EnvironmentPage({
                 <TableRow>
                   <TableHead>sha</TableHead>
                   <TableHead>state</TableHead>
-                  <TableHead>actor</TableHead>
+                  <TableHead>deployed by</TableHead>
                   <TableHead>when</TableHead>
                   <TableHead className="w-16" />
                 </TableRow>
@@ -1235,7 +1235,22 @@ export function EnvironmentPage({
                         {d.State}
                       </span>
                     </TableCell>
-                    <TableCell>{d.Actor}</TableCell>
+                    <TableCell>
+                      {d.Source}
+                      {d.RunURL ? (
+                        <>
+                          {" "}
+                          <a
+                            href={d.RunURL}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-medium text-primary underline-offset-4 hover:underline"
+                          >
+                            run
+                          </a>
+                        </>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{d.When}</TableCell>
                     <TableCell className="text-right">
                       <Button asChild variant="ghost" size="xs">

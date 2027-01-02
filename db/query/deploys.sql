@@ -1,6 +1,6 @@
 -- name: CreateDeploy :one
-INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor, source, source_repo, deploy_token_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id, app_id, environment_id, workspace_id, sha, image, state, created_at;
 
 -- A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
@@ -46,13 +46,14 @@ SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, act
 FROM deploys WHERE id = $1;
 
 -- name: ListDeploysForEnvironment :many
-SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor, created_at, updated_at
+SELECT id, app_id, environment_id, workspace_id, sha, image, state, run_url, actor,
+       source, source_repo, deploy_token_id, created_at, updated_at
 FROM deploys WHERE environment_id = $1
 ORDER BY created_at DESC LIMIT $2;
 
 -- Full deploy row with app/environment/workspace names, for the UI detail page.
 -- name: GetDeployDetail :one
-SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.created_at, d.updated_at,
+SELECT d.id, d.sha, d.image, d.state, d.run_url, d.actor, d.source, d.source_repo, d.deploy_token_id, d.created_at, d.updated_at,
        a.name AS app_name, e.name AS env_name, e.namespace, w.name AS workspace_name, w.base_domain, w.cluster
 FROM deploys d
 JOIN environments e ON e.id = d.environment_id

@@ -334,7 +334,11 @@ type DeployRow struct {
 	SHA   string
 	State string
 	Actor string
-	When  string
+	// Source is the human-readable "who deployed" label (UI user, GitHub
+	// Actions repo/actor, or static deploy token).
+	Source string
+	RunURL string
+	When   string
 }
 
 type EventView struct {
@@ -354,6 +358,7 @@ type DeployDetailView struct {
 	Image         string
 	State         string
 	Actor         string
+	Source        string
 	RunURL        string
 	Created       string
 	Refresh       bool
