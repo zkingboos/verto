@@ -130,11 +130,11 @@ func (a *Agent) ensureNamespace(ctx context.Context, ns string) error {
 	if a.cfg.DryRun || ns == "" {
 		return nil
 	}
-	cmd := a.kubectl(ctx, "get", "namespace", ns)
+	cmd := a.kubectl(ctx, "get", "namespace", "--", ns)
 	if err := cmd.Run(); err == nil {
 		return nil // already exists
 	}
-	out, err := a.kubectl(ctx, "create", "namespace", ns).CombinedOutput()
+	out, err := a.kubectl(ctx, "create", "namespace", "--", ns).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}

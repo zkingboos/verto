@@ -19,6 +19,7 @@ import (
 	"github.com/zkingboos/verto/internal/metrics"
 	"github.com/zkingboos/verto/internal/oidc"
 	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
 	"github.com/zkingboos/verto/internal/web"
 )
@@ -81,10 +82,12 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		JWKSURL:  cfg.OIDCJWKSURL,
 		Audience: cfg.EffectiveOIDCAudience(),
 	})
+	cmds := agentrpc.New(q)
+	prov.WithAgentRPC(cmds)
 	return &Server{
 		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
 		integrations: integs, settings: settings, metrics: metrics.New(cfg.VictoriaMetricsURL),
-		auth: authSvc, oidc: oidcVerifier, cmds: agentrpc.New(q),
+		auth: authSvc, oidc: oidcVerifier, cmds: cmds,
 	}
 }
 
@@ -359,6 +362,45 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		}
 		for i := range manifests {
 			manifests[i].Content = provision.ResolvePlaceholders(manifests[i].Content, values)
+		}
+	}
+
+	// Container registry pull secrets: resolve matching registry providers for
+	// the target cluster, inject kubernetes.io/dockerconfigjson Secrets for
+	// external registries, and wire imagePullSecrets onto Deployments.
+	if providers, err := s.q.ListEnabledServiceProvidersByKind(r.Context(), services.KindRegistry); err != nil {
+		log.Printf("error listing registry providers for job %s: %v", deploy.UUIDString(row.ID), err)
+	} else {
+		matching := services.ResolveRegistriesForCluster(providers, row.Cluster)
+		var pullSecretNames []string
+		var regManifests []deploy.Manifest
+		for _, reg := range matching {
+			dom := services.FromStore(reg)
+			secName := services.RegistrySecretName(reg.Name, dom.Config.SecretName)
+			pullSecretNames = append(pullSecretNames, secName)
+			if reg.Scope == services.ScopeExternal {
+				password := dom.Credentials.Password
+				if password == "" {
+					password = dom.Credentials.Token
+				}
+				if reg.Endpoint != "" && (dom.Credentials.Username != "" || password != "") {
+					secYAML, err := services.RegistryPullSecretManifest(row.Namespace, secName, reg.Endpoint, dom.Credentials.Username, password)
+					if err != nil {
+						log.Printf("error building registry secret %s for job %s: %v", secName, deploy.UUIDString(row.ID), err)
+					} else {
+						regManifests = append(regManifests, deploy.Manifest{
+							Name:    secName + ".yaml",
+							Content: secYAML,
+						})
+					}
+				}
+			}
+		}
+		if len(pullSecretNames) > 0 {
+			manifests = deploy.InjectImagePullSecrets(manifests, pullSecretNames)
+		}
+		if len(regManifests) > 0 {
+			manifests = append(regManifests, manifests...)
 		}
 	}
 

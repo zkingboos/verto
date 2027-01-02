@@ -33,17 +33,28 @@ func (h *Handler) sharedServices(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	view := SharedServicesView{Workspace: wsName, Cluster: ws.Cluster}
+	providers, err := h.q.ListEnabledServiceProviders(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	view := SharedServicesView{
+		Workspace:       wsName,
+		Cluster:         ws.Cluster,
+		ClusterServices: h.clusterServicesFor(r.Context(), providers, ws.Cluster),
+	}
 	for _, row := range rows {
 		envURL := "/workspaces/" + wsName + "/apps/" + row.AppName + "/environments/" + row.EnvName
 		view.Services = append(view.Services, SharedServiceView{
-			App:       row.AppName,
-			Env:       row.EnvName,
-			Kind:      row.Kind,
-			Name:      row.Name,
-			Ref:       row.Ref,
-			EnvURL:    envURL,
-			BrowseURL: browseURL(wsName, row.AppName, row.EnvName, row.Kind),
+			App:           row.AppName,
+			Env:           row.EnvName,
+			Kind:          row.Kind,
+			Name:          row.Name,
+			Ref:           row.Ref,
+			ProviderScope: row.ProviderScope,
+			ProviderName:  row.ProviderName,
+			EnvURL:        envURL,
+			BrowseURL:     browseURL(wsName, row.AppName, row.EnvName, row.Kind),
 		})
 	}
 	h.renderPage(r, w, "SharedServicesPage", "Shared services · "+view.Workspace, "workspaces", false, httpx.Props{"view": view})

@@ -12,9 +12,12 @@ import (
 )
 
 const createManagedResource = `-- name: CreateManagedResource :one
-INSERT INTO managed_resources (environment_id, kind, name, access_key_id, secret, ref)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, created_at
+INSERT INTO managed_resources (
+    environment_id, kind, name, access_key_id, secret, ref,
+    provider_id, provider_scope, provider_name
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, created_at
 `
 
 type CreateManagedResourceParams struct {
@@ -24,6 +27,9 @@ type CreateManagedResourceParams struct {
 	AccessKeyID   string
 	Secret        string
 	Ref           string
+	ProviderID    pgtype.UUID
+	ProviderScope string
+	ProviderName  string
 }
 
 func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error) {
@@ -34,6 +40,9 @@ func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedRe
 		arg.AccessKeyID,
 		arg.Secret,
 		arg.Ref,
+		arg.ProviderID,
+		arg.ProviderScope,
+		arg.ProviderName,
 	)
 	var i ManagedResource
 	err := row.Scan(
@@ -45,6 +54,9 @@ func (q *Queries) CreateManagedResource(ctx context.Context, arg CreateManagedRe
 		&i.AccessKeyID,
 		&i.Secret,
 		&i.Ref,
+		&i.ProviderID,
+		&i.ProviderScope,
+		&i.ProviderName,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -60,7 +72,7 @@ func (q *Queries) DeleteManagedResource(ctx context.Context, id pgtype.UUID) err
 }
 
 const listManagedResourcesForEnvironment = `-- name: ListManagedResourcesForEnvironment :many
-SELECT id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, created_at
+SELECT id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, created_at
 FROM managed_resources
 WHERE environment_id = $1
 ORDER BY kind
@@ -84,6 +96,9 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 			&i.AccessKeyID,
 			&i.Secret,
 			&i.Ref,
+			&i.ProviderID,
+			&i.ProviderScope,
+			&i.ProviderName,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -97,7 +112,8 @@ func (q *Queries) ListManagedResourcesForEnvironment(ctx context.Context, enviro
 }
 
 const listManagedResourcesForWorkspace = `-- name: ListManagedResourcesForWorkspace :many
-SELECT mr.id, mr.environment_id, mr.kind, mr.name, mr.access_key_id, mr.secret, mr.ref, mr.created_at,
+SELECT mr.id, mr.environment_id, mr.kind, mr.name, mr.access_key_id, mr.secret, mr.ref,
+       mr.provider_id, mr.provider_scope, mr.provider_name, mr.created_at,
        a.name AS app_name, e.name AS env_name
 FROM managed_resources mr
 JOIN environments e ON e.id = mr.environment_id
@@ -115,6 +131,9 @@ type ListManagedResourcesForWorkspaceRow struct {
 	AccessKeyID   string
 	Secret        string
 	Ref           string
+	ProviderID    pgtype.UUID
+	ProviderScope string
+	ProviderName  string
 	CreatedAt     pgtype.Timestamptz
 	AppName       string
 	EnvName       string
@@ -137,6 +156,9 @@ func (q *Queries) ListManagedResourcesForWorkspace(ctx context.Context, name str
 			&i.AccessKeyID,
 			&i.Secret,
 			&i.Ref,
+			&i.ProviderID,
+			&i.ProviderScope,
+			&i.ProviderName,
 			&i.CreatedAt,
 			&i.AppName,
 			&i.EnvName,
@@ -155,7 +177,7 @@ const updateManagedResourceCredentials = `-- name: UpdateManagedResourceCredenti
 UPDATE managed_resources
 SET access_key_id = $2, secret = $3
 WHERE id = $1
-RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, created_at
+RETURNING id, environment_id, workspace_id, kind, name, access_key_id, secret, ref, provider_id, provider_scope, provider_name, created_at
 `
 
 type UpdateManagedResourceCredentialsParams struct {
@@ -176,6 +198,9 @@ func (q *Queries) UpdateManagedResourceCredentials(ctx context.Context, arg Upda
 		&i.AccessKeyID,
 		&i.Secret,
 		&i.Ref,
+		&i.ProviderID,
+		&i.ProviderScope,
+		&i.ProviderName,
 		&i.CreatedAt,
 	)
 	return i, err

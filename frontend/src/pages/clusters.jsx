@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Layers,
   Plus,
   RefreshCw,
   Search,
@@ -113,6 +114,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
   const rawNodes = snap.Nodes || [];
   const rawWorkloads = snap.Workloads || [];
   const rawEvents = snap.Events || [];
+  const clusterServices = ag.Services || [];
 
   const q = query.trim().toLowerCase();
   const clusterMatches =
@@ -393,6 +395,67 @@ function ClusterCard({ ag, query, defaultExpanded }) {
               <Sub>no cluster snapshot yet — click Sync cluster snapshot</Sub>
             </div>
           ) : null}
+
+          <div className="mt-5 border-t pt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-tight text-foreground">
+                <Layers className="size-3.5 text-primary" />
+                Effective services &amp; providers ({clusterServices.length})
+              </div>
+              <ButtonLink href="/settings/services" variant="ghost" size="xs">
+                Manage services
+              </ButtonLink>
+            </div>
+            {clusterServices.length === 0 ? (
+              <Sub>
+                No 2-layer service providers bound to this cluster yet (falling back to global
+                central env vars if configured).
+              </Sub>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>service</TableHead>
+                    <TableHead>provider</TableHead>
+                    <TableHead>layer</TableHead>
+                    <TableHead>endpoint / secret ref</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {clusterServices.map((svc) => (
+                    <TableRow key={svc.id} className={svc.overridden ? "opacity-55" : ""}>
+                      <TableCell>
+                        <Badge variant="outline" className="font-mono text-[11px]">
+                          {svc.kind_label}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {svc.name}
+                        {svc.overridden ? (
+                          <span className="ml-1.5 text-[11px] text-muted-foreground">
+                            (overridden by in-cluster)
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        <Badge tone={svc.scope === "in_cluster" ? "brand" : "auto"}>
+                          {svc.scope === "in_cluster" ? "In-Cluster" : "External"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {svc.endpoint || "—"}
+                        {svc.secret_ref ? (
+                          <span className="ml-2 text-muted-foreground">
+                            secret: <Code>{svc.secret_ref}</Code>
+                          </span>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
         </div>
       ) : null}
     </section>

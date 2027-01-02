@@ -76,6 +76,14 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/settings/integrations", h.integrationsPage)
 	r.Post("/settings/integrations", h.saveIntegrations)
 	r.Post("/settings/integrations/disable", h.disableIntegration)
+	// 2-layer managed / shared service providers (external + in-cluster).
+	r.Get("/settings/services", h.servicesPage)
+	r.Post("/settings/services", h.createServiceProvider)
+	r.Post("/settings/services/{id}", h.updateServiceProvider)
+	r.Post("/settings/services/{id}/toggle", h.toggleServiceProvider)
+	r.Post("/settings/services/{id}/delete", h.deleteServiceProvider)
+	r.Post("/settings/services/{id}/sync", h.syncRegistryProvider)
+	r.Get("/api/services/providers", h.listServiceProvidersAPI)
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
@@ -126,6 +134,11 @@ func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	providers, err := h.q.ListEnabledServiceProviders(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	views := make([]AgentView, 0, len(agents))
 	census := AgentCensus{Total: len(agents)}
 	for _, ag := range agents {
@@ -148,6 +161,7 @@ func (h *Handler) clusters(w http.ResponseWriter, r *http.Request) {
 			Online:   online,
 			LastSeen: timeAgo(ag.LastSeen),
 			Snapshot: h.clusterSnapshot(r.Context(), ag.Cluster),
+			Services: h.clusterServicesFor(r.Context(), providers, ag.Cluster),
 		})
 	}
 	h.renderPage(r, w, "ClustersPage", "Clusters", "clusters", false, httpx.Props{"agents": views})
@@ -315,7 +329,7 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
-	metricViews := h.environmentMetrics(ctx, wsName, appName, envName, env.Namespace)
+	metricViews := h.environmentMetrics(ctx, ws.Cluster, wsName, appName, envName, env.Namespace)
 	variableViews, err := h.environmentVariables(ctx, env.ID, resources, integrationViews)
 	if err != nil {
 		serverError(w, err)
@@ -527,10 +541,10 @@ func wsBaseDomain(ws store.Workspace) string {
 	return ws.BaseDomain
 }
 
-// environmentMetrics queries VictoriaMetrics for the environment's built-in
-// metric cards over the last 30 minutes.
-func (h *Handler) environmentMetrics(ctx context.Context, wsName, appName, envName, namespace string) []MetricView {
-	mc := h.metricClient(ctx)
+// environmentMetrics queries the active Prometheus/VictoriaMetrics provider
+// for the workspace's cluster over the last 30 minutes.
+func (h *Handler) environmentMetrics(ctx context.Context, cluster, wsName, appName, envName, namespace string) []MetricView {
+	mc := h.metricClientForCluster(ctx, cluster)
 	queries := metrics.DefaultQueries(namespace)
 	if mc == nil || !mc.Enabled() {
 		return make([]MetricView, 0)

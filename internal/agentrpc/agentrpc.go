@@ -16,10 +16,13 @@ import (
 
 // Command kinds.
 const (
-	KindHealth  = "health"
-	KindLogs    = "logs"
-	KindCluster = "cluster"
-	KindSecrets = "secrets"
+	KindHealth             = "health"
+	KindLogs               = "logs"
+	KindCluster            = "cluster"
+	KindSecrets            = "secrets"
+	KindProvision          = "provision"
+	KindDeprovision        = "deprovision"
+	KindSyncRegistrySecret = "sync_registry_secret"
 )
 
 // Command statuses.
@@ -48,6 +51,67 @@ type LogsPayload struct {
 
 type SecretsPayload struct {
 	Namespace string `json:"namespace"`
+}
+
+// ProvisionPayload instructs a cluster's agent to provision an in-cluster
+// managed resource (postgres, redis, or s3) against the cluster-local
+// ClusterIP endpoint using admin credentials stored in an in-cluster Secret.
+type ProvisionPayload struct {
+	Kind        string            `json:"kind"`
+	Workspace   string            `json:"workspace"`
+	App         string            `json:"app"`
+	Env         string            `json:"env"`
+	Name        string            `json:"name"`
+	Secret      string            `json:"secret,omitempty"`
+	AccessKeyID string            `json:"access_key_id,omitempty"`
+	Endpoint    string            `json:"endpoint"`
+	SecretRef   string            `json:"secret_ref,omitempty"`
+	Config      map[string]string `json:"config,omitempty"`
+}
+
+// ProvisionResult carries the created resource credentials and app-facing
+// endpoint back to the central so it can record them in managed_resources.
+type ProvisionResult struct {
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	AccessKeyID string `json:"access_key_id,omitempty"`
+	Secret      string `json:"secret"`
+	Ref         string `json:"ref"`
+	S3Region    string `json:"s3_region,omitempty"`
+}
+
+// DeprovisionPayload instructs a cluster's agent to remove an in-cluster
+// managed resource during environment teardown.
+type DeprovisionPayload struct {
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	AccessKeyID string `json:"access_key_id,omitempty"`
+	Endpoint    string `json:"endpoint"`
+	SecretRef   string `json:"secret_ref,omitempty"`
+}
+
+// DeprovisionResult reports whether the in-cluster resource was removed.
+type DeprovisionResult struct {
+	Deleted bool `json:"deleted"`
+}
+
+// SyncRegistrySecretPayload instructs a cluster's agent to create or update a
+// kubernetes.io/dockerconfigjson imagePullSecret in a namespace.
+type SyncRegistrySecretPayload struct {
+	Namespace   string `json:"namespace"`
+	SecretName  string `json:"secret_name"`
+	RegistryURL string `json:"registry_url"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"password,omitempty"`
+	SecretRef   string `json:"secret_ref,omitempty"`
+}
+
+// SyncRegistrySecretResult reports the synced imagePullSecret details.
+type SyncRegistrySecretResult struct {
+	Namespace   string `json:"namespace"`
+	SecretName  string `json:"secret_name"`
+	RegistryURL string `json:"registry_url"`
+	Synced      bool   `json:"synced"`
 }
 
 // HealthResult is what the agent returns for a health command.

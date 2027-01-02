@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   CircleAlert,
   Globe,
+  Layers,
   LayoutGrid,
   LogOut,
   Plug,
@@ -46,6 +47,7 @@ import { cn } from "@/lib/utils";
 const navItems = [
   { key: "workspaces", href: "/", label: "Workspaces", icon: LayoutGrid },
   { key: "clusters", href: "/clusters", label: "Clusters", icon: Server },
+  { key: "services", href: "/settings/services", label: "Services", icon: Layers },
   { key: "domains", href: "/settings/domains", label: "Domains", icon: Globe },
   { key: "integrations", href: "/settings/integrations", label: "Integrations", icon: Plug },
 ];

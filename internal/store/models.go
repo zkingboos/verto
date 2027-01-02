@@ -148,6 +148,9 @@ type ManagedResource struct {
 	AccessKeyID   string
 	Secret        string
 	Ref           string
+	ProviderID    pgtype.UUID
+	ProviderScope string
+	ProviderName  string
 	CreatedAt     pgtype.Timestamptz
 }
 
@@ -162,6 +165,23 @@ type OidcTrustPolicy struct {
 	Actor             string
 	RevokedAt         pgtype.Timestamptz
 	CreatedAt         pgtype.Timestamptz
+}
+
+type ServiceProvider struct {
+	ID              pgtype.UUID
+	Name            string
+	Kind            string
+	Scope           string
+	ClusterName     string
+	TargetMode      string
+	TargetClusters  []string
+	Endpoint        string
+	SecretRef       string
+	CredentialsJson []byte
+	ConfigJson      []byte
+	Enabled         bool
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
 }
 
 type User struct {

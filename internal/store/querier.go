@@ -25,6 +25,7 @@ type Querier interface {
 	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateOIDCTrustPolicy(ctx context.Context, arg CreateOIDCTrustPolicyParams) (OidcTrustPolicy, error)
+	CreateServiceProvider(ctx context.Context, arg CreateServiceProviderParams) (ServiceProvider, error)
 	CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams) (Workspace, error)
 	CurrentWorkspaceScope(ctx context.Context) (string, error)
 	DeleteEnvironment(ctx context.Context, id pgtype.UUID) error
@@ -32,6 +33,7 @@ type Querier interface {
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
 	DeleteManagedDomain(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
+	DeleteServiceProvider(ctx context.Context, id pgtype.UUID) error
 	DeleteSetting(ctx context.Context, key string) error
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByCluster(ctx context.Context, cluster string) (Agent, error)
@@ -52,6 +54,8 @@ type Querier interface {
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
 	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
+	GetServiceProvider(ctx context.Context, id pgtype.UUID) (ServiceProvider, error)
+	GetServiceProviderByName(ctx context.Context, name string) (ServiceProvider, error)
 	// Central-wide integration settings (interactive UI configuration). Keys are
 	// logical names (cf_account_id, cf_api_token, glitchtip_url, vm_url, ...).
 	GetSetting(ctx context.Context, key string) (string, error)
@@ -68,6 +72,8 @@ type Querier interface {
 	ListDeploysForEnvironment(ctx context.Context, arg ListDeploysForEnvironmentParams) ([]Deploy, error)
 	// Recent deploys across all apps/environments of a workspace (tenant Health view).
 	ListDeploysForWorkspace(ctx context.Context, arg ListDeploysForWorkspaceParams) ([]ListDeploysForWorkspaceRow, error)
+	ListEnabledServiceProviders(ctx context.Context) ([]ServiceProvider, error)
+	ListEnabledServiceProvidersByKind(ctx context.Context, kind string) ([]ServiceProvider, error)
 	ListEnvironmentDomainsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentDomain, error)
 	ListEnvironmentIntegrationsForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentIntegration, error)
 	ListEnvironmentNamespacesForCluster(ctx context.Context, cluster string) ([]string, error)
@@ -81,10 +87,13 @@ type Querier interface {
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListOIDCTrustPoliciesForApp(ctx context.Context, appID pgtype.UUID) ([]ListOIDCTrustPoliciesForAppRow, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
+	ListServiceProviders(ctx context.Context) ([]ServiceProvider, error)
+	ListServiceProvidersByKind(ctx context.Context, kind string) ([]ServiceProvider, error)
 	ListSettings(ctx context.Context) ([]CentralSetting, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
 	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
 	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error
+	SetServiceProviderEnabled(ctx context.Context, arg SetServiceProviderEnabledParams) (ServiceProvider, error)
 	// Transaction-local RLS scope helpers (infrastructure GUC, not domain SQL).
 	// verto_current_workspace() in migration 0009 reads this setting; policies
 	// fail closed while it is empty.
@@ -94,6 +103,7 @@ type Querier interface {
 	TouchAgent(ctx context.Context, cluster string) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
+	UpdateServiceProvider(ctx context.Context, arg UpdateServiceProviderParams) (ServiceProvider, error)
 	UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error
 	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)

@@ -87,19 +87,28 @@ func truncateOutput(b []byte) string {
 // dropPostgres terminates remaining connections and drops the environment's
 // database then role (IF EXISTS, idempotent).
 func (m *Manager) dropPostgres(ctx context.Context, name string) error {
-	conn, err := pgx.Connect(ctx, m.pgAdmin)
+	return DropPostgresDirect(ctx, m.pgAdmin, name)
+}
+
+// DropPostgresDirect terminates connections and drops the database and role.
+func DropPostgresDirect(ctx context.Context, adminDSN, name string) error {
+	if err := ValidatePostgresIdentifier(name); err != nil {
+		return err
+	}
+	conn, err := pgx.Connect(ctx, adminDSN)
 	if err != nil {
 		return fmt.Errorf("connect postgres admin: %w", err)
 	}
 	defer conn.Close(ctx)
+	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := conn.Exec(ctx,
 		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", name); err != nil {
 		return fmt.Errorf("terminate connections to %q: %w", name, err)
 	}
-	if _, err := conn.Exec(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %q", name)); err != nil {
+	if _, err := conn.Exec(ctx, fmt.Sprintf("DROP DATABASE IF EXISTS %s", ident)); err != nil {
 		return fmt.Errorf("drop database %q: %w", name, err)
 	}
-	if _, err := conn.Exec(ctx, fmt.Sprintf("DROP ROLE IF EXISTS %q", name)); err != nil {
+	if _, err := conn.Exec(ctx, fmt.Sprintf("DROP ROLE IF EXISTS %s", ident)); err != nil {
 		return fmt.Errorf("drop role %q: %w", name, err)
 	}
 	return nil
@@ -107,7 +116,19 @@ func (m *Manager) dropPostgres(ctx context.Context, name string) error {
 
 // dropRedis deletes the environment's Redis ACL user (idempotent).
 func (m *Manager) dropRedis(ctx context.Context, name string) error {
-	client := redis.NewClient(&redis.Options{Addr: m.redis})
+	return DropRedisDirect(ctx, m.redis, name)
+}
+
+// DropRedisDirect deletes a Redis ACL user on adminAddr.
+func DropRedisDirect(ctx context.Context, adminAddr, name string) error {
+	if err := ValidateRedisACLName(name); err != nil {
+		return err
+	}
+	opts, err := redisOptionsFromAddr(adminAddr)
+	if err != nil {
+		return fmt.Errorf("parse redis admin url: %w", err)
+	}
+	client := redis.NewClient(opts)
 	defer client.Close()
 	if err := client.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("connect redis admin: %w", err)
@@ -121,11 +142,20 @@ func (m *Manager) dropRedis(ctx context.Context, name string) error {
 // deleteS3 removes the environment's Garage bucket and its scoped key
 // (idempotent: missing bucket/key are ignored).
 func (m *Manager) deleteS3(ctx context.Context, bucket, accessKey string) error {
+	return deleteS3WithClient(ctx, m.garage, bucket, accessKey)
+}
+
+// DeleteGarageS3Direct removes a Garage bucket and its scoped key.
+func DeleteGarageS3Direct(ctx context.Context, adminURL, adminToken, bucket, accessKey string) error {
+	return deleteS3WithClient(ctx, newGarageClient(adminURL, adminToken), bucket, accessKey)
+}
+
+func deleteS3WithClient(ctx context.Context, g *garageClient, bucket, accessKey string) error {
 	var errs []error
-	if err := m.garage.deleteBucket(ctx, bucket); err != nil {
+	if err := g.deleteBucket(ctx, bucket); err != nil {
 		errs = append(errs, fmt.Errorf("s3 delete bucket %q: %w", bucket, err))
 	}
-	if err := m.garage.deleteKey(ctx, accessKey); err != nil {
+	if err := g.deleteKey(ctx, accessKey); err != nil {
 		errs = append(errs, fmt.Errorf("s3 delete key %q: %w", accessKey, err))
 	}
 	return errors.Join(errs...)
