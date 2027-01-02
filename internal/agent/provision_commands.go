@@ -15,23 +15,61 @@ import (
 	"github.com/zkingboos/verto/internal/services"
 )
 
+const defaultAgentServicesNamespace = "verto-services"
+
+// servicesNamespace returns the single Kubernetes namespace from which this
+// agent is allowed to read in-cluster service admin Secrets.
+func (a *Agent) servicesNamespace() string {
+	ns := strings.TrimSpace(a.cfg.AgentServicesNamespace)
+	if ns == "" {
+		ns = defaultAgentServicesNamespace
+	}
+	return ns
+}
+
+// resolveAllowedSecretRef validates secretRef and restricts lookups strictly
+// to the agent's configured services namespace (preventing cross-namespace
+// Secret exfiltration such as kube-system/* and kubectl flag injection).
+func (a *Agent) resolveAllowedSecretRef(secretRef string) (namespace, name string, err error) {
+	allowedNS := a.servicesNamespace()
+	if err := services.ValidateK8sName(allowedNS); err != nil {
+		return "", "", fmt.Errorf("invalid agent services namespace %q: %w", allowedNS, err)
+	}
+	ref := strings.TrimSpace(secretRef)
+	if ref == "" {
+		return allowedNS, "", nil
+	}
+	parts := strings.Split(ref, "/")
+	switch len(parts) {
+	case 1:
+		name = parts[0]
+		namespace = allowedNS
+	case 2:
+		namespace = parts[0]
+		name = parts[1]
+		if namespace != allowedNS {
+			return "", "", fmt.Errorf("secret_ref namespace %q is not permitted (only %q is allowed)", namespace, allowedNS)
+		}
+	default:
+		return "", "", fmt.Errorf("invalid secret_ref %q", ref)
+	}
+	if err := services.ValidateK8sName(name); err != nil {
+		return "", "", fmt.Errorf("invalid secret_ref name: %w", err)
+	}
+	return namespace, name, nil
+}
+
 // readK8sSecretData loads and base64-decodes a Kubernetes Secret's data map
-// via kubectl. secretRef accepts "namespace/name" or "name" (defaults to
-// "verto-services" namespace).
+// via kubectl from the agent's allowed services namespace only.
 func (a *Agent) readK8sSecretData(ctx context.Context, secretRef string) (map[string]string, error) {
-	if secretRef == "" || a.cfg.DryRun {
+	ns, name, err := a.resolveAllowedSecretRef(secretRef)
+	if err != nil {
+		return nil, err
+	}
+	if name == "" || a.cfg.DryRun {
 		return map[string]string{}, nil
 	}
-	ns := "verto-services"
-	name := strings.TrimSpace(secretRef)
-	if parts := strings.SplitN(name, "/", 2); len(parts) == 2 {
-		ns = strings.TrimSpace(parts[0])
-		name = strings.TrimSpace(parts[1])
-	}
-	if name == "" {
-		return nil, errors.New("empty secret_ref name")
-	}
-	raw, err := a.kubectlJSON(ctx, "get", "secret", name, "-n", ns, "-o", "json")
+	raw, err := a.kubectlJSON(ctx, "get", "secret", "-n", ns, "-o", "json", "--", name)
 	if err != nil {
 		return nil, fmt.Errorf("read in-cluster secret %s/%s: %w", ns, name, err)
 	}
@@ -62,12 +100,48 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// validateProvisionPayload enforces strict identifier/password/secret_ref
+// validation at the agent boundary before any dry-run or live execution.
+func (a *Agent) validateProvisionPayload(p agentrpc.ProvisionPayload) error {
+	if p.Name == "" {
+		return errors.New("resource name is required")
+	}
+	if p.SecretRef != "" {
+		if _, _, err := a.resolveAllowedSecretRef(p.SecretRef); err != nil {
+			return err
+		}
+	}
+	switch p.Kind {
+	case services.KindPostgres:
+		if err := provision.ValidatePostgresIdentifier(p.Name); err != nil {
+			return err
+		}
+		if err := provision.ValidatePostgresPassword(p.Secret); err != nil {
+			return err
+		}
+	case services.KindRedis:
+		if err := provision.ValidateRedisACLName(p.Name); err != nil {
+			return err
+		}
+		if err := provision.ValidateRedisPassword(p.Secret); err != nil {
+			return err
+		}
+	case services.KindS3:
+		if err := services.ValidateK8sName(p.Name); err != nil {
+			return fmt.Errorf("invalid s3 bucket name: %w", err)
+		}
+	default:
+		return fmt.Errorf("unsupported provision kind %q", p.Kind)
+	}
+	return nil
+}
+
 // provisionResource executes an in-cluster managed service provisioning request
 // against the cluster-local ClusterIP endpoint using admin credentials loaded
 // from the referenced in-cluster Kubernetes Secret or in-cluster agent env vars.
 func (a *Agent) provisionResource(ctx context.Context, p agentrpc.ProvisionPayload) (agentrpc.ProvisionResult, error) {
-	if p.Name == "" {
-		return agentrpc.ProvisionResult{}, errors.New("resource name is required")
+	if err := a.validateProvisionPayload(p); err != nil {
+		return agentrpc.ProvisionResult{}, err
 	}
 	if a.cfg.DryRun {
 		ref := p.Endpoint
@@ -188,6 +262,28 @@ func (a *Agent) deprovisionResource(ctx context.Context, p agentrpc.DeprovisionP
 	if p.Name == "" {
 		return agentrpc.DeprovisionResult{}, errors.New("resource name is required")
 	}
+	if p.SecretRef != "" {
+		if _, _, err := a.resolveAllowedSecretRef(p.SecretRef); err != nil {
+			return agentrpc.DeprovisionResult{}, err
+		}
+	}
+	switch p.Kind {
+	case services.KindPostgres:
+		if err := provision.ValidatePostgresIdentifier(p.Name); err != nil {
+			return agentrpc.DeprovisionResult{}, err
+		}
+	case services.KindRedis:
+		if err := provision.ValidateRedisACLName(p.Name); err != nil {
+			return agentrpc.DeprovisionResult{}, err
+		}
+	case services.KindS3:
+		if err := services.ValidateK8sName(p.Name); err != nil {
+			return agentrpc.DeprovisionResult{}, fmt.Errorf("invalid s3 bucket name: %w", err)
+		}
+	default:
+		return agentrpc.DeprovisionResult{}, fmt.Errorf("unsupported deprovision kind %q", p.Kind)
+	}
+
 	if a.cfg.DryRun {
 		return agentrpc.DeprovisionResult{Deleted: true}, nil
 	}
@@ -258,9 +354,21 @@ func (a *Agent) syncRegistrySecret(ctx context.Context, p agentrpc.SyncRegistryS
 	if ns == "" {
 		ns = "default"
 	}
-	if p.SecretName == "" || p.RegistryURL == "" {
-		return agentrpc.SyncRegistrySecretResult{}, errors.New("secret_name and registry_url are required")
+	if err := services.ValidateK8sName(ns); err != nil {
+		return agentrpc.SyncRegistrySecretResult{}, fmt.Errorf("namespace: %w", err)
 	}
+	if err := services.ValidateK8sName(p.SecretName); err != nil {
+		return agentrpc.SyncRegistrySecretResult{}, fmt.Errorf("secret_name: %w", err)
+	}
+	if strings.TrimSpace(p.RegistryURL) == "" {
+		return agentrpc.SyncRegistrySecretResult{}, errors.New("registry_url is required")
+	}
+	if p.SecretRef != "" {
+		if _, _, err := a.resolveAllowedSecretRef(p.SecretRef); err != nil {
+			return agentrpc.SyncRegistrySecretResult{}, err
+		}
+	}
+
 	username, password := p.Username, p.Password
 	if p.SecretRef != "" && !a.cfg.DryRun {
 		secData, err := a.readK8sSecretData(ctx, p.SecretRef)

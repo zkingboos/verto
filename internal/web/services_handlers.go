@@ -182,6 +182,13 @@ func parseServiceProviderForm(r *http.Request, existing *services.Provider) (ser
 	if err := r.ParseForm(); err != nil {
 		return services.Provider{}, err
 	}
+	enabled := true
+	if existing != nil {
+		enabled = existing.Enabled
+	}
+	if r.Form.Has("enabled") {
+		enabled = r.FormValue("enabled") != "false"
+	}
 	p := services.Provider{
 		Name:        strings.TrimSpace(r.FormValue("name")),
 		Kind:        strings.TrimSpace(r.FormValue("kind")),
@@ -190,7 +197,7 @@ func parseServiceProviderForm(r *http.Request, existing *services.Provider) (ser
 		TargetMode:  strings.TrimSpace(r.FormValue("target_mode")),
 		Endpoint:    strings.TrimSpace(r.FormValue("endpoint")),
 		SecretRef:   strings.TrimSpace(r.FormValue("secret_ref")),
-		Enabled:     r.FormValue("enabled") != "false",
+		Enabled:     enabled,
 	}
 
 	// Collect target_clusters from repeated checkbox/select inputs and/or
@@ -410,6 +417,10 @@ func (h *Handler) syncRegistryProvider(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "sync is only supported for container registry providers")
 		return
 	}
+	if !row.Enabled {
+		badRequest(w, "cannot sync a disabled registry provider")
+		return
+	}
 	_ = r.ParseForm()
 	dom := services.FromStore(row)
 	ns := strings.TrimSpace(r.FormValue("namespace"))
@@ -418,6 +429,10 @@ func (h *Handler) syncRegistryProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	if ns == "" {
 		ns = "default"
+	}
+	if err := services.ValidateK8sName(ns); err != nil {
+		badRequest(w, "invalid namespace: "+err.Error())
+		return
 	}
 	secName := services.RegistrySecretName(row.Name, dom.Config.SecretName)
 

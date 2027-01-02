@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -80,5 +81,61 @@ func TestLogsClientLokiVictoriaLogsCompat(t *testing.T) {
 	}
 	if entries[0].Line != "first log line" || entries[1].Line != "second log line" {
 		t.Fatalf("entries not sorted chronologically: %+v", entries)
+	}
+}
+
+func TestMonitoringClientsBlockRedirectsAndCapErrors(t *testing.T) {
+	redirectFollowed := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectFollowed = true
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"success","data":{"result":[]}}`))
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/secret-metadata", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	mc := New(redirector.URL)
+	if _, err := mc.QueryRange(context.Background(), "up", time.Now().Add(-time.Minute), time.Now(), 15*time.Second); err == nil {
+		t.Fatal("expected QueryRange to fail on redirect")
+	}
+	if _, err := mc.QueryInstant(context.Background(), "up", time.Now()); err == nil {
+		t.Fatal("expected QueryInstant to fail on redirect")
+	}
+	lc := NewLogsClient(redirector.URL, "")
+	if _, err := lc.QueryRange(context.Background(), `{app="api"}`, time.Now().Add(-time.Minute), time.Now(), 10); err == nil {
+		t.Fatal("expected LogsClient.QueryRange to fail on redirect")
+	}
+	if redirectFollowed {
+		t.Fatal("monitoring HTTP client followed a redirect; redirects must be blocked")
+	}
+
+	// Upstream error body must be sanitized and capped (never reflect multi-KB raw bodies).
+	hugeErrServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte("line1\nline2\t" + strings.Repeat("X", 4096)))
+	}))
+	defer hugeErrServer.Close()
+
+	_, err := New(hugeErrServer.URL).QueryInstant(context.Background(), "up", time.Now())
+	if err == nil {
+		t.Fatal("expected error from 502 server")
+	}
+	if len(err.Error()) > 320 {
+		t.Fatalf("error message too long (%d bytes): %q", len(err.Error()), err.Error())
+	}
+	if strings.Contains(err.Error(), "\n") {
+		t.Fatalf("error message contains unsanitized newline: %q", err.Error())
+	}
+
+	_, err = NewLogsClient(hugeErrServer.URL, "").QueryRange(context.Background(), `{app="api"}`, time.Now().Add(-time.Minute), time.Now(), 10)
+	if err == nil {
+		t.Fatal("expected error from 502 logs server")
+	}
+	if len(err.Error()) > 320 {
+		t.Fatalf("logs error message too long (%d bytes): %q", len(err.Error()), err.Error())
 	}
 }

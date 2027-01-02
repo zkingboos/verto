@@ -181,6 +181,80 @@ func TestMaskCredentialsAndEndpoint(t *testing.T) {
 	if strings.Contains(maskedURL, "supersecret") || !strings.Contains(maskedURL, "REDACTED") {
 		t.Fatalf("MaskEndpoint did not redact password: %q", maskedURL)
 	}
+
+	// Colon-less userinfo token must also be redacted.
+	maskedTokenURL := MaskEndpoint("https://secret-bearer-token@metrics.acme.example.com")
+	if strings.Contains(maskedTokenURL, "secret-bearer-token") || !strings.Contains(maskedTokenURL, "REDACTED") {
+		t.Fatalf("MaskEndpoint did not redact colon-less token: %q", maskedTokenURL)
+	}
+
+	// Unparseable URL must fail closed to [redacted].
+	if got := MaskEndpoint("http://[::1:bad-url"); got != "[redacted]" {
+		t.Fatalf("MaskEndpoint on invalid URL = %q, want [redacted]", got)
+	}
+	if got := MaskEndpoint("https://user:pass@host\nnewline"); got != "[redacted]" {
+		t.Fatalf("MaskEndpoint on control char URL = %q, want [redacted]", got)
+	}
+}
+
+func TestMatchesClusterCaseAndWhitespace(t *testing.T) {
+	excl := Provider{
+		Scope:          ScopeExternal,
+		TargetMode:     TargetAllExcluding,
+		TargetClusters: []string{"Cluster-B", "  cluster-c "},
+	}
+	if excl.MatchesCluster("cluster-b") {
+		t.Fatal("all_excluding should exclude cluster-b case-insensitively")
+	}
+	if excl.MatchesCluster("  CLUSTER-C  ") {
+		t.Fatal("all_excluding should exclude CLUSTER-C with whitespace")
+	}
+	if !excl.MatchesCluster("cluster-a") {
+		t.Fatal("all_excluding should match cluster-a")
+	}
+
+	only := Provider{
+		Scope:          ScopeExternal,
+		TargetMode:     TargetOnly,
+		TargetClusters: []string{"Cluster-A"},
+	}
+	if !only.MatchesCluster(" cluster-a ") {
+		t.Fatal("only should match cluster-a case-insensitively")
+	}
+
+	inCluster := Provider{Scope: ScopeInCluster, ClusterName: "Cluster-A"}
+	if !inCluster.MatchesCluster("cluster-a") {
+		t.Fatal("in_cluster should match cluster-a case-insensitively")
+	}
+}
+
+func TestValidateURLAndK8sNames(t *testing.T) {
+	badURLs := []string{
+		"file:///etc/passwd",
+		"gopher://127.0.0.1:6379",
+		"https://metrics.acme.example.com?foo=bar",
+		"https://metrics.acme.example.com#frag",
+		"https:///no-host",
+	}
+	for _, u := range badURLs {
+		p := Provider{
+			Name:       "bad-metrics",
+			Kind:       KindMonitoringMetrics,
+			Scope:      ScopeExternal,
+			TargetMode: TargetAll,
+			Endpoint:   u,
+		}
+		if err := Validate(&p); err == nil {
+			t.Errorf("Validate accepted disallowed URL %q", u)
+		}
+	}
+
+	if _, err := RegistryPullSecretManifest("--all-namespaces", "valid-sec", "registry.acme.example.com", "u", "p"); err == nil {
+		t.Fatal("expected RegistryPullSecretManifest to reject flag-like namespace")
+	}
+	if _, err := RegistryPullSecretManifest("valid-ns", "-bad-sec", "registry.acme.example.com", "u", "p"); err == nil {
+		t.Fatal("expected RegistryPullSecretManifest to reject flag-like secret name")
+	}
 }
 
 func TestRegistryPullSecretManifest(t *testing.T) {

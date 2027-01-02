@@ -21,6 +21,9 @@ type Config struct {
 	// KubectlContext is the kubeconfig context the agent applies to
 	// (e.g. k3d-dev-a). Empty means the kubectl default context.
 	KubectlContext string
+	// AgentServicesNamespace restricts which Kubernetes namespace the agent
+	// may read in-cluster service admin Secrets from (default "verto-services").
+	AgentServicesNamespace string
 
 	// recipe source: GitHub Contents API when a GitHub App (or token) is
 	// configured, otherwise the local disk (file://) in dev.
@@ -102,6 +105,7 @@ func Load() Config {
 		AgentToken:              getenv("VERTO_AGENT_TOKEN", ""),
 		DryRun:                  getenvBool("VERTO_AGENT_DRY_RUN", false),
 		KubectlContext:          getenv("VERTO_AGENT_KUBECTL_CONTEXT", ""),
+		AgentServicesNamespace:  getenv("VERTO_AGENT_SERVICES_NAMESPACE", "verto-services"),
 		RecipeRoot:              getenv("VERTO_RECIPE_ROOT", "examples/dev"),
 		GitHubAppID:             getenvInt64("VERTO_GITHUB_APP_ID", 0),
 		GitHubAppPrivateKeyFile: getenv("VERTO_GITHUB_APP_PRIVATE_KEY_FILE", ""),

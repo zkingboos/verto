@@ -189,6 +189,8 @@ func FromStore(row store.ServiceProvider) Provider {
 }
 
 // MatchesCluster reports whether this provider applies to clusterName.
+// Cluster names are trimmed and compared case-insensitively so targeting rules
+// cannot be bypassed by whitespace or casing differences.
 //
 // For in_cluster providers, it matches iff clusterName equals ClusterName.
 // For external providers, it evaluates the Cluster Targeting Rule:
@@ -196,26 +198,27 @@ func FromStore(row store.ServiceProvider) Provider {
 //   - all_excluding: matches any non-empty clusterName NOT in TargetClusters
 //   - only: matches iff clusterName IS in TargetClusters
 func (p Provider) MatchesCluster(clusterName string) bool {
-	cluster := strings.TrimSpace(clusterName)
+	cluster := strings.ToLower(strings.TrimSpace(clusterName))
 	if cluster == "" {
 		return false
 	}
 	if p.Scope == ScopeInCluster {
-		return p.ClusterName != "" && p.ClusterName == cluster
+		bound := strings.ToLower(strings.TrimSpace(p.ClusterName))
+		return bound != "" && bound == cluster
 	}
 	switch p.TargetMode {
 	case TargetAll:
 		return true
 	case TargetAllExcluding:
 		for _, excluded := range p.TargetClusters {
-			if strings.TrimSpace(excluded) == cluster {
+			if strings.ToLower(strings.TrimSpace(excluded)) == cluster {
 				return false
 			}
 		}
 		return true
 	case TargetOnly:
 		for _, allowed := range p.TargetClusters {
-			if strings.TrimSpace(allowed) == cluster {
+			if strings.ToLower(strings.TrimSpace(allowed)) == cluster {
 				return true
 			}
 		}
@@ -358,7 +361,71 @@ func kindOrder(kind string) int {
 
 // ---- Validation ----
 
-var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+var (
+	namePattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	k8sNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+// ValidateK8sName validates a Kubernetes DNS-1123 label (used for namespaces,
+// Secret names, and secret_ref names) so values can never start with '-' or
+// inject kubectl flags or cross-namespace paths.
+func ValidateK8sName(name string) error {
+	if !k8sNamePattern.MatchString(name) {
+		return fmt.Errorf("invalid kubernetes name %q: must match ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", name)
+	}
+	return nil
+}
+
+// ValidateSecretRef validates a secret_ref ("<secret>" or "<namespace>/<secret>")
+// ensuring every segment is a valid DNS-1123 Kubernetes name.
+func ValidateSecretRef(ref string) error {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	parts := strings.Split(ref, "/")
+	if len(parts) > 2 {
+		return fmt.Errorf("invalid secret_ref %q: expected <secret> or <namespace>/<secret>", ref)
+	}
+	for _, part := range parts {
+		if err := ValidateK8sName(part); err != nil {
+			return fmt.Errorf("invalid secret_ref %q: %w", ref, err)
+		}
+	}
+	return nil
+}
+
+// ValidateServiceBaseURL validates an HTTP(S) base URL for HTTP-backed service
+// providers (monitoring, sentry, S3), requiring http/https scheme, non-empty
+// host, and no query string or fragment.
+func ValidateServiceBaseURL(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return errors.New("service URL is required")
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return errors.New("service URL must not contain control characters")
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid service URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("service URL scheme %q not allowed: must be http or https", u.Scheme)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return errors.New("service URL must include a non-empty host")
+	}
+	if u.RawQuery != "" || strings.Contains(raw, "?") {
+		return errors.New("service base URL must not contain a query string")
+	}
+	if u.Fragment != "" || strings.Contains(raw, "#") {
+		return errors.New("service base URL must not contain a fragment")
+	}
+	return nil
+}
 
 // NormalizeTargets deduplicates, trims, and sorts a list of cluster names.
 func NormalizeTargets(clusters []string) []string {
@@ -366,10 +433,14 @@ func NormalizeTargets(clusters []string) []string {
 	out := make([]string, 0, len(clusters))
 	for _, c := range clusters {
 		c = strings.TrimSpace(c)
-		if c == "" || seen[c] {
+		if c == "" {
 			continue
 		}
-		seen[c] = true
+		key := strings.ToLower(c)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		out = append(out, c)
 	}
 	sort.Strings(out)
@@ -391,6 +462,20 @@ func Validate(p *Provider) error {
 	p.Endpoint = strings.TrimSpace(p.Endpoint)
 	p.SecretRef = strings.TrimSpace(p.SecretRef)
 	p.ClusterName = strings.TrimSpace(p.ClusterName)
+
+	if err := ValidateSecretRef(p.SecretRef); err != nil {
+		return err
+	}
+	if p.Config.SecretName != "" {
+		if err := ValidateK8sName(p.Config.SecretName); err != nil {
+			return fmt.Errorf("config secret_name: %w", err)
+		}
+	}
+	if p.Config.Namespace != "" {
+		if err := ValidateK8sName(p.Config.Namespace); err != nil {
+			return fmt.Errorf("config namespace: %w", err)
+		}
+	}
 
 	if p.Scope == ScopeInCluster {
 		if p.ClusterName == "" {
@@ -421,6 +506,27 @@ func Validate(p *Provider) error {
 		}
 		if p.Endpoint == "" && p.Credentials.AdminDSN == "" && p.Credentials.AdminURL == "" {
 			return errors.New("endpoint (or admin connection URL) is required")
+		}
+	}
+
+	if p.Endpoint != "" {
+		switch p.Kind {
+		case KindMonitoringMetrics, KindMonitoringLogs, KindSentry, KindS3:
+			if err := ValidateServiceBaseURL(p.Endpoint); err != nil {
+				return err
+			}
+		case KindRegistry:
+			if strings.Contains(p.Endpoint, "://") {
+				if err := ValidateServiceBaseURL(p.Endpoint); err != nil {
+					return err
+				}
+			} else if strings.ContainsAny(p.Endpoint, " \t\r\n?#") {
+				return errors.New("registry endpoint must not contain whitespace, query, or fragment")
+			}
+		default:
+			if strings.ContainsAny(p.Endpoint, " \t\r\n") {
+				return errors.New("endpoint must not contain whitespace")
+			}
 		}
 	}
 	return nil
@@ -462,24 +568,39 @@ func MaskCredentials(c Credentials) MaskedCredentials {
 	return m
 }
 
-// MaskEndpoint redacts any embedded userinfo password in a URL/DSN so it is
-// safe to display in UI tables and API payloads.
+// MaskEndpoint redacts any embedded credentials (both user:pass@host and
+// colon-less token@host) in a URL/DSN so it is safe to display in UI tables
+// and API payloads. Fails closed to "[redacted]" on unparseable URLs or
+// control characters.
 func MaskEndpoint(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return "[redacted]"
+		}
+	}
 	if !strings.Contains(raw, "://") {
+		if strings.Contains(raw, "@") {
+			return "[redacted]"
+		}
 		return raw
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
+	if err != nil {
+		return "[redacted]"
+	}
+	if u.User == nil {
 		return raw
 	}
-	if _, hasPass := u.User.Password(); !hasPass {
-		return raw
+	if _, hasPass := u.User.Password(); hasPass {
+		u.User = url.UserPassword(u.User.Username(), "REDACTED")
+	} else {
+		// Colon-less userinfo (e.g. https://secret-token@host) is treated as a secret token.
+		u.User = url.User("REDACTED")
 	}
-	u.User = url.UserPassword(u.User.Username(), "REDACTED")
 	return u.String()
 }
 
@@ -528,11 +649,11 @@ func BuildDockerConfigJSON(registryURL, username, password string) ([]byte, erro
 // RegistryPullSecretManifest renders a Kubernetes kubernetes.io/dockerconfigjson
 // Secret YAML manifest for a namespace.
 func RegistryPullSecretManifest(namespace, secretName, registryURL, username, password string) (string, error) {
-	if namespace == "" {
-		return "", errors.New("namespace is required")
+	if err := ValidateK8sName(namespace); err != nil {
+		return "", fmt.Errorf("namespace: %w", err)
 	}
-	if secretName == "" {
-		return "", errors.New("secret name is required")
+	if err := ValidateK8sName(secretName); err != nil {
+		return "", fmt.Errorf("secret_name: %w", err)
 	}
 	cfgJSON, err := BuildDockerConfigJSON(registryURL, username, password)
 	if err != nil {

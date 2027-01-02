@@ -23,10 +23,41 @@ type Client struct {
 	http       *http.Client
 }
 
+func noRedirectHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+const maxErrorSnippetBytes = 256
+
+// sanitizeErrorBody strips control characters/newlines and caps upstream error
+// snippets to <= 256 bytes so raw multi-megabyte upstream responses are never
+// reflected to callers or the UI.
+func sanitizeErrorBody(body []byte) string {
+	var b strings.Builder
+	b.Grow(min(len(body), maxErrorSnippetBytes))
+	for _, r := range strings.TrimSpace(string(body)) {
+		if r == '\r' || r == '\n' || r == '\t' {
+			r = ' '
+		} else if r < 0x20 || r == 0x7f {
+			continue
+		}
+		if b.Len()+len(string(r)) > maxErrorSnippetBytes {
+			return strings.TrimSpace(b.String()) + "…"
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}
+
 func New(baseURL string) *Client {
 	return &Client{
 		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		http:    &http.Client{Timeout: 10 * time.Second},
+		http:    noRedirectHTTPClient(),
 	}
 }
 
@@ -126,7 +157,7 @@ func (c *Client) QueryRange(ctx context.Context, query string, start, end time.T
 		return Series{}, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return Series{}, fmt.Errorf("victoria metrics: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return Series{}, fmt.Errorf("victoria metrics: HTTP %d: %s", resp.StatusCode, sanitizeErrorBody(body))
 	}
 	var out promResponse
 	if err := json.Unmarshal(body, &out); err != nil {

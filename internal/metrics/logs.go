@@ -61,7 +61,7 @@ func (c *Client) QueryInstant(ctx context.Context, query string, at time.Time) (
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("metrics query: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("metrics query: HTTP %d: %s", resp.StatusCode, sanitizeErrorBody(body))
 	}
 	var out promInstantResponse
 	if err := json.Unmarshal(body, &out); err != nil {
@@ -102,7 +102,7 @@ func NewLogsClient(baseURL, authHeader string) *LogsClient {
 	return &LogsClient{
 		BaseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		AuthHeader: strings.TrimSpace(authHeader),
-		http:       &http.Client{Timeout: 10 * time.Second},
+		http:       noRedirectHTTPClient(),
 	}
 }
 
@@ -159,7 +159,7 @@ func (c *LogsClient) QueryRange(ctx context.Context, logQL string, start, end ti
 		return nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("loki logs: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("loki logs: HTTP %d: %s", resp.StatusCode, sanitizeErrorBody(body))
 	}
 	var out lokiRangeResponse
 	if err := json.Unmarshal(body, &out); err != nil {

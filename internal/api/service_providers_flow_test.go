@@ -488,4 +488,49 @@ spec:
 		t.Fatalf("expected agent-a to receive deprovision command, got %+v", deprovisioned)
 	}
 	cmdMu.Unlock()
+
+	// 14. Security & state regressions:
+	//     - Invalid namespace in registry sync is rejected (400).
+	//     - Disabling a provider and then editing it preserves enabled=false.
+	//     - Syncing a disabled registry provider is rejected (400).
+	regID := deploy.UUIDString(regRow.ID)
+	resp = postForm("/settings/services/"+regID+"/sync", url.Values{"namespace": {"--all-namespaces"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("sync with invalid namespace status = %d, want 400", resp.StatusCode)
+	}
+
+	resp = postForm("/settings/services/"+regID+"/toggle", url.Values{})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("toggle disable status = %d, want 303", resp.StatusCode)
+	}
+	resp = postForm("/settings/services/"+regID, url.Values{
+		"name":            {"acme-registry"},
+		"kind":            {services.KindRegistry},
+		"scope":           {services.ScopeExternal},
+		"target_mode":     {services.TargetAllExcluding},
+		"target_clusters": {"cluster-b"},
+		"endpoint":        {"registry.acme.example.com"},
+		"username":        {"robot-pull"},
+		"secret_name":     {"verto-reg-acme"},
+		"namespace":       {"acme-a-staging"},
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit disabled provider status = %d, want 303", resp.StatusCode)
+	}
+	reloaded, err := q.GetServiceProvider(ctx, regRow.ID)
+	if err != nil {
+		t.Fatalf("reload registry provider: %v", err)
+	}
+	if reloaded.Enabled {
+		t.Fatal("editing a disabled provider must preserve enabled=false, but it was re-enabled")
+	}
+
+	resp = postForm("/settings/services/"+regID+"/sync", url.Values{"namespace": {"acme-a-staging"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("syncing a disabled registry provider status = %d, want 400", resp.StatusCode)
+	}
 }
