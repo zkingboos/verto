@@ -204,7 +204,7 @@ func (s *Service) EnsureGlitchTip(ctx context.Context, envID pgtype.UUID, worksp
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("read glitchtip integration: %w", err)
 	}
-	proj, err := s.glitchtip(ctx).EnsureProject(ctx, ProjectName(workspace, app, env))
+	proj, err := s.glitchtip(ctx).EnsureProjectForWorkspace(ctx, workspace, ProjectName(workspace, app, env))
 	if err != nil {
 		return nil, err
 	}

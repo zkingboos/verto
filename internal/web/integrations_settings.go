@@ -107,14 +107,14 @@ func (h *Handler) integrationSettings(ctx context.Context) []integrationsSetting
 		label  string
 		secret bool
 	}{
-		{integrations.SettingCFAccountID, "Cloudflare account id", false},
-		{integrations.SettingCFAPIToken, "Cloudflare API token", true},
-		{integrations.SettingCFIDPGitHub, "Cloudflare IdP id (GitHub login)", false},
-		{integrations.SettingCFIDPGoogle, "Cloudflare IdP id (Google login)", false},
-		{integrations.SettingGlitchTipURL, "GlitchTip URL", false},
-		{integrations.SettingGlitchTipToken, "GlitchTip token", true},
-		{integrations.SettingGlitchTipOrg, "GlitchTip organization", false},
-		{integrations.SettingGlitchTipTeam, "GlitchTip team", false},
+		{integrations.SettingCFAccountID, "Cloudflare Access account id", false},
+		{integrations.SettingCFAPIToken, "Cloudflare Access API token", true},
+		{integrations.SettingCFIDPGitHub, "Cloudflare Access IdP id (GitHub login)", false},
+		{integrations.SettingCFIDPGoogle, "Cloudflare Access IdP id (Google login)", false},
+		{integrations.SettingGlitchTipURL, "Sentry URL", false},
+		{integrations.SettingGlitchTipToken, "Sentry auth token", true},
+		{integrations.SettingGlitchTipOrg, "Sentry organization (optional)", false},
+		{integrations.SettingGlitchTipTeam, "Sentry team (optional)", false},
 		{integrations.SettingVMURL, "VictoriaMetrics URL", false},
 	}
 	views := make([]integrationsSetting, 0, len(defs))

@@ -141,3 +141,183 @@ func TestExtractDSNVariants(t *testing.T) {
 		t.Errorf("empty dsn = %q", got)
 	}
 }
+
+func TestGlitchTipEnabledOnlyURLAndToken(t *testing.T) {
+	gt := NewGlitchTip("https://sentry.acme.example.com", "master-token", "", "")
+	if !gt.Enabled() {
+		t.Error("expected Enabled() == true when only BaseURL and Token are set")
+	}
+	if NewGlitchTip("https://sentry.acme.example.com", "", "org", "team").Enabled() {
+		t.Error("expected Enabled() == false when Token is empty")
+	}
+	if NewGlitchTip("", "master-token", "org", "team").Enabled() {
+		t.Error("expected Enabled() == false when BaseURL is empty")
+	}
+}
+
+func TestGlitchTipAutoCreateOrgAndTeam(t *testing.T) {
+	var orgCreated, teamCreated, projCreated atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/":
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/organizations/":
+			orgCreated.Add(1)
+			b, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(b), `"slug":"acme-prod"`) {
+				t.Errorf("org body = %s, want slug acme-prod", b)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"slug":"acme-prod"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/acme-prod/teams/":
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/organizations/acme-prod/teams/":
+			teamCreated.Add(1)
+			b, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(b), `"slug":"verto"`) {
+				t.Errorf("team body = %s, want slug verto", b)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"slug":"verto"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/teams/acme-prod/verto/projects/":
+			projCreated.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"101","slug":"acme-prod-api-staging"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/projects/acme-prod/acme-prod-api-staging/keys/":
+			_, _ = w.Write([]byte(`[{"dsn":"https://pk@sentry.acme.example.com/101"}]`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	gt := NewGlitchTip(srv.URL, "master-token", "", "")
+	proj, err := gt.EnsureProjectForWorkspace(context.Background(), "Acme Prod", "acme-prod-api-staging")
+	if err != nil {
+		t.Fatalf("EnsureProjectForWorkspace: %v", err)
+	}
+	if orgCreated.Load() != 1 || teamCreated.Load() != 1 || projCreated.Load() != 1 {
+		t.Errorf("created counts org=%d team=%d proj=%d, want 1/1/1", orgCreated.Load(), teamCreated.Load(), projCreated.Load())
+	}
+	if proj.Org != "acme-prod" || proj.Team != "verto" || proj.DSN != "https://pk@sentry.acme.example.com/101" {
+		t.Errorf("project = %+v", proj)
+	}
+}
+
+func TestGlitchTipAutoCreateOrgAndTeamIdempotent(t *testing.T) {
+	var orgPost, teamPost atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/":
+			_, _ = w.Write([]byte(`[{"slug":"acme"}]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/organizations/":
+			orgPost.Add(1)
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/acme/teams/":
+			_, _ = w.Write([]byte(`[{"slug":"verto"}]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/organizations/acme/teams/":
+			teamPost.Add(1)
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/teams/acme/verto/projects/":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"12","slug":"acme-api-prod"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/projects/acme/acme-api-prod/keys/":
+			_, _ = w.Write([]byte(`[{"dsn":"https://pk@sentry.acme.example.com/12"}]`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	gt := NewGlitchTip(srv.URL, "master-token", "", "")
+	proj, err := gt.EnsureProjectForWorkspace(context.Background(), "acme", "acme-api-prod")
+	if err != nil {
+		t.Fatalf("EnsureProjectForWorkspace idempotent: %v", err)
+	}
+	if orgPost.Load() != 0 || teamPost.Load() != 0 {
+		t.Errorf("expected zero POSTs for existing org/team, got org=%d team=%d", orgPost.Load(), teamPost.Load())
+	}
+	if proj.DSN != "https://pk@sentry.acme.example.com/12" {
+		t.Errorf("DSN = %q", proj.DSN)
+	}
+}
+
+func TestGlitchTipAutoCreateOrgConflictRace(t *testing.T) {
+	var orgListCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/":
+			if orgListCalls.Add(1) == 1 {
+				_, _ = w.Write([]byte(`[]`))
+			} else {
+				_, _ = w.Write([]byte(`[{"slug":"acme"}]`))
+			}
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/organizations/":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"detail":"already exists"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	gt := NewGlitchTip(srv.URL, "master-token", "", "")
+	slug, err := gt.EnsureOrganization(context.Background(), "acme")
+	if err != nil {
+		t.Fatalf("EnsureOrganization conflict race: %v", err)
+	}
+	if slug != "acme" {
+		t.Errorf("slug = %q, want acme", slug)
+	}
+}
+
+func TestGlitchTipOrgCreationDisabledError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/organizations/":
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/organizations/":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"detail":"Organization creation is disabled"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	gt := NewGlitchTip(srv.URL, "master-token", "", "")
+	_, err := gt.EnsureOrganization(context.Background(), "acme")
+	if err == nil {
+		t.Fatal("expected error when org creation is disabled")
+	}
+	if !strings.Contains(err.Error(), "ENABLE_ORGANIZATION_CREATION") {
+		t.Errorf("err = %q, want hint about ENABLE_ORGANIZATION_CREATION", err.Error())
+	}
+}
+
+func TestGlitchTipOptionalOverridesSkipAutoCreate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/0/teams/custom-org/custom-team/projects/":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"55","slug":"ws-app-prod"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/0/projects/custom-org/ws-app-prod/keys/":
+			_, _ = w.Write([]byte(`[{"dsn":"https://pk@sentry.acme.example.com/55"}]`))
+		default:
+			t.Errorf("unexpected %s %s (override should skip org/team API calls)", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	gt := NewGlitchTip(srv.URL, "master-token", "custom-org", "custom-team")
+	proj, err := gt.EnsureProjectForWorkspace(context.Background(), "ws", "ws-app-prod")
+	if err != nil {
+		t.Fatalf("EnsureProjectForWorkspace override: %v", err)
+	}
+	if proj.Org != "custom-org" || proj.Team != "custom-team" {
+		t.Errorf("project = %+v", proj)
+	}
+}

@@ -96,14 +96,14 @@ export function buildIntegrationCatalog(origin = "") {
   return [
     {
       id: "cloudflare",
-      name: "Cloudflare Access",
-      category: "Security",
+      name: "Cloudflare Access (Zero Trust)",
+      category: "Security · Zero Trust",
       icon: ShieldCheck,
       iconWrap: "bg-orange-50 text-orange-600 ring-orange-200/80",
       description:
-        "Protect environment URLs with Zero Trust SSO (GitHub, Google, or email OTP) managed per environment.",
+        "Protect environment URLs with Cloudflare Access Zero Trust SSO (GitHub, Google, or email OTP). Not Cloudflare Tunnels or Cloudflare DNS.",
       effect:
-        "Adds Access controls to every environment card and creates or updates Cloudflare Access apps automatically.",
+        "Adds Zero Trust Access controls to every environment card and creates or updates Cloudflare Access apps automatically.",
       steps: [
         {
           key: "cf_account_id",
@@ -182,81 +182,68 @@ export function buildIntegrationCatalog(origin = "") {
     },
     {
       id: "glitchtip",
-      name: "GlitchTip",
-      category: "Error Tracking",
+      name: "Sentry",
+      category: "Error Tracking · Sentry / GlitchTip compatible",
       icon: Bug,
       iconWrap: "bg-rose-50 text-rose-600 ring-rose-200/80",
       description:
-        "Auto-provision one project per environment and inject its Sentry-compatible SENTRY_DSN into every deploy.",
+        "Sentry / GlitchTip compatible error tracking. Auto-provision one project per environment and inject its SENTRY_DSN into every deploy.",
       effect:
-        "Creates projects via the GlitchTip /api/0 API and injects SENTRY_DSN into managed deploy secrets.",
+        "Auto-creates organization/team per workspace when left blank, creates projects via /api/0, and injects SENTRY_DSN into managed deploy secrets.",
       steps: [
         {
           key: "glitchtip_url",
-          title: "GlitchTip Instance URL",
+          title: "Instance URL",
           shortLabel: "Instance URL",
           required: true,
           secret: false,
-          placeholder: "https://glitchtip.acme.example.com",
-          what: "The base URL of your GlitchTip (or Sentry-compatible) server without a trailing slash.",
+          placeholder: "https://sentry.acme.example.com",
+          what: "The base URL of your Sentry or GlitchTip server without a trailing slash.",
           where: [
-            "Copy the public or internal HTTPS URL where your GlitchTip UI is hosted.",
+            "Copy the public or internal HTTPS URL where your Sentry / GlitchTip UI is hosted.",
             "Do not include /api/0 or a trailing slash.",
           ],
           scopes: [],
           copyHint: (draft) => ({
             label: "API endpoint Verto will call",
-            value: `${(draft.glitchtip_url || "https://glitchtip.acme.example.com").replace(/\/+$/, "")}/api/0`,
+            value: `${(draft.glitchtip_url || "https://sentry.acme.example.com").replace(/\/+$/, "")}/api/0`,
           }),
         },
         {
           key: "glitchtip_token",
-          title: "GlitchTip Auth Token",
+          title: "Auth Token",
           shortLabel: "Auth Token",
           required: true,
           secret: true,
-          placeholder: "gt_auth_token_...",
-          what: "Bearer token allowing Verto to create projects under your team and fetch each project's client DSN key.",
+          placeholder: "sntrys_...",
+          what: "Master bearer token allowing Verto to auto-create organizations, teams, and projects, and fetch each project's SENTRY_DSN.",
           where: [
-            "Open GlitchTip → Profile (bottom-left menu) → Auth Tokens.",
-            "Click Create New Token and select the scopes listed below.",
+            "Open Sentry / GlitchTip → Settings / Profile → Auth Tokens.",
+            "Create a token with org:write, team:write, and project:write scopes.",
             "Copy the token immediately; Verto stores it write-only.",
           ],
-          scopes: ["project:read", "project:write", "project:admin", "org:read", "team:read"],
+          scopes: ["org:write", "team:write", "project:write", "org:read", "team:read", "project:read"],
           copyHint: null,
-        },
-        {
-          key: "glitchtip_org",
-          title: "Organization Slug",
-          shortLabel: "Organization",
-          required: true,
-          secret: false,
-          placeholder: "acme",
-          what: "The URL slug of your GlitchTip organization (lowercase identifier, not the display name).",
-          where: [
-            "Open GlitchTip → Settings → Organization Settings.",
-            "Copy the Slug value (also visible in the browser URL right after the domain).",
+          advancedFields: [
+            {
+              key: "glitchtip_org",
+              title: "Organization Slug",
+              shortLabel: "Organization",
+              required: false,
+              secret: false,
+              placeholder: "Leave blank to auto-create per workspace",
+              what: "Optional override. Leave blank to auto-create an organization using each Verto workspace slug.",
+            },
+            {
+              key: "glitchtip_team",
+              title: "Team Slug",
+              shortLabel: "Team",
+              required: false,
+              secret: false,
+              placeholder: "Leave blank to auto-create (default: verto)",
+              what: "Optional override. Leave blank to auto-create the default verto team inside the organization.",
+            },
           ],
-          scopes: [],
-          copyHint: null,
-        },
-        {
-          key: "glitchtip_team",
-          title: "Team Slug",
-          shortLabel: "Team",
-          required: true,
-          secret: false,
-          placeholder: "platform",
-          what: "The team slug inside your organization that owns projects provisioned by Verto.",
-          where: [
-            "Open GlitchTip → Settings → Teams.",
-            "Select the target team (or create one like platform) and copy its slug.",
-          ],
-          scopes: [],
-          copyHint: (draft) => ({
-            label: "Project creation endpoint preview",
-            value: `${(draft.glitchtip_url || "https://glitchtip.acme.example.com").replace(/\/+$/, "")}/api/0/teams/${draft.glitchtip_org || "acme"}/${draft.glitchtip_team || "platform"}/projects/`,
-          }),
         },
       ],
     },
@@ -328,9 +315,14 @@ export function IntegrationWizardSheet({
     if (!open || !integration) return;
     const initial = {};
     for (const step of integration.steps) {
-      if (!step.key) continue;
-      const s = settingsByKey[step.key];
-      initial[step.key] = s?.Secret ? "" : s?.Value || "";
+      if (step.key) {
+        const s = settingsByKey[step.key];
+        initial[step.key] = s?.Secret ? "" : s?.Value || "";
+      }
+      for (const adv of step.advancedFields || []) {
+        const s = settingsByKey[adv.key];
+        initial[adv.key] = s?.Secret ? "" : s?.Value || "";
+      }
     }
     setDraft(initial);
     setRevealSecret({});
@@ -391,7 +383,10 @@ export function IntegrationWizardSheet({
     }
   };
 
-  const fieldKeys = integration.steps.filter((s) => Boolean(s.key)).map((s) => s.key);
+  const fieldKeys = integration.steps.flatMap((s) => [
+    ...(s.key ? [s.key] : []),
+    ...(s.advancedFields || []).map((a) => a.key),
+  ]);
   const actionLabel = isActive ? "Save changes" : `Activate ${integration.name}`;
 
   return (
@@ -609,6 +604,49 @@ export function IntegrationWizardSheet({
                   </div>
                 </div>
               )}
+
+              {step.advancedFields && step.advancedFields.length > 0 ? (
+                <details className="rounded-xl border border-border bg-muted/25 p-4">
+                  <summary className="cursor-pointer select-none text-xs font-semibold text-foreground">
+                    Advanced overrides (optional)
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      Leave blank to auto-create per workspace
+                    </span>
+                  </summary>
+                  <div className="mt-4 space-y-4">
+                    {step.advancedFields.map((adv) => (
+                      <div key={adv.key} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label
+                            htmlFor={`wizard-${adv.key}`}
+                            className="text-xs font-medium text-foreground"
+                          >
+                            {adv.title}
+                          </Label>
+                          <div className="flex items-center gap-1.5">
+                            <Code className="text-[10.5px]">{adv.key}</Code>
+                            <Badge variant="secondary" className="text-[10px] font-medium">
+                              optional
+                            </Badge>
+                          </div>
+                        </div>
+                        <Input
+                          id={`wizard-${adv.key}`}
+                          type="text"
+                          value={draft[adv.key] ?? ""}
+                          onChange={(e) => updateValue(adv.key, e.target.value)}
+                          autoComplete="off"
+                          placeholder={adv.placeholder}
+                          className="h-9 font-mono text-[12px]"
+                        />
+                        <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                          {adv.what}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
 
               {/* Practical guidance card */}
               <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-2xs">
