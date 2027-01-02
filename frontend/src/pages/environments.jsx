@@ -325,7 +325,7 @@ export function EnvironmentPage({
         <Section title="Integrations">
           {integrations.length === 0 ? (
             <Empty icon={Plug}>
-              No integration values yet (configure GlitchTip on the central to get a
+              No integration values yet (configure Sentry on the central to get a
               per-environment DSN).
             </Empty>
           ) : (
