@@ -5,6 +5,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"sort"
@@ -443,9 +444,14 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		resourceViews = append(resourceViews, view)
 	}
 	ctx := r.Context()
+	ownsNS, nsErr := h.q.EnvironmentOwnsNamespace(ctx, env.ID)
+	if nsErr != nil {
+		log.Printf("namespace ownership lookup %s/%s/%s: %v", wsName, appName, envName, nsErr)
+		ownsNS = false
+	}
 	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
 	metricViews := make([]MetricView, 0)
-	if can(r, rbac.ProjectMetricsRead) {
+	if can(r, rbac.ProjectMetricsRead) && ownsNS {
 		metricViews = h.environmentMetrics(ctx, ws.Cluster, wsName, appName, envName, env.Namespace)
 	}
 	variableViews := make([]VariableView, 0)
@@ -455,7 +461,7 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 			serverError(w, err)
 			return
 		}
-		secretsView = h.environmentSecrets(ctx, ws.Cluster, env.Namespace, app, deploys, resourceViews, variableViews, integrationViews)
+		secretsView = h.environmentSecrets(ctx, ws.Cluster, env.Namespace, app, deploys, resourceViews, variableViews, integrationViews, ownsNS)
 	} else {
 		integrationViews = []IntegrationView{} // injected values are variables too
 		if !can(r, rbac.ProjectDataBrowse) {
@@ -471,7 +477,10 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	health := h.healthViewFor(r, ws.Cluster, env.Namespace)
+	health := HealthView{Error: store.ErrNamespaceOwned.Error()}
+	if ownsNS {
+		health = h.healthViewFor(r, ws.Cluster, env.Namespace)
+	}
 	nsConflict, nsConflicts := h.namespaceConflictViews(ctx, ws, env)
 	h.renderPage(r, w, "EnvironmentPage", appName+" · "+envName, "workspaces", false, httpx.Props{
 		"namespaceConflict":  nsConflict,
@@ -496,7 +505,7 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 // links the latest deployed commit. The latest live cluster snapshot (via the
 // agent) is attached too. A recipe load failure is reported in the card
 // instead of breaking the environment page.
-func (h *Handler) environmentSecrets(ctx context.Context, cluster, namespace string, app store.App, deploys []store.Deploy, resources []ResourceView, variables []VariableView, integrations []IntegrationView) SecretsView {
+func (h *Handler) environmentSecrets(ctx context.Context, cluster, namespace string, app store.App, deploys []store.Deploy, resources []ResourceView, variables []VariableView, integrations []IntegrationView, ownsNS bool) SecretsView {
 	view := SecretsView{Repo: app.Repo}
 	injected := map[string]bool{}
 	for _, r := range resources {
@@ -528,7 +537,9 @@ func (h *Handler) environmentSecrets(ctx context.Context, cluster, namespace str
 	sort.Strings(keys)
 	view.InjectedKeys = keys
 
-	if row, ok, err := h.cmds.LatestForNamespace(ctx, cluster, agentrpc.KindSecrets, namespace); err != nil {
+	if !ownsNS {
+		view.LiveError = store.ErrNamespaceOwned.Error()
+	} else if row, ok, err := h.cmds.LatestForNamespace(ctx, cluster, agentrpc.KindSecrets, namespace); err != nil {
 		view.LiveError = err.Error()
 	} else if ok {
 		view.LiveUpdated = timeAgo(row.CompletedAt)
@@ -814,17 +825,29 @@ func (h *Handler) namespaceConflictViews(ctx context.Context, ws store.Workspace
 		log.Printf("namespace conflicts: %v", err)
 		return "", []string{}
 	}
+	subject := rbac.SubjectFrom(ctx)
+	envNS := store.NormalizeNamespace(env.Namespace)
 	list := []string{}
+	hidden := 0
 	for _, c := range conflicts {
-		if c.Cluster != ws.Cluster || c.Namespace != env.Namespace {
+		if c.Cluster != ws.Cluster || store.NormalizeNamespace(c.Namespace) != envNS {
 			continue
 		}
 		if c.EnvironmentID == env.ID {
-			return "Namespace " + env.Namespace + " belongs to another workspace on this cluster, so deploys of this environment are refused. Move it to a different namespace.", list
+			return "Namespace " + env.Namespace + " belongs to another workspace on this cluster, so deploys and live cluster reads for this environment are refused. Delete and recreate this environment in a different namespace.", list
 		}
-		if c.OwnerWorkspaceName == ws.Name {
-			list = append(list, c.WorkspaceName+"/"+c.AppName+"/"+c.EnvironmentName)
+		if c.OwnerWorkspaceID == ws.ID {
+			if subject.SuperAdmin || subject.SeesWorkspace(c.WorkspaceID) {
+				list = append(list, c.WorkspaceName+"/"+c.AppName+"/"+c.EnvironmentName)
+			} else {
+				hidden++
+			}
 		}
+	}
+	if hidden == 1 {
+		list = append(list, "1 other environment in another workspace")
+	} else if hidden > 1 {
+		list = append(list, fmt.Sprintf("%d other environments in other workspaces", hidden))
 	}
 	return "", list
 }

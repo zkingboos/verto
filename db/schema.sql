@@ -406,7 +406,7 @@ CREATE INDEX backup_runs_started_idx ON backup_runs (started_at DESC);
 CREATE TABLE namespace_owners (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     cluster      text NOT NULL,
-    namespace    text NOT NULL,
+    namespace    text NOT NULL CHECK (namespace = lower(btrim(namespace)) AND namespace <> ''),
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     created_at   timestamptz NOT NULL DEFAULT now(),
     UNIQUE (cluster, namespace)

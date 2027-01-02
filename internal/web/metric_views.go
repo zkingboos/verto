@@ -18,6 +18,9 @@ func (h *Handler) metricDetail(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
+	if !h.requireNamespaceOwnership(w, r, env) {
+		return
+	}
 	queries := metrics.DefaultQueries(env.Namespace)
 	q, ok := metrics.FindQuery(queries, chi.URLParam(r, "key"))
 	if !ok {

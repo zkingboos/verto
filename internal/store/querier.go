@@ -13,6 +13,8 @@ import (
 type Querier interface {
 	AcceptInvitation(ctx context.Context, arg AcceptInvitationParams) error
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
+	// Backfill namespace ownership after restoring a pre-0022 backup archive.
+	BackfillNamespaceOwners(ctx context.Context) error
 	// First workspace to use a namespace owns it; a no-op when already owned.
 	ClaimNamespace(ctx context.Context, arg ClaimNamespaceParams) error
 	ClaimNextAgentCommand(ctx context.Context, cluster string) (AgentCommand, error)
@@ -116,6 +118,8 @@ type Querier interface {
 	InsertSettingIfAbsent(ctx context.Context, arg InsertSettingIfAbsentParams) error
 	// First-access restore is only possible while this is false.
 	IsInstanceInitialized(ctx context.Context) (bool, error)
+	// Non-leaking check usable by RLS-scoped verto_tenant connections.
+	IsNamespaceAvailable(ctx context.Context, arg IsNamespaceAvailableParams) (bool, error)
 	// Verto-native access (ForwardAuth) hostname resolution.
 	// Candidate environments for a public hostname: those owning it as a custom
 	// domain, plus every environment under a base domain the host belongs to. The

@@ -11,9 +11,24 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const backfillNamespaceOwners = `-- name: BackfillNamespaceOwners :exec
+INSERT INTO namespace_owners (cluster, namespace, workspace_id, created_at)
+SELECT DISTINCT ON (w.cluster, lower(btrim(e.namespace))) w.cluster, lower(btrim(e.namespace)), e.workspace_id, e.created_at
+FROM environments e
+JOIN workspaces w ON w.id = e.workspace_id
+ORDER BY w.cluster, lower(btrim(e.namespace)), e.created_at, e.id
+ON CONFLICT (cluster, namespace) DO NOTHING
+`
+
+// Backfill namespace ownership after restoring a pre-0022 backup archive.
+func (q *Queries) BackfillNamespaceOwners(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, backfillNamespaceOwners)
+	return err
+}
+
 const claimNamespace = `-- name: ClaimNamespace :exec
 INSERT INTO namespace_owners (cluster, namespace, workspace_id)
-VALUES ($1, $2, $3)
+VALUES ($1::text, lower(btrim($2::text)), $3::uuid)
 ON CONFLICT (cluster, namespace) DO NOTHING
 `
 
@@ -31,10 +46,10 @@ func (q *Queries) ClaimNamespace(ctx context.Context, arg ClaimNamespaceParams) 
 
 const getEnvironmentNamespaceOwner = `-- name: GetEnvironmentNamespaceOwner :one
 SELECT e.workspace_id AS env_workspace_id, o.workspace_id AS owner_workspace_id,
-       ow.name AS owner_workspace_name, e.namespace, w.cluster
+       ow.name AS owner_workspace_name, lower(btrim(e.namespace))::text AS namespace, w.cluster
 FROM environments e
 JOIN workspaces w ON w.id = e.workspace_id
-LEFT JOIN namespace_owners o ON o.cluster = w.cluster AND o.namespace = e.namespace
+LEFT JOIN namespace_owners o ON o.cluster = w.cluster AND o.namespace = lower(btrim(e.namespace))
 LEFT JOIN workspaces ow ON ow.id = o.workspace_id
 WHERE e.id = $1
 `
@@ -66,7 +81,7 @@ const getNamespaceOwner = `-- name: GetNamespaceOwner :one
 SELECT o.cluster, o.namespace, o.workspace_id, w.name AS workspace_name, o.created_at
 FROM namespace_owners o
 JOIN workspaces w ON w.id = o.workspace_id
-WHERE o.cluster = $1 AND o.namespace = $2
+WHERE o.cluster = $1::text AND o.namespace = lower(btrim($2::text))
 `
 
 type GetNamespaceOwnerParams struct {
@@ -95,26 +110,50 @@ func (q *Queries) GetNamespaceOwner(ctx context.Context, arg GetNamespaceOwnerPa
 	return i, err
 }
 
+const isNamespaceAvailable = `-- name: IsNamespaceAvailable :one
+SELECT verto_namespace_available(
+    $1::text,
+    $2::text,
+    $3::uuid
+)::bool AS available
+`
+
+type IsNamespaceAvailableParams struct {
+	Cluster     string
+	Namespace   string
+	WorkspaceID pgtype.UUID
+}
+
+// Non-leaking check usable by RLS-scoped verto_tenant connections.
+func (q *Queries) IsNamespaceAvailable(ctx context.Context, arg IsNamespaceAvailableParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isNamespaceAvailable, arg.Cluster, arg.Namespace, arg.WorkspaceID)
+	var available bool
+	err := row.Scan(&available)
+	return available, err
+}
+
 const listNamespaceConflicts = `-- name: ListNamespaceConflicts :many
 SELECT e.id AS environment_id, e.name AS environment_name, a.name AS app_name,
-       w.name AS workspace_name, w.cluster, e.namespace,
-       ow.name AS owner_workspace_name, e.created_at
+       e.workspace_id, w.name AS workspace_name, w.cluster, e.namespace,
+       o.workspace_id AS owner_workspace_id, ow.name AS owner_workspace_name, e.created_at
 FROM environments e
 JOIN apps a ON a.id = e.app_id
 JOIN workspaces w ON w.id = e.workspace_id
-JOIN namespace_owners o ON o.cluster = w.cluster AND o.namespace = e.namespace
+JOIN namespace_owners o ON o.cluster = w.cluster AND o.namespace = lower(btrim(e.namespace))
 JOIN workspaces ow ON ow.id = o.workspace_id
 WHERE o.workspace_id <> e.workspace_id
-ORDER BY w.cluster, e.namespace, e.created_at
+ORDER BY w.cluster, lower(btrim(e.namespace)), e.created_at
 `
 
 type ListNamespaceConflictsRow struct {
 	EnvironmentID      pgtype.UUID
 	EnvironmentName    string
 	AppName            string
+	WorkspaceID        pgtype.UUID
 	WorkspaceName      string
 	Cluster            string
 	Namespace          string
+	OwnerWorkspaceID   pgtype.UUID
 	OwnerWorkspaceName string
 	CreatedAt          pgtype.Timestamptz
 }
@@ -134,9 +173,11 @@ func (q *Queries) ListNamespaceConflicts(ctx context.Context) ([]ListNamespaceCo
 			&i.EnvironmentID,
 			&i.EnvironmentName,
 			&i.AppName,
+			&i.WorkspaceID,
 			&i.WorkspaceName,
 			&i.Cluster,
 			&i.Namespace,
+			&i.OwnerWorkspaceID,
 			&i.OwnerWorkspaceName,
 			&i.CreatedAt,
 		); err != nil {

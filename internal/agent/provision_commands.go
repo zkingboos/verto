@@ -383,7 +383,7 @@ func (a *Agent) syncRegistrySecret(ctx context.Context, p agentrpc.SyncRegistryS
 		return agentrpc.SyncRegistrySecretResult{}, err
 	}
 	if !a.cfg.DryRun {
-		if err := a.ensureNamespace(ctx, ns, ""); err != nil {
+		if err := a.ensurePlainNamespace(ctx, ns); err != nil {
 			return agentrpc.SyncRegistrySecretResult{}, err
 		}
 		if err := a.applyManifest(ctx, ns, manifest); err != nil {
