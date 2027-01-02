@@ -12,7 +12,7 @@ import (
 )
 
 const getAccessPolicyForEnvironment = `-- name: GetAccessPolicyForEnvironment :one
-SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at
+SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission
 FROM access_policies WHERE environment_id = $1
 `
 
@@ -30,6 +30,7 @@ func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, environment
 		&i.PolicyID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequiredPermission,
 	)
 	return i, err
 }
@@ -93,25 +94,27 @@ func (q *Queries) ListEnvironmentIntegrationsForEnvironment(ctx context.Context,
 }
 
 const upsertAccessPolicy = `-- name: UpsertAccessPolicy :one
-INSERT INTO access_policies (environment_id, provider, allowed_emails, app_id, aud, policy_id)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO access_policies (environment_id, provider, allowed_emails, app_id, aud, policy_id, required_permission)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (environment_id) DO UPDATE
 SET provider = EXCLUDED.provider,
     allowed_emails = EXCLUDED.allowed_emails,
     app_id = EXCLUDED.app_id,
     aud = EXCLUDED.aud,
     policy_id = EXCLUDED.policy_id,
+    required_permission = EXCLUDED.required_permission,
     updated_at = now()
-RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission
 `
 
 type UpsertAccessPolicyParams struct {
-	EnvironmentID pgtype.UUID
-	Provider      string
-	AllowedEmails string
-	AppID         string
-	Aud           string
-	PolicyID      string
+	EnvironmentID      pgtype.UUID
+	Provider           string
+	AllowedEmails      string
+	AppID              string
+	Aud                string
+	PolicyID           string
+	RequiredPermission string
 }
 
 func (q *Queries) UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error) {
@@ -122,6 +125,7 @@ func (q *Queries) UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicy
 		arg.AppID,
 		arg.Aud,
 		arg.PolicyID,
+		arg.RequiredPermission,
 	)
 	var i AccessPolicy
 	err := row.Scan(
@@ -135,6 +139,7 @@ func (q *Queries) UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicy
 		&i.PolicyID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RequiredPermission,
 	)
 	return i, err
 }

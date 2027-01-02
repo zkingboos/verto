@@ -8,6 +8,7 @@ import {
   ChartLine,
   Database,
   GitBranch,
+  Globe,
   KeyRound,
   Play,
   Plus,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Rocket,
   Shield,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
@@ -31,11 +33,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Actions,
   Badge,
   ButtonLink,
+  ChoiceCard,
   Code,
+  CodeBlock,
   Dot,
   Empty,
   Field,
@@ -45,11 +50,13 @@ import {
   SelectBox,
   Sub,
   WarnBanner,
+  useCan,
 } from "../components";
 import { phaseTone, stateTone } from "../utils";
 
 export function AppPage({ wsName, appName, repo, envs = [] }) {
   const base = "/workspaces/" + wsName + "/apps/" + appName;
+  const can = useCan();
   return (
     <Layout>
       <PageBreadcrumb
@@ -70,12 +77,14 @@ export function AppPage({ wsName, appName, repo, envs = [] }) {
             <GitBranch className="size-3.5" />
             repo {repo}
           </CardDescription>
-          <CardAction>
-            <ButtonLink href={base + "/tokens"} variant="outline" size="sm">
-              <KeyRound />
-              Deploy tokens
-            </ButtonLink>
-          </CardAction>
+          {can["project:tokens_manage"] ? (
+            <CardAction>
+              <ButtonLink href={base + "/tokens"} variant="outline" size="sm">
+                <KeyRound />
+                Deploy tokens
+              </ButtonLink>
+            </CardAction>
+          ) : null}
         </CardHeader>
       </Card>
 
@@ -124,15 +133,17 @@ export function AppPage({ wsName, appName, repo, envs = [] }) {
               </Card>
             </Link>
           ))}
-          <Link
-            href={base + "/environments/new"}
-            className="group flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
-              <Plus className="size-4" />
-            </span>
-            Add environment
-          </Link>
+          {can["project:update"] ? (
+            <Link
+              href={base + "/environments/new"}
+              className="group flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
+                <Plus className="size-4" />
+              </span>
+              Add environment
+            </Link>
+          ) : null}
         </div>
       </Section>
     </Layout>
@@ -319,6 +330,7 @@ export function EnvironmentPage({
   const [deployImage, setDeployImage] = useState("");
   const [editingBinding, setEditingBinding] = useState(false);
 
+  const can = useCan();
   return (
     <Layout>
       <PageBreadcrumb
@@ -338,18 +350,20 @@ export function EnvironmentPage({
             {env.Branch}
           </Badge>
         ) : null}
-        <Button
-          type="button"
-          size="sm"
-          className="ml-auto"
-          onClick={() => {
-            setDeployRef(env.Branch || "main");
-            setDeployOpen((v) => !v);
-          }}
-        >
-          <Rocket />
-          Deploy now
-        </Button>
+        {can["project:deploy_trigger"] ? (
+          <Button
+            type="button"
+            size="sm"
+            className="ml-auto"
+            onClick={() => {
+              setDeployRef(env.Branch || "main");
+              setDeployOpen((v) => !v);
+            }}
+          >
+            <Rocket />
+            Deploy now
+          </Button>
+        ) : null}
       </PageBreadcrumb>
 
       <div className="space-y-4">
@@ -446,14 +460,16 @@ export function EnvironmentPage({
           title="Branch & image binding"
           description="Bind a Git branch for zero-config keyless OIDC deploys and an optional container image template."
           action={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setEditingBinding((v) => !v)}
-            >
-              {editingBinding ? "Cancel" : "Edit binding"}
-            </Button>
+            can["project:update"] ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setEditingBinding((v) => !v)}
+              >
+                {editingBinding ? "Cancel" : "Edit binding"}
+              </Button>
+            ) : null
           }
         >
           {editingBinding ? (
@@ -537,8 +553,11 @@ export function EnvironmentPage({
           )}
         </Section>
 
-        <GitHubActionsSection envBase={envBase} branch={env.Branch} />
+        {can["project:deploys_read"] ? (
+          <GitHubActionsSection envBase={envBase} branch={env.Branch} />
+        ) : null}
         <Section
+          hidden={!(can["project:env_vars_read"] || can["project:data_browse"])}
           title="Provisioned data"
           description={
             <>
@@ -576,7 +595,7 @@ export function EnvironmentPage({
                       {res.Ref}
                     </TableCell>
                     <TableCell className="text-right">
-                      {res.BrowseURL ? (
+                      {res.BrowseURL && can["project:data_browse"] ? (
                         <Button asChild variant="ghost" size="xs">
                           <Link href={res.BrowseURL}>
                             browse
@@ -595,10 +614,12 @@ export function EnvironmentPage({
         <Section
           title="Domains"
           action={
-            <ButtonLink href={envBase + "/domains/new"} variant="outline" size="sm">
-              <Plus />
-              Add domain
-            </ButtonLink>
+            can["project:domains_manage"] ? (
+              <ButtonLink href={envBase + "/domains/new"} variant="outline" size="sm">
+                <Plus />
+                Add domain
+              </ButtonLink>
+            ) : null
           }
         >
           <Table>
@@ -628,9 +649,11 @@ export function EnvironmentPage({
                   </TableCell>
                   <TableCell className="font-mono text-xs">{d.Path}</TableCell>
                   <TableCell className="text-right">
-                    <Button asChild variant="ghost" size="xs" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
-                      <Link href={envBase + "/domains/" + d.ID + "/delete"}>remove</Link>
-                    </Button>
+                    {can["project:domains_manage"] ? (
+                      <Button asChild variant="ghost" size="xs" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+                        <Link href={envBase + "/domains/" + d.ID + "/delete"}>remove</Link>
+                      </Button>
+                    ) : null}
                   </TableCell>
                 </TableRow>
               ))}
@@ -648,10 +671,12 @@ export function EnvironmentPage({
         <Section
           title="Access"
           action={
-            <ButtonLink href={envBase + "/access"} variant="outline" size="sm">
-              <Shield />
-              Configure access
-            </ButtonLink>
+            can["project:update"] ? (
+              <ButtonLink href={envBase + "/access"} variant="outline" size="sm">
+                <Shield />
+                Configure access
+              </ButtonLink>
+            ) : null
           }
         >
           <Table>
@@ -668,10 +693,18 @@ export function EnvironmentPage({
                 <TableCell className="font-mono text-xs text-muted-foreground">provider</TableCell>
                 <TableCell>
                   <Badge variant="outline" className="font-mono text-[11px]">
-                    {a.Provider}
+                    {ACCESS_LABELS[a.Provider] || a.Provider}
                   </Badge>
                 </TableCell>
               </TableRow>
+              {a.Provider === "verto_access" ? (
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">requires</TableCell>
+                  <TableCell>
+                    <Code>{a.RequiredPermission}</Code>
+                  </TableCell>
+                </TableRow>
+              ) : null}
               {a.AllowedEmails ? (
                 <TableRow>
                   <TableCell className="font-mono text-xs text-muted-foreground">allowed</TableCell>
@@ -691,7 +724,7 @@ export function EnvironmentPage({
           ) : null}
         </Section>
 
-        <Section title="Integrations">
+        <Section hidden={!can["project:env_vars_read"]} title="Integrations">
           {integrations.length === 0 ? (
             <Empty icon={Plug}>
               No integration values yet (configure Sentry on the central to get a
@@ -735,7 +768,7 @@ export function EnvironmentPage({
           )}
         </Section>
 
-        <Section title="Variables">
+        <Section hidden={!(can["project:env_vars_read"] || can["project:env_vars_write"])} title="Variables">
           {variables.length === 0 ? (
             <Empty icon={KeyRound}>No variables for this environment yet.</Empty>
           ) : (
@@ -774,42 +807,46 @@ export function EnvironmentPage({
                     </TableCell>
                     <TableCell className="text-muted-foreground">{v.Updated}</TableCell>
                     <TableCell className="text-right">
-                      <form method="post" action={envBase + "/variables/delete"} className="inline">
-                        <input type="hidden" name="key" value={v.Key} />
-                        <Button
-                          type="submit"
-                          variant="ghost"
-                          size="xs"
-                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 />
-                          Delete
-                        </Button>
-                      </form>
+                      {can["project:env_vars_write"] ? (
+                        <form method="post" action={envBase + "/variables/delete"} className="inline">
+                          <input type="hidden" name="key" value={v.Key} />
+                          <Button
+                            type="submit"
+                            variant="ghost"
+                            size="xs"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 />
+                            Delete
+                          </Button>
+                        </form>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           )}
-          <form
-            method="post"
-            action={envBase + "/variables"}
-            className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-end"
-          >
-            <Field label="Key" htmlFor="var-key">
-              <Input id="var-key" name="key" placeholder="LOG_LEVEL" autoComplete="off" required />
-            </Field>
-            <Field label="Value" htmlFor="var-value">
-              <Input
-                id="var-value"
-                name="value"
-                placeholder="info or %VERTO_DATABASE%"
-                autoComplete="off"
-              />
-            </Field>
-            <Button type="submit">Save variable</Button>
-          </form>
+          {can["project:env_vars_write"] ? (
+            <form
+              method="post"
+              action={envBase + "/variables"}
+              className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-end"
+            >
+              <Field label="Key" htmlFor="var-key">
+                <Input id="var-key" name="key" placeholder="LOG_LEVEL" autoComplete="off" required />
+              </Field>
+              <Field label="Value" htmlFor="var-value">
+                <Input
+                  id="var-value"
+                  name="value"
+                  placeholder="info or %VERTO_DATABASE%"
+                  autoComplete="off"
+                />
+              </Field>
+              <Button type="submit">Save variable</Button>
+            </form>
+          ) : null}
           <div className="mt-3">
             <Sub>
               Variables are injected into the <Code>verto-managed</Code> Secret at deploy time.{" "}
@@ -823,14 +860,17 @@ export function EnvironmentPage({
         </Section>
 
         <Section
+          hidden={!(can["project:pods_read"] || can["project:pod_logs_read"])}
           title="Health"
           action={
-            <form method="post" action={envBase + "/health/refresh"}>
-              <Button type="submit" variant="outline" size="sm">
-                <RefreshCw />
-                Refresh health
-              </Button>
-            </form>
+            can["project:pods_read"] ? (
+              <form method="post" action={envBase + "/health/refresh"}>
+                <Button type="submit" variant="outline" size="sm">
+                  <RefreshCw />
+                  Refresh health
+                </Button>
+              </form>
+            ) : null
           }
         >
           {!h.AgentOnline ? (
@@ -844,8 +884,9 @@ export function EnvironmentPage({
             <Sub className="text-destructive">health error: {h.Error}</Sub>
           ) : !h.HasData ? (
             <Empty icon={Activity}>
-              No health snapshot yet — click Refresh health to read pods, restarts and events via
-              the agent.
+              {can["project:pods_read"]
+                ? "No health snapshot yet — click Refresh health to read pods, restarts and events via the agent."
+                : "No pods reported yet. They appear here after someone refreshes the health snapshot."}
             </Empty>
           ) : (
             <>
@@ -869,13 +910,20 @@ export function EnvironmentPage({
                     {h.Pods.map((p) => (
                       <TableRow key={p.Name}>
                         <TableCell>
-                          <Link
-                            href={envBase + "/pods/" + p.Name}
-                            className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-primary underline-offset-4 hover:underline"
-                          >
-                            <Dot tone={phaseTone(p.Phase)} />
-                            {p.Name}
-                          </Link>
+                          {can["project:pod_logs_read"] ? (
+                            <Link
+                              href={envBase + "/pods/" + p.Name}
+                              className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-primary underline-offset-4 hover:underline"
+                            >
+                              <Dot tone={phaseTone(p.Phase)} />
+                              {p.Name}
+                            </Link>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                              <Dot tone={phaseTone(p.Phase)} />
+                              {p.Name}
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell>{p.Phase}</TableCell>
                         <TableCell>{p.Ready}</TableCell>
@@ -952,7 +1000,7 @@ export function EnvironmentPage({
           </div>
         </Section>
 
-        <Section title="Secrets">
+        <Section hidden={!can["project:env_vars_read"]} title="Secrets">
           {s.Error ? (
             <Sub>{s.Error}</Sub>
           ) : (
@@ -1090,7 +1138,7 @@ export function EnvironmentPage({
           </div>
         </Section>
 
-        <Section title="Metrics">
+        <Section hidden={!can["project:metrics_read"]} title="Metrics">
           {metricViews.length === 0 ? (
             <Empty icon={ChartLine}>
               Metrics are not configured (set <Code>VERTO_VM_URL</Code> on the central to query
@@ -1163,7 +1211,7 @@ export function EnvironmentPage({
           )}
         </Section>
 
-        <Section title="Deploys">
+        <Section hidden={!can["project:deploys_read"]} title="Deploys">
           {deploys.length === 0 ? (
             <Empty>No deploys for this environment yet.</Empty>
           ) : (
@@ -1204,22 +1252,24 @@ export function EnvironmentPage({
           )}
         </Section>
 
-        <Card className="ring-destructive/25">
-          <CardHeader>
-            <CardTitle className="text-destructive">Remove environment</CardTitle>
-            <CardDescription>
-              Removing this environment deletes its provisioned data (Postgres database+role after a
-              prior backup, Redis ACL user, Garage/S3 bucket+key), variables, domains, integration
-              records and deploy history.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ButtonLink href={envBase + "/delete"} variant="destructive" size="sm">
-              <Trash2 />
-              Remove environment…
-            </ButtonLink>
-          </CardContent>
-        </Card>
+        {can["project:delete"] ? (
+          <Card className="ring-destructive/25">
+            <CardHeader>
+              <CardTitle className="text-destructive">Remove environment</CardTitle>
+              <CardDescription>
+                Removing this environment deletes its provisioned data (Postgres database+role after a
+                prior backup, Redis ACL user, Garage/S3 bucket+key), variables, domains, integration
+                records and deploy history.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ButtonLink href={envBase + "/delete"} variant="destructive" size="sm">
+                <Trash2 />
+                Remove environment…
+              </ButtonLink>
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
     </Layout>
   );
@@ -1615,91 +1665,153 @@ export function ConfirmEnvironment({
   );
 }
 
-export function AccessForm({ wsName, appName, envName, cur }) {
+const ACCESS_LABELS = {
+  public: "public",
+  verto_access: "Verto Access (GitHub + RBAC)",
+  otp: "one-time PIN by email (Cloudflare Access)",
+  github: "GitHub login (Cloudflare Access)",
+  google: "Google login (Cloudflare Access)",
+};
+
+export function AccessForm({ wsName, appName, envName, cur, permissions = [] }) {
   const c = cur || {};
-  const selected = c.Provider === "" || !c.Provider ? "public" : c.Provider;
+  const current = c.Provider || "public";
+  const isCloudflare = !["public", "verto_access"].includes(current);
+  const [mode, setMode] = useState(isCloudflare ? "cloudflare" : current);
+  const [cfProvider, setCfProvider] = useState(isCloudflare ? current : "otp");
+  const envBase = "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName;
+  const snippets = c.Snippets || [];
   return (
     <Layout>
-      <PageBreadcrumb
-        items={[
-          {
-            label: appName + " · " + envName,
-            href: "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName,
-          },
-        ]}
-        current="Access"
-      />
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle>Access protection</CardTitle>
-          <CardDescription>
-            Hostname <Code>{c.Hostname}</Code>. This manages the Cloudflare Access application and
-            allow policy for the environment.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            method="post"
-            action={
-              "/workspaces/" +
-              wsName +
-              "/apps/" +
-              appName +
-              "/environments/" +
-              envName +
-              "/access/preview"
-            }
-            className="grid gap-4"
-          >
-            <Field
-              label="Provider"
-              htmlFor="provider"
-              hint={
-                !c.CloudflareEnabled ? (
-                  <>
-                    Cloudflare Access is not configured on the central (set{" "}
-                    <Code>VERTO_CF_API_TOKEN</Code> and <Code>VERTO_CF_ACCOUNT_ID</Code>); only{" "}
-                    <b>public</b> can be saved.
-                  </>
-                ) : null
-              }
-            >
-              <SelectBox
-                id="provider"
-                name="provider"
-                defaultValue={selected}
-                options={[
-                  { value: "public", label: "public (no Access protection)" },
-                  { value: "otp", label: "one-time PIN by email (Cloudflare Access)" },
-                  { value: "github", label: "GitHub login (Cloudflare Access)" },
-                  { value: "google", label: "Google login (Cloudflare Access)" },
-                ]}
-              />
-            </Field>
-            <Field
-              label="Allowed emails / domains"
-              htmlFor="allowed_emails"
-              hint={
+      <PageBreadcrumb items={[{ label: appName + " · " + envName, href: envBase }]} current="Access" />
+      <div className="grid max-w-3xl gap-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Access mode</CardTitle>
+            <CardDescription>
+              Who can open <Code>{c.Hostname}</Code>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form method="post" action={envBase + "/access/preview"} className="grid gap-4">
+              <input type="hidden" name="provider" value={mode === "cloudflare" ? cfProvider : mode} />
+              <div className="grid gap-2" role="radiogroup" aria-label="Access mode">
+                <ChoiceCard name="mode" value="public" checked={mode === "public"} onChange={setMode} icon={Globe} title="Public">
+                  Anyone with the address can open it.
+                </ChoiceCard>
+                <ChoiceCard
+                  name="mode"
+                  value="verto_access"
+                  checked={mode === "verto_access"}
+                  onChange={setMode}
+                  icon={ShieldCheck}
+                  title="Verto Access (GitHub + RBAC)"
+                  disabled={!c.VertoEnabled && mode !== "verto_access"}
+                >
+                  {c.VertoEnabled
+                    ? "Visitors sign in with GitHub and need a permission on this project. Your reverse proxy asks Verto about every request."
+                    : "Needs GitHub sign-in and a public URL on this Verto instance."}
+                </ChoiceCard>
+                <ChoiceCard
+                  name="mode"
+                  value="cloudflare"
+                  checked={mode === "cloudflare"}
+                  onChange={setMode}
+                  icon={Shield}
+                  title="Cloudflare Access"
+                  disabled={!c.CloudflareEnabled && mode !== "cloudflare"}
+                >
+                  {c.CloudflareEnabled
+                    ? "Cloudflare checks visitors at its edge, by email or identity provider."
+                    : "Cloudflare Access is not configured. Add it under Integrations."}
+                </ChoiceCard>
+              </div>
+
+              {mode === "verto_access" ? (
+                <Field
+                  label="Required permission"
+                  htmlFor="required_permission"
+                  hint="Visitors need it on this project. “View project” suits most environments."
+                >
+                  <SelectBox
+                    id="required_permission"
+                    name="required_permission"
+                    defaultValue={c.RequiredPermission || "project:read"}
+                    options={permissions.map((p) => ({ value: p.key, label: p.label + " (" + p.key + ")" }))}
+                  />
+                </Field>
+              ) : null}
+
+              {mode === "cloudflare" ? (
                 <>
-                  Comma-separated emails and domains (<Code>@example.com</Code> allows the whole
-                  domain). Required for non-public providers.
+                  <Field label="Sign-in method" htmlFor="cf_provider">
+                    <SelectBox
+                      id="cf_provider"
+                      value={cfProvider}
+                      onValueChange={setCfProvider}
+                      options={[
+                        { value: "otp", label: "One-time PIN by email" },
+                        { value: "github", label: "GitHub login" },
+                        { value: "google", label: "Google login" },
+                      ]}
+                    />
+                  </Field>
+                  <Field
+                    label="Allowed emails / domains"
+                    htmlFor="allowed_emails"
+                    hint={
+                      <>
+                        Comma-separated emails and domains (<Code>@example.com</Code> allows the whole
+                        domain).
+                      </>
+                    }
+                  >
+                    <Input
+                      id="allowed_emails"
+                      name="allowed_emails"
+                      defaultValue={c.AllowedEmails || ""}
+                      placeholder="alice@example.com, @example.com"
+                      autoComplete="off"
+                      required
+                    />
+                  </Field>
                 </>
-              }
-            >
-              <Input
-                id="allowed_emails"
-                name="allowed_emails"
-                defaultValue={c.AllowedEmails || ""}
-                placeholder="alice@example.com, @example.com"
-                autoComplete="off"
-              />
-            </Field>
-            <Actions>
-              <Button type="submit">Review</Button>
-            </Actions>
-          </form>
-        </CardContent>
-      </Card>
+              ) : null}
+              <Actions>
+                <Button type="submit">Review</Button>
+              </Actions>
+            </form>
+          </CardContent>
+        </Card>
+
+        {mode === "verto_access" && snippets.length > 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Connect your reverse proxy</CardTitle>
+              <CardDescription>
+                Protection starts once the proxy in front of this environment uses one of these
+                snippets. Until then the environment stays reachable without signing in.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Tabs defaultValue={snippets[0].id}>
+                <TabsList>
+                  {snippets.map((sn) => (
+                    <TabsTrigger key={sn.id} value={sn.id} className="px-3">
+                      {sn.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {snippets.map((sn) => (
+                  <TabsContent key={sn.id} value={sn.id} className="mt-2 min-w-0">
+                    <CodeBlock code={sn.code} hint={sn.hint} />
+                  </TabsContent>
+                ))}
+              </Tabs>
+            </CardContent>
+          </Card>
+        ) : null}
+      </div>
     </Layout>
   );
 }
@@ -1711,6 +1823,7 @@ export function ConfirmAccess({
   provider,
   allowedEmails,
   hostname,
+  requiredPermission = "",
 }) {
   const envBase = "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName;
   return (
@@ -1723,7 +1836,7 @@ export function ConfirmAccess({
         <CardHeader>
           <CardTitle>Confirm access change</CardTitle>
           <CardDescription>
-            This will update the Cloudflare Access application/policy for environment{" "}
+            This will change who can open environment{" "}
             <b className="text-foreground">{envName}</b>:
           </CardDescription>
         </CardHeader>
@@ -1741,9 +1854,17 @@ export function ConfirmAccess({
               <TableRow>
                 <TableCell className="font-mono text-xs text-muted-foreground">provider</TableCell>
                 <TableCell>
-                  <Code>{provider}</Code>
+                  <Code>{ACCESS_LABELS[provider] || provider}</Code>
                 </TableCell>
               </TableRow>
+              {provider === "verto_access" ? (
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">requires</TableCell>
+                  <TableCell>
+                    <Code>{requiredPermission || "project:read"}</Code>
+                  </TableCell>
+                </TableRow>
+              ) : null}
               {allowedEmails ? (
                 <TableRow>
                   <TableCell className="font-mono text-xs text-muted-foreground">allowed</TableCell>
@@ -1757,6 +1878,7 @@ export function ConfirmAccess({
           <form method="post" action={envBase + "/access"}>
             <input type="hidden" name="provider" value={provider} />
             <input type="hidden" name="allowed_emails" value={allowedEmails} />
+            <input type="hidden" name="required_permission" value={requiredPermission} />
             <Actions>
               <Button type="submit">Confirm access change</Button>
               <ButtonLink href={envBase + "/access"} variant="outline">

@@ -18,6 +18,7 @@ import (
 	"github.com/zkingboos/verto/internal/api"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/instance"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -64,7 +65,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 
 	q := store.New(pool)
 	svc := deploy.NewService(q)
-	recipes, err := deploy.NewRecipeSource(cfg)
+	recipes, err := instance.NewRecipeSource(q, cfg)
 	if err != nil {
 		return fmt.Errorf("recipe source: %w", err)
 	}
@@ -76,6 +77,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 90 * time.Second, // > PollHold, so long-poll has room to breathe
 	}
+
+	if err := srv.AnnounceSetup(ctx); err != nil {
+		return fmt.Errorf("instance setup: %w", err)
+	}
+	go srv.RunMaintenance(ctx)
 
 	go func() {
 		<-ctx.Done()

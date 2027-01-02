@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -30,7 +31,12 @@ func (h *Handler) workspaceHealth(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	apps, err := h.q.ListAppsForWorkspace(ctx, wsName)
+	apps, _, err := h.appsWith(ctx, ws, rbac.ProjectRead)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	_, showDeploys, err := h.appsWith(ctx, ws, rbac.ProjectDeploysRead)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -128,6 +134,9 @@ func (h *Handler) workspaceHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, d := range wsDeploys {
+		if !showDeploys[d.AppName] {
+			continue
+		}
 		view.Deploys = append(view.Deploys, WorkspaceDeployView{
 			ID:    deploy.UUIDString(d.ID),
 			SHA:   shortSHA(d.Sha),
@@ -146,6 +155,9 @@ func (h *Handler) workspaceHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, ev := range wsEvents {
+		if !showDeploys[ev.AppName] {
+			continue
+		}
 		view.Events = append(view.Events, WorkspaceEventView{
 			Stage:  ev.Stage,
 			Detail: orDash(ev.Detail),

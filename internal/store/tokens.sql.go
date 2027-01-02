@@ -141,10 +141,15 @@ func (q *Queries) ListDeployTokensForApp(ctx context.Context, appID pgtype.UUID)
 
 const revokeDeployToken = `-- name: RevokeDeployToken :exec
 UPDATE deploy_tokens SET revoked_at = now()
-WHERE id = $1 AND revoked_at IS NULL
+WHERE id = $1 AND app_id = $2 AND revoked_at IS NULL
 `
 
-func (q *Queries) RevokeDeployToken(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, revokeDeployToken, id)
+type RevokeDeployTokenParams struct {
+	ID    pgtype.UUID
+	AppID pgtype.UUID
+}
+
+func (q *Queries) RevokeDeployToken(ctx context.Context, arg RevokeDeployTokenParams) error {
+	_, err := q.db.Exec(ctx, revokeDeployToken, arg.ID, arg.AppID)
 	return err
 }

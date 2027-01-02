@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/oullin/inertia-go/core/inertia"
+	"github.com/zkingboos/verto/internal/rbac"
 )
 
 // Frontend assets are built by Vite from frontend/ and committed under
@@ -97,11 +98,27 @@ func (h *Handler) renderPage(r *http.Request, w http.ResponseWriter, component, 
 	if props == nil {
 		props = httpx.Props{}
 	}
-	census, _ := h.agentCensus(r.Context())
+	subject, res := rbac.SubjectFrom(r.Context()), routeResource(r.Context())
+	// The permissions held on this page's resource let the UI hide controls;
+	// the server enforces them regardless.
+	held := map[string]bool{}
+	for _, p := range rbac.Catalog() {
+		if subject.Can(p.Key, res) {
+			held[p.Key] = true
+		}
+	}
+	props["can"] = held
+	var census AgentCensus
+	if held[rbac.ClusterRead] {
+		census, _ = h.agentCensus(r.Context())
+	}
 	var sidebarWorkspaces []SidebarWorkspace
 	if wsList, err := h.q.ListWorkspaces(r.Context()); err == nil {
 		sidebarWorkspaces = make([]SidebarWorkspace, 0, len(wsList))
 		for _, ws := range wsList {
+			if !subject.SeesWorkspace(ws.ID) {
+				continue
+			}
 			sidebarWorkspaces = append(sidebarWorkspaces, SidebarWorkspace{
 				Name:      ws.Name,
 				Cluster:   ws.Cluster,
@@ -115,7 +132,7 @@ func (h *Handler) renderPage(r *http.Request, w http.ResponseWriter, component, 
 	props["chrome"] = h.chrome(r)
 	props["census"] = census
 	props["sidebarWorkspaces"] = sidebarWorkspaces
-	if curWS := chi.URLParam(r, "workspace"); curWS != "" {
+	if curWS := chi.URLParam(r, "workspace"); curWS != "" && res.WorkspaceID.Valid && subject.SeesWorkspace(res.WorkspaceID) {
 		props["currentWorkspace"] = curWS
 	}
 	ctx := inertia.SetTitle(r.Context(), title+" · Verto")

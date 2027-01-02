@@ -42,9 +42,9 @@ GitHub Actions (build + test + push image)
 
 All configuration is environment variables on the process (central or agent),
 grouped by feature in [`.env.example`](.env.example) with commented defaults —
-use it as the deploy checklist. Nothing is required to boot: unset variables
-disable the matching feature (GitHub login, GitHub recipe source, each
-provisioner, each integration) and the UI says so.
+use it as the deploy checklist. Nothing is required to boot: GitHub sign-in is
+set up in the browser on first access, and unset variables disable the matching
+feature (each provisioner, each integration) and the UI says so.
 
 ## Run the local demo
 
@@ -352,7 +352,8 @@ URL); an unset group simply disables that card in the UI.
 - **Cloudflare Access**: each environment's page has an **Access** card and a
   configure form (preview → confirm) to choose `public` (no protection,
   deletes the Access app), `otp` (Cloudflare one-time PIN), `github` or
-  `google` (requires the matching `VERTO_CF_IDP_*` id). The allow list takes
+  `google` (requires the matching `VERTO_CF_IDP_*` id). For protection without
+  Cloudflare see [Verto Access](#verto-access-protect-an-environment-without-cloudflare). The allow list takes
   comma-separated emails and domains (`alice@example.com, @example.org`). The
   hostname is derived as `<app>-<env>-<cluster>.<workspace base domain>`
   (wildcard prefix stripped). The Cloudflare app id, AUD and policy id are stored on
@@ -376,29 +377,138 @@ and deletes the Cloudflare app/policy, metrics render on the environment page,
 and the claimed deploy job carries `SENTRY_DSN` and resolved
 `%VERTO_SENTRY_DSN%`.
 
+### First access: the onboarding wizard
+
+A new instance sends every visitor to `/onboarding` until it has an
+administrator:
+
+0. **Setup token**: the server prints `SETUP REQUIRED: ... setup token: <token>`
+   to its log at every start until setup is done (`kubectl logs`, `docker logs`,
+   `journalctl`). Every step below needs it, the restore and the first sign-in
+   included, so only someone who operates the server can claim the instance. It
+   is created automatically, shared by all replicas and deleted once the
+   administrator exists.
+1. **Welcome**: set up a new instance, or restore a backup (shown as
+   unavailable until a backup engine is plugged in, see below).
+2. **GitHub sign-in**: public URL and OAuth app, with the callback URL to copy,
+   plus an optional GitHub App for private recipe repositories.
+3. **Administrator**: the first GitHub account to sign in becomes the super
+   admin. The check and the write share one locked transaction, so exactly one
+   account wins, also with several replicas.
+4. **Access policy**: invite only (default) or self-signup.
+
+Settings live in `central_settings`. Environment variables
+([`.env.example`](.env.example)) override them, and secrets are write-only: the
+page only says whether one is saved. `VERTO_AUTH_MODE` is `auto` by default;
+`open` turns authentication off and is meant for local development and tests.
+Instances that predate the wizard keep working: existing users become super
+admins, and an instance without sign-in that already holds data stays open until
+someone completes `/onboarding`.
+
+The restore hook is `api.Server.OnboardingRestore`, an `http.Handler` set before
+`Routes()`. While the instance is unclaimed, and only after the setup token was
+entered, it receives `POST
+/onboarding/restore` as multipart (`backup`, optional `passphrase`) and answers
+with a redirect.
+
 ### GitHub OAuth login for the UI
-
-The browser UI is protected by GitHub OAuth when these are set on the central
-(empty = open UI, dev only):
-
-The client credentials, the HMAC `VERTO_AUTH_SECRET` and the optional
-organization allow list are the **UI: GitHub OAuth login** variables in
-[`.env.example`](.env.example).
 
 - Unauthenticated UI requests redirect to `/login`; **Sign in with GitHub**
   starts the OAuth authorization-code flow (`read:user read:org` scope) with
   a signed, single-use state cookie (10 min TTL).
 - `/oauth/callback` exchanges the code, fetches `/user` and `/user/orgs`, and
-  checks the org allow list (when configured). Allowed users are upserted into
-  `users` and receive an HMAC-signed `verto_session` cookie (7 days, HttpOnly,
-  SameSite=Lax, `Secure` behind HTTPS). The sidebar shows the signed-in login
-  with a **Log out** button (`POST /logout`).
+  checks `VERTO_GITHUB_ALLOWED_ORGS` (when set). That list is an additional
+  gate: an allowed account still needs an invitation in invite-only mode.
+- Accepted users receive an HMAC-signed `verto_session` cookie (7 days,
+  HttpOnly, SameSite=Lax, `Secure` behind HTTPS). Permissions and the account's
+  status are read on every request, so changes apply immediately.
+- State-changing UI requests from another origin are rejected, including from
+  sibling subdomains.
 - `/api/*`, `/healthz` and `/assets/*` stay outside the session middleware;
-  the agent and deploy APIs keep using their Bearer tokens.
-- `TestAuthFlowEndToEnd` covers the full flow (redirect, state CSRF check,
-  token exchange, org allow list, upsert, session cookie, tampered cookie,
-  logout, open-redirect fallback, dev open mode) against a fake GitHub
-  server.
+  the agent and deploy APIs keep using their Bearer tokens. `GET
+  /api/deploy/{id}` tells anonymous callers only the state; the project's deploy
+  token or a session with `project:deploys_read` gets the details.
+- `TestAuthFlowEndToEnd` and `internal/api/first_access_flow_test.go` cover the
+  flow against a fake GitHub server.
+
+### Users and permissions (RBAC)
+
+`/settings/users` invites people by GitHub username and edits their access.
+Permissions come from an explicit catalog (`internal/rbac`) with four trees
+below `*`: `workspace`, `project`, `cluster` and `settings`. A grant applies to
+the whole instance, one workspace or one project, and a parent covers all of its
+children on that scope. A frontend developer with `project:read` and
+`project:pod_logs_read` on one project sees that project and its pod logs;
+everything else answers 403.
+
+- `internal/web/permissions.go` maps every UI route to the permission it needs.
+  A route missing there is denied to everyone but super admins, and
+  `TestEveryRouteIsDeclared` fails.
+- Pages only receive the data the user may read; hiding controls in the browser
+  is a convenience on top.
+- Nobody can grant more than they hold, and the last active super admin cannot
+  be removed or disabled.
+- An invitation belongs to the GitHub account id, so a recycled username cannot
+  claim it. If GitHub cannot confirm the account, no invitation is created.
+
+#### Upgrading: review the promoted users
+
+Migration 0017 makes **every account that ever signed in** a super admin,
+because all of them had full access before. People who have since left are
+included. Review the list right after the upgrade:
+
+1. Sign in and open `/settings/users`. Promoted accounts show **Super admin**;
+   a last sign-in of `—` means they have not signed in since the upgrade.
+2. **Disable** whoever should have no access. It applies to their next request,
+   also for sessions that are still open.
+3. For everyone else who is not an administrator, choose **Remove super admin**,
+   then **Edit access**. Without grants they see nothing.
+
+To review before upgrading, list the accounts and delete the ones that should
+not be promoted (they then need an invitation to come back):
+
+```sql
+SELECT github_id, login, created_at, updated_at FROM users ORDER BY created_at;
+```
+
+### Audit log
+
+`/settings/audit` (permission `settings:audit_read`) lists every POST, PUT,
+PATCH and DELETE, allowed or rejected, with actor, action, resource, status, IP
+and user agent. Reads are ignored unless a handler marks them (Redis and S3
+browsing are marked), and idle agent polls are skipped. Request fields are
+recorded from an allowlist; any other field appears by name with its value
+redacted. Query strings, cookies and other headers are never recorded.
+
+Callers without access (anonymous, unauthorized OIDC tokens, accounts without
+grants) are limited to 10 entries per minute and address and 60 in total per
+replica, without their field names. Entries expire after
+`VERTO_AUDIT_RETENTION_DAYS` (default 180, `0` keeps them forever); those of
+callers without access after at most 30 days.
+
+### Verto Access: protect an environment without Cloudflare
+
+Each environment has an access mode: **Public**, **Verto Access (GitHub +
+RBAC)** or **Cloudflare Access**. With Verto Access the reverse proxy asks `GET
+/api/access/verify` about every request (Traefik ForwardAuth, Nginx
+`auth_request`). The access form shows both snippets, filled in and ready to
+copy. **Protection starts only once the proxy uses one of them.**
+
+| Situation | Answer |
+|---|---|
+| public environment | 200 |
+| signed in with the required permission (default `project:read`) | 200 with `X-Verto-User` |
+| signed in without it, or unknown hostname | 403 |
+| not signed in | 302 to the login, or 401 with `?redirect=off` |
+
+- The proxy must send its own `X-Forwarded-Host`, `-Proto` and `-Uri`; the
+  hostname has to belong to a registered environment.
+- `return_to` only accepts hostnames of environments in this mode, so the login
+  cannot be used as an open redirect.
+- Signing in happens on the central's hostname. A single-use, one-minute, host-bound ticket
+  then sets a cookie valid for that environment only (8 hours); the central's
+  session never reaches a hosted app. Permissions are still checked on every
+  request.
 
 ### GitHub-driven onboarding (realms + repositories)
 
@@ -654,7 +764,11 @@ internal/
   provision/        managed per-environment provisioning (Postgres role/db, Redis ACL user, Garage/S3 bucket+key) + runtime env.js ConfigMap
   integrations/     per-environment Cloudflare Access apps/policies + GlitchTip projects/DSN
   metrics/          VictoriaMetrics / Prometheus query_range client + sparkline
-  auth/             GitHub OAuth flow, org allow list, signed session/state cookies
+  auth/             GitHub OAuth flow, org allow list, signed session/state/access cookies
+  instance/         first-access state, sign-in settings (env over database), registration, first administrator
+  rbac/             permission catalog, scoped grants, parent evaluation
+  audit/            audit middleware and sanitizing
+  access/           Verto Access: hostname resolution, return URL checks, proxy snippets
   web/              Inertia + React UI (Tailwind, built assets embedded): workspaces, apps, environments (health/domains/access/integrations/variables/secrets/metrics/removal/pods/browsers), workspace Health dependency map, clusters, deploy, shared services
   agentrpc/         agent command types + central queue/result helpers
   browser/          built-in PostgreSQL SQL console, Redis key/value and S3 object browsers

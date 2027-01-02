@@ -20,8 +20,8 @@ export function LoginPage({ errorMessage = "", authURL = "/auth/github" }) {
           <div className="grid gap-1.5">
             <CardTitle className="text-xl font-semibold tracking-tight">Sign in to Verto</CardTitle>
             <CardDescription>
-              Use your GitHub account to continue. Access is restricted to members of the configured
-              organizations.
+              Use your GitHub account to continue. An administrator decides who has access to this
+              instance.
             </CardDescription>
           </div>
         </CardHeader>

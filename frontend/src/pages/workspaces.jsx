@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "@inertiajs/react";
+import { Link, usePage } from "@inertiajs/react";
 import {
   Activity,
   ArrowRight,
@@ -39,10 +39,12 @@ import {
   Sub,
   WarnBanner,
   WorkspaceAvatar,
+  useCan,
 } from "../components";
 import { podLogURL, stateTone } from "../utils";
 
 export function WorkspacesPage({ workspaces = [] }) {
+  const canCreate = usePage().props.chrome?.CreateWorkspace;
   return (
     <Layout>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -52,15 +54,19 @@ export function WorkspacesPage({ workspaces = [] }) {
             Group the projects of one company on one cluster.
           </p>
         </div>
-        <ButtonLink href="/workspaces/new" size="sm">
-          <Plus />
-          Add workspace
-        </ButtonLink>
+        {canCreate ? (
+          <ButtonLink href="/workspaces/new" size="sm">
+            <Plus />
+            Add workspace
+          </ButtonLink>
+        ) : null}
       </div>
 
       {workspaces.length === 0 ? (
         <Empty icon={Boxes} className="mb-4">
-          No workspaces yet. Workspaces group the projects of one company on one cluster.
+          {canCreate
+            ? "No workspaces yet. Workspaces group the projects of one company on one cluster."
+            : "You have not been given access to a workspace yet. Ask an administrator of this Verto instance."}
         </Empty>
       ) : null}
 
@@ -95,21 +101,24 @@ export function WorkspacesPage({ workspaces = [] }) {
             </Card>
           </Link>
         ))}
-        <Link
-          href="/workspaces/new"
-          className="group flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
-            <Plus className="size-4" />
-          </span>
-          Add workspace
-        </Link>
+        {canCreate ? (
+          <Link
+            href="/workspaces/new"
+            className="group flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
+              <Plus className="size-4" />
+            </span>
+            Add workspace
+          </Link>
+        ) : null}
       </div>
     </Layout>
   );
 }
 
 export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
+  const can = useCan();
   return (
     <Layout>
       <PageBreadcrumb items={[{ label: "Workspaces", href: "/" }]} current={ws.Name}>
@@ -130,18 +139,23 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
           </div>
         </div>
         <Actions>
-          <ButtonLink href={"/workspaces/" + ws.Name + "/health"} variant="outline" size="sm">
-            <Activity />
-            Health
-          </ButtonLink>
-          <ButtonLink href={"/workspaces/" + ws.Name + "/shared"} variant="outline" size="sm">
-            <Database />
-            Shared services
-          </ButtonLink>
+          {can["workspace:read"] ? (
+            <ButtonLink href={"/workspaces/" + ws.Name + "/health"} variant="outline" size="sm">
+              <Activity />
+              Health
+            </ButtonLink>
+          ) : null}
+          {can["workspace:read"] || can["workspace:services_manage"] ? (
+            <ButtonLink href={"/workspaces/" + ws.Name + "/shared"} variant="outline" size="sm">
+              <Database />
+              Shared services
+            </ButtonLink>
+          ) : null}
         </Actions>
       </div>
 
       <Section
+        hidden={!can["workspace:update"]}
         className="mb-5"
         title="Workspace avatar"
         description="Upload a PNG, JPEG, or WebP image (max 512 KB) to customize this workspace's badge."
@@ -179,6 +193,7 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
       </Section>
 
       <Section
+        hidden={!can["workspace:update"]}
         className="mb-5"
         title="Default domain"
         description={
@@ -245,15 +260,17 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
             </Card>
           </Link>
         ))}
-        <Link
-          href={"/workspaces/" + ws.Name + "/apps/new"}
-          className="group flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
-            <Plus className="size-4" />
-          </span>
-          Add project
-        </Link>
+        {can["workspace:apps_create"] ? (
+          <Link
+            href={"/workspaces/" + ws.Name + "/apps/new"}
+            className="group flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/20 px-5 py-4 text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-primary/50 hover:bg-primary/5 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="flex size-8 items-center justify-center rounded-full border border-dashed border-current/30 bg-background transition-colors group-hover:border-primary/40">
+              <Plus className="size-4" />
+            </span>
+            Add project
+          </Link>
+        ) : null}
       </div>
     </Layout>
   );
@@ -598,6 +615,7 @@ export function ConfirmWorkspace({
 }
 
 export function SharedServicesPage({ view }) {
+  const can = useCan();
   const v = view;
   const clusterServices = v.ClusterServices || [];
   return (
@@ -618,9 +636,11 @@ export function SharedServicesPage({ view }) {
           title="Provisioned shared services"
           description="PostgreSQL, Redis and S3 resources provisioned across this workspace's apps and environments, with the backing provider layer (In-Cluster vs External)."
           action={
-            <ButtonLink href="/settings/services" variant="outline" size="sm">
-              Manage service providers
-            </ButtonLink>
+            can["settings:services_manage"] || can["cluster:services_manage"] ? (
+              <ButtonLink href="/settings/services" variant="outline" size="sm">
+                Manage service providers
+              </ButtonLink>
+            ) : null
           }
         >
           {!v.Services || v.Services.length === 0 ? (

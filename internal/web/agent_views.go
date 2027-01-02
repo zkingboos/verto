@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/agentrpc"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -135,6 +136,24 @@ func (h *Handler) healthView(ctx context.Context, cluster, namespace string) Hea
 	return view
 }
 
+// healthViewFor trims the snapshot to the subject's permissions: log readers
+// without pods_read only get the pod and container names they need to open
+// the logs.
+func (h *Handler) healthViewFor(r *http.Request, cluster, namespace string) HealthView {
+	if can(r, rbac.ProjectPodsRead) {
+		return h.healthView(r.Context(), cluster, namespace)
+	}
+	if !can(r, rbac.ProjectPodLogsRead) {
+		return HealthView{}
+	}
+	full := h.healthView(r.Context(), cluster, namespace)
+	view := HealthView{HasData: full.HasData, Updated: full.Updated, AgentOnline: full.AgentOnline}
+	for _, p := range full.Pods {
+		view.Pods = append(view.Pods, PodView{Name: p.Name, Containers: p.Containers})
+	}
+	return view
+}
+
 // ---- HTTP handlers ----
 
 func (h *Handler) syncCluster(w http.ResponseWriter, r *http.Request) {
@@ -222,11 +241,11 @@ func (h *Handler) podPage(w http.ResponseWriter, r *http.Request) {
 		AgentOnline: h.agentOnline(r.Context(), ws.Cluster),
 	}
 	// Pod metadata from the latest health snapshot, when available.
-	health := h.healthView(r.Context(), ws.Cluster, env.Namespace)
+	health := h.healthViewFor(r, ws.Cluster, env.Namespace)
 	for _, p := range health.Pods {
 		if p.Name == podName {
 			view.Pod = p
-			view.HasPod = true
+			view.HasPod = can(r, rbac.ProjectPodsRead)
 			view.Containers = p.Containers
 			break
 		}

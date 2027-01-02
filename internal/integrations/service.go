@@ -130,11 +130,12 @@ func (s *Service) AccessPolicy(ctx context.Context, envID pgtype.UUID) (*store.A
 }
 
 // ApplyAccess updates the environment's Cloudflare Access application/policy to
-// the requested state and persists the resulting ids. "public" deletes any
-// existing app and records the public provider.
-func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, domain, provider, rawEmails string) (store.AccessPolicy, error) {
+// the requested state and persists the resulting ids. "public" and
+// "verto_access" (enforced by the central's ForwardAuth endpoint, with the
+// given required permission) delete any existing Cloudflare app.
+func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, domain, provider, rawEmails, requiredPermission string) (store.AccessPolicy, error) {
 	switch provider {
-	case "public", "otp", "github", "google":
+	case "public", "verto_access", "otp", "github", "google":
 	default:
 		return store.AccessPolicy{}, ErrInvalidProvider
 	}
@@ -142,7 +143,8 @@ func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, doma
 	if err != nil {
 		return store.AccessPolicy{}, err
 	}
-	if provider == "public" {
+	usesCloudflare := provider != "public" && provider != "verto_access"
+	if !usesCloudflare {
 		rules, canonical = nil, ""
 	} else if len(rules) == 0 {
 		return store.AccessPolicy{}, ErrNoAllowedEmails
@@ -159,10 +161,14 @@ func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, doma
 
 	var res AccessResult
 	if s.cloudflare(ctx).Enabled() {
+		cfProvider := provider
+		if !usesCloudflare {
+			cfProvider = "public"
+		}
 		res, err = s.cloudflare(ctx).ApplyAccess(ctx, AccessSpec{
 			Name:             name,
 			Domain:           domain,
-			Provider:         provider,
+			Provider:         cfProvider,
 			Rules:            rules,
 			ExistingAppID:    existingAppID,
 			ExistingPolicyID: existingPolicyID,
@@ -170,17 +176,21 @@ func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, doma
 		if err != nil {
 			return store.AccessPolicy{}, err
 		}
-	} else if provider != "public" {
+	} else if usesCloudflare {
 		return store.AccessPolicy{}, ErrCloudflareNotConfigured
 	}
 
+	if requiredPermission == "" {
+		requiredPermission = "project:read"
+	}
 	row, err := s.q.UpsertAccessPolicy(ctx, store.UpsertAccessPolicyParams{
-		EnvironmentID: envID,
-		Provider:      provider,
-		AllowedEmails: canonical,
-		AppID:         res.AppID,
-		Aud:           res.AUD,
-		PolicyID:      res.PolicyID,
+		EnvironmentID:      envID,
+		Provider:           provider,
+		AllowedEmails:      canonical,
+		AppID:              res.AppID,
+		Aud:                res.AUD,
+		PolicyID:           res.PolicyID,
+		RequiredPermission: requiredPermission,
 	})
 	if err != nil {
 		return store.AccessPolicy{}, fmt.Errorf("record access policy: %w", err)

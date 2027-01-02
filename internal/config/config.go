@@ -62,14 +62,16 @@ type Config struct {
 	GlitchTipTeam       string
 	VictoriaMetricsURL  string
 
-	// UI authentication via GitHub OAuth. Disabled (open UI, dev only) when
-	// the client id/secret or VERTO_AUTH_SECRET are unset.
+	// UI authentication via GitHub OAuth. Values set here override what
+	// first-access onboarding stored in the database.
 	GitHubOAuthClientID     string
 	GitHubOAuthClientSecret string
 	GitHubOAuthURL          string
 	GitHubOAuthRedirectURL  string
 	AuthSecret              string
 	GitHubAllowedOrgs       string
+	// AuthMode selects who the UI serves (see the AuthMode constants).
+	AuthMode string
 
 	// GitHub Actions OIDC deploy authentication (keyless deploys).
 	// PublicURL is the external base URL of the central (also used as the
@@ -79,9 +81,24 @@ type Config struct {
 	OIDCIssuer   string
 	OIDCJWKSURL  string
 
+	// AuditRetentionDays is how long audit entries are kept (0 = forever).
+	AuditRetentionDays int
+
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
 }
+
+// UI authentication modes (VERTO_AUTH_MODE).
+const (
+	// AuthModeUnset is the zero value for embedded servers and tests: login is
+	// required only when GitHub OAuth credentials are configured.
+	AuthModeUnset = ""
+	// AuthModeAuto is the default of the verto binary: a fresh instance starts
+	// at /onboarding, and login is required from then on.
+	AuthModeAuto = "auto"
+	// AuthModeOpen disables authentication entirely (local development only).
+	AuthModeOpen = "open"
+)
 
 // EffectiveOIDCAudience returns the expected JWT audience for GitHub Actions
 // OIDC verification, preferring VERTO_OIDC_AUDIENCE, then VERTO_PUBLIC_URL.
@@ -139,10 +156,12 @@ func Load() Config {
 		GitHubOAuthRedirectURL:  getenv("VERTO_GITHUB_OAUTH_REDIRECT_URL", ""),
 		AuthSecret:              getenv("VERTO_AUTH_SECRET", ""),
 		GitHubAllowedOrgs:       getenv("VERTO_GITHUB_ALLOWED_ORGS", ""),
+		AuthMode:                getenv("VERTO_AUTH_MODE", AuthModeAuto),
 		PublicURL:               getenv("VERTO_PUBLIC_URL", ""),
 		OIDCAudience:            getenv("VERTO_OIDC_AUDIENCE", ""),
 		OIDCIssuer:              getenv("VERTO_OIDC_ISSUER", "https://token.actions.githubusercontent.com"),
 		OIDCJWKSURL:             getenv("VERTO_OIDC_JWKS_URL", "https://token.actions.githubusercontent.com/.well-known/jwks"),
+		AuditRetentionDays:      int(getenvInt64("VERTO_AUDIT_RETENTION_DAYS", 180)),
 		PollHold:                25 * time.Second,
 	}
 }

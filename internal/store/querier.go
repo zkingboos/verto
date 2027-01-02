@@ -11,17 +11,24 @@ import (
 )
 
 type Querier interface {
+	AcceptInvitation(ctx context.Context, arg AcceptInvitationParams) error
 	AddDeployEvent(ctx context.Context, arg AddDeployEventParams) error
 	ClaimNextAgentCommand(ctx context.Context, cluster string) (AgentCommand, error)
 	// The agent claims the next pending job for ITS cluster, with SKIP LOCKED (safe active-active).
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
 	CompleteAgentCommand(ctx context.Context, arg CompleteAgentCommandParams) (AgentCommand, error)
+	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
+	CountOtherActiveSuperAdmins(ctx context.Context, id pgtype.UUID) (int64, error)
 	CreateAgentCommand(ctx context.Context, arg CreateAgentCommandParams) (AgentCommand, error)
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
+	// Append-only audit trail of mutating requests.
+	CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) error
 	CreateDeploy(ctx context.Context, arg CreateDeployParams) (CreateDeployRow, error)
 	CreateDeployToken(ctx context.Context, arg CreateDeployTokenParams) (CreateDeployTokenRow, error)
 	CreateEnvironment(ctx context.Context, arg CreateEnvironmentParams) (Environment, error)
 	CreateEnvironmentDomain(ctx context.Context, arg CreateEnvironmentDomainParams) (EnvironmentDomain, error)
+	CreateGrant(ctx context.Context, arg CreateGrantParams) error
+	CreateInvitation(ctx context.Context, arg CreateInvitationParams) (UserInvitation, error)
 	CreateManagedDomain(ctx context.Context, arg CreateManagedDomainParams) (CreateManagedDomainRow, error)
 	CreateManagedResource(ctx context.Context, arg CreateManagedResourceParams) (ManagedResource, error)
 	CreateOIDCTrustPolicy(ctx context.Context, arg CreateOIDCTrustPolicyParams) (OidcTrustPolicy, error)
@@ -31,10 +38,17 @@ type Querier interface {
 	DeleteEnvironment(ctx context.Context, id pgtype.UUID) error
 	DeleteEnvironmentDomain(ctx context.Context, arg DeleteEnvironmentDomainParams) error
 	DeleteEnvironmentVariable(ctx context.Context, arg DeleteEnvironmentVariableParams) error
+	DeleteExpiredAccessTickets(ctx context.Context) error
+	// One batch of expired entries; unverified ones expire earlier.
+	DeleteExpiredAuditLogs(ctx context.Context, arg DeleteExpiredAuditLogsParams) (int64, error)
+	DeleteGrant(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedDomain(ctx context.Context, id pgtype.UUID) error
 	DeleteManagedResource(ctx context.Context, id pgtype.UUID) error
 	DeleteServiceProvider(ctx context.Context, id pgtype.UUID) error
 	DeleteSetting(ctx context.Context, key string) error
+	// Invitations belong to a GitHub account id, never to a username: usernames can
+	// be renamed and taken over.
+	FindPendingInvitation(ctx context.Context, githubID int64) (UserInvitation, error)
 	GetAccessPolicyForEnvironment(ctx context.Context, environmentID pgtype.UUID) (AccessPolicy, error)
 	GetAgentByCluster(ctx context.Context, cluster string) (Agent, error)
 	GetAgentByTokenHash(ctx context.Context, agentTokenHash string) (GetAgentByTokenHashRow, error)
@@ -43,6 +57,7 @@ type Querier interface {
 	GetDeploy(ctx context.Context, id pgtype.UUID) (Deploy, error)
 	// Full deploy row with app/environment/workspace names, for the UI detail page.
 	GetDeployDetail(ctx context.Context, id pgtype.UUID) (GetDeployDetailRow, error)
+	GetDeployScope(ctx context.Context, id pgtype.UUID) (GetDeployScopeRow, error)
 	GetDeployTokenByHash(ctx context.Context, tokenHash string) (GetDeployTokenByHashRow, error)
 	// Environment lookup by bound Git branch (case-insensitive, non-empty).
 	GetEnvironmentByBranchWithDomain(ctx context.Context, arg GetEnvironmentByBranchWithDomainParams) (GetEnvironmentByBranchWithDomainRow, error)
@@ -53,6 +68,7 @@ type Querier interface {
 	GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error)
 	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	GetInvitation(ctx context.Context, id pgtype.UUID) (UserInvitation, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
 	GetManagedDomainByHost(ctx context.Context, host string) (GetManagedDomainByHostRow, error)
@@ -62,11 +78,26 @@ type Querier interface {
 	// logical names (cf_account_id, cf_api_token, glitchtip_url, vm_url, ...).
 	GetSetting(ctx context.Context, key string) (string, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
+	GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 	GetWorkspaceAvatarByName(ctx context.Context, name string) (GetWorkspaceAvatarByNameRow, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
+	// Whether the instance already holds operator data (an installation that
+	// predates onboarding rather than a fresh one).
+	HasInstanceData(ctx context.Context) (bool, error)
+	HasSuperAdmin(ctx context.Context) (bool, error)
+	InsertSettingIfAbsent(ctx context.Context, arg InsertSettingIfAbsentParams) error
+	// Verto-native access (ForwardAuth) hostname resolution.
+	// Candidate environments for a public hostname: those owning it as a custom
+	// domain, plus every environment under a base domain the host belongs to. The
+	// automatic hostname is derived in Go (deploy.EnvHostname), which makes the
+	// final match.
+	ListAccessCandidatesForHost(ctx context.Context, host string) ([]ListAccessCandidatesForHostRow, error)
 	ListActiveOIDCTrustPoliciesByRepository(ctx context.Context, lower string) ([]ListActiveOIDCTrustPoliciesByRepositoryRow, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
+	ListAllGrants(ctx context.Context) ([]ListAllGrantsRow, error)
 	ListAppsForWorkspace(ctx context.Context, name string) ([]App, error)
+	// Empty/zero filters match everything; text filters are substring matches.
+	ListAuditLogs(ctx context.Context, arg ListAuditLogsParams) ([]AuditLog, error)
 	ListDeployEvents(ctx context.Context, deployID pgtype.UUID) ([]DeployEvent, error)
 	// Recent deploy events across all apps/environments of a workspace (tenant Health view).
 	ListDeployEventsForWorkspace(ctx context.Context, arg ListDeployEventsForWorkspaceParams) ([]ListDeployEventsForWorkspaceRow, error)
@@ -82,6 +113,9 @@ type Querier interface {
 	ListEnvironmentNamespacesForCluster(ctx context.Context, cluster string) ([]string, error)
 	ListEnvironmentVariablesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]EnvironmentVariable, error)
 	ListEnvironmentsForApp(ctx context.Context, appID pgtype.UUID) ([]Environment, error)
+	// Scoped permission grants and GitHub-username invitations.
+	// workspace_ref is the workspace a grant lives in, also for project grants.
+	ListGrantsForUser(ctx context.Context, userID pgtype.UUID) ([]ListGrantsForUserRow, error)
 	// Pre-registered workspace base domains (operator-managed DNS/Cloudflare
 	// pointing at a cluster's ingress). Workspace creation only accepts these;
 	// a domain is not bound to a cluster and can serve workspaces on any cluster.
@@ -89,14 +123,28 @@ type Querier interface {
 	ListManagedResourcesForEnvironment(ctx context.Context, environmentID pgtype.UUID) ([]ManagedResource, error)
 	ListManagedResourcesForWorkspace(ctx context.Context, name string) ([]ListManagedResourcesForWorkspaceRow, error)
 	ListOIDCTrustPoliciesForApp(ctx context.Context, appID pgtype.UUID) ([]ListOIDCTrustPoliciesForAppRow, error)
+	ListPendingInvitations(ctx context.Context) ([]UserInvitation, error)
 	ListRegisteredClusters(ctx context.Context) ([]string, error)
+	// Every workspace and project, for the permission editor's scope picker.
+	ListScopeTargets(ctx context.Context) ([]ListScopeTargetsRow, error)
 	ListServiceProviders(ctx context.Context) ([]ServiceProvider, error)
 	ListServiceProvidersByKind(ctx context.Context, kind string) ([]ServiceProvider, error)
 	ListSettings(ctx context.Context) ([]CentralSetting, error)
+	ListSettingsByKeys(ctx context.Context, keys []string) ([]ListSettingsByKeysRow, error)
+	ListUsers(ctx context.Context) ([]User, error)
 	ListWorkspaces(ctx context.Context) ([]Workspace, error)
-	RevokeDeployToken(ctx context.Context, id pgtype.UUID) error
+	// Users, first-admin bootstrap and account administration.
+	// Serializes bootstrap, invitation acceptance and super-admin changes across
+	// every central replica until the surrounding transaction ends.
+	LockUserAdministration(ctx context.Context) error
+	// Returns 0 rows when the ticket was already redeemed.
+	RedeemAccessTicket(ctx context.Context, arg RedeemAccessTicketParams) (int64, error)
+	RevokeDeployToken(ctx context.Context, arg RevokeDeployTokenParams) error
+	RevokeInvitation(ctx context.Context, id pgtype.UUID) error
 	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error
 	SetServiceProviderEnabled(ctx context.Context, arg SetServiceProviderEnabledParams) (ServiceProvider, error)
+	SetUserStatus(ctx context.Context, arg SetUserStatusParams) error
+	SetUserSuperAdmin(ctx context.Context, arg SetUserSuperAdminParams) error
 	// Transaction-local RLS scope helpers (infrastructure GUC, not domain SQL).
 	// verto_current_workspace() in migration 0009 reads this setting; policies
 	// fail closed while it is empty.
@@ -104,6 +152,7 @@ type Querier interface {
 	// A new POST supersedes previous pending jobs for the same environment (FIFO, newest wins).
 	SupersedePendingForEnvironment(ctx context.Context, environmentID pgtype.UUID) error
 	TouchAgent(ctx context.Context, cluster string) error
+	TransferInvitationGrants(ctx context.Context, arg TransferInvitationGrantsParams) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateEnvironmentBinding(ctx context.Context, arg UpdateEnvironmentBindingParams) (Environment, error)
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)

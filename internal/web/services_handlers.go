@@ -12,6 +12,7 @@ import (
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/metrics"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -152,7 +153,9 @@ func (h *Handler) servicesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]ServiceProviderView, 0, len(rows))
 	for _, row := range rows {
-		views = append(views, toServiceProviderView(row))
+		if canManageProvider(r, row.Scope) {
+			views = append(views, toServiceProviderView(row))
+		}
 	}
 	initialScope := strings.TrimSpace(r.URL.Query().Get("scope"))
 	if initialScope != services.ScopeInCluster && initialScope != services.ScopeExternal {
@@ -181,10 +184,19 @@ func (h *Handler) listServiceProvidersAPI(w http.ResponseWriter, r *http.Request
 	}
 	views := make([]ServiceProviderView, 0, len(rows))
 	for _, row := range rows {
-		views = append(views, toServiceProviderView(row))
+		if canManageProvider(r, row.Scope) {
+			views = append(views, toServiceProviderView(row))
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"providers": views})
+}
+
+// canManageProvider limits cluster:services_manage to in-cluster providers;
+// settings:services_manage covers every provider.
+func canManageProvider(r *http.Request, scope string) bool {
+	return can(r, rbac.SettingsServicesManage) ||
+		scope == services.ScopeInCluster && can(r, rbac.ClusterServicesManage)
 }
 
 func parseServiceProviderForm(r *http.Request, existing *services.Provider) (services.Provider, error) {
@@ -281,6 +293,10 @@ func (h *Handler) createServiceProvider(w http.ResponseWriter, r *http.Request) 
 		badRequest(w, err.Error())
 		return
 	}
+	if !canManageProvider(r, p.Scope) {
+		h.forbidden(w, r, rbac.SettingsServicesManage)
+		return
+	}
 	credsJSON, err := json.Marshal(p.Credentials)
 	if err != nil {
 		serverError(w, err)
@@ -336,6 +352,10 @@ func (h *Handler) updateServiceProvider(w http.ResponseWriter, r *http.Request) 
 		badRequest(w, err.Error())
 		return
 	}
+	if !canManageProvider(r, cur.Scope) || !canManageProvider(r, p.Scope) {
+		h.forbidden(w, r, rbac.SettingsServicesManage)
+		return
+	}
 	credsJSON, err := json.Marshal(p.Credentials)
 	if err != nil {
 		serverError(w, err)
@@ -386,6 +406,10 @@ func (h *Handler) toggleServiceProvider(w http.ResponseWriter, r *http.Request) 
 		notFound(w, r, err)
 		return
 	}
+	if !canManageProvider(r, cur.Scope) {
+		h.forbidden(w, r, rbac.SettingsServicesManage)
+		return
+	}
 	if _, err := h.q.SetServiceProviderEnabled(r.Context(), store.SetServiceProviderEnabledParams{
 		ID: id, Enabled: !cur.Enabled,
 	}); err != nil {
@@ -400,6 +424,15 @@ func (h *Handler) deleteServiceProvider(w http.ResponseWriter, r *http.Request) 
 	id, err := deploy.ParseUUID(chi.URLParam(r, "id"))
 	if err != nil {
 		badRequest(w, "invalid provider id")
+		return
+	}
+	cur, err := h.q.GetServiceProvider(r.Context(), id)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if !canManageProvider(r, cur.Scope) {
+		h.forbidden(w, r, rbac.SettingsServicesManage)
 		return
 	}
 	if err := h.q.DeleteServiceProvider(r.Context(), id); err != nil {
@@ -420,6 +453,10 @@ func (h *Handler) syncRegistryProvider(w http.ResponseWriter, r *http.Request) {
 	row, err := h.q.GetServiceProvider(r.Context(), id)
 	if err != nil {
 		notFound(w, r, err)
+		return
+	}
+	if !canManageProvider(r, row.Scope) {
+		h.forbidden(w, r, rbac.SettingsServicesManage)
 		return
 	}
 	if row.Kind != services.KindRegistry {

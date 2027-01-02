@@ -22,6 +22,12 @@ type workflowRunsLister interface {
 	ListWorkflowRuns(ctx context.Context, repo, branch string, limit int) ([]deploy.WorkflowRun, error)
 }
 
+// currentRecipeSource is a source whose GitHub connection can be configured
+// while the central runs (instance.RecipeSource).
+type currentRecipeSource interface {
+	Current(ctx context.Context) (deploy.RecipeSource, error)
+}
+
 type githubActionsResponse struct {
 	Connected bool                 `json:"connected"`
 	Repo      string               `json:"repo"`
@@ -150,7 +156,14 @@ func (h *Handler) environmentActions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	const limit = 10
-	if lister, ok := h.recipes.(workflowRunsLister); ok {
+	recipes := h.recipes
+	if dynamic, ok := recipes.(currentRecipeSource); ok {
+		if recipes, err = dynamic.Current(r.Context()); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	if lister, ok := recipes.(workflowRunsLister); ok {
 		runs, err := lister.ListWorkflowRuns(r.Context(), app.Repo, env.Branch, limit)
 		if err != nil {
 			githubJSON(w, http.StatusOK, githubActionsResponse{

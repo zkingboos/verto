@@ -68,6 +68,7 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
 | 21 | Projects grouping + workspace default-domain switcher + Cloudflare DNS SaaS plan | `4532f7e` |
 | 22 | React + Inertia + Tailwind UI with committed Vite build embedded in the binary | `e541892` |
 | 23 | shadcn/ui component redesign of the React UI | PR #45 |
+| 24 | RBAC, first-access onboarding, audit log and Verto Access (ForwardAuth) | this PR |
 | — | `deploy/` → `examples/` rename | `2a61078` |
 | — | Deploy straight from the Kubernetes manifests folder | `f0f27ac` |
 | — | Reusable GitHub Action (`uses: zkingboos/verto`) | `39a0378` (PR #2) |

@@ -7,10 +7,23 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countOtherActiveSuperAdmins = `-- name: CountOtherActiveSuperAdmins :one
+SELECT count(*) FROM users WHERE is_super_admin AND status = 'active' AND id <> $1
+`
+
+func (q *Queries) CountOtherActiveSuperAdmins(ctx context.Context, id pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherActiveSuperAdmins, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getUserByGitHubID = `-- name: GetUserByGitHubID :one
-SELECT id, github_id, login, created_at, updated_at
+SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
 FROM users
 WHERE github_id = $1
 `
@@ -24,26 +37,22 @@ func (q *Queries) GetUserByGitHubID(ctx context.Context, githubID int64) (User, 
 		&i.Login,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.IsSuperAdmin,
+		&i.Status,
+		&i.LastLoginAt,
 	)
 	return i, err
 }
 
-const upsertUser = `-- name: UpsertUser :one
-INSERT INTO users (github_id, login)
-VALUES ($1, $2)
-ON CONFLICT (github_id) DO UPDATE
-SET login = EXCLUDED.login,
-    updated_at = now()
-RETURNING id, github_id, login, created_at, updated_at
+const getUserByID = `-- name: GetUserByID :one
+SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
+FROM users
+WHERE id = $1
 `
 
-type UpsertUserParams struct {
-	GithubID int64
-	Login    string
-}
-
-func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error) {
-	row := q.db.QueryRow(ctx, upsertUser, arg.GithubID, arg.Login)
+func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -51,6 +60,145 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 		&i.Login,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.IsSuperAdmin,
+		&i.Status,
+		&i.LastLoginAt,
+	)
+	return i, err
+}
+
+const hasInstanceData = `-- name: HasInstanceData :one
+SELECT (EXISTS (SELECT 1 FROM workspaces) OR EXISTS (SELECT 1 FROM agents))::boolean AS has_data
+`
+
+// Whether the instance already holds operator data (an installation that
+// predates onboarding rather than a fresh one).
+func (q *Queries) HasInstanceData(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasInstanceData)
+	var has_data bool
+	err := row.Scan(&has_data)
+	return has_data, err
+}
+
+const hasSuperAdmin = `-- name: HasSuperAdmin :one
+SELECT EXISTS (SELECT 1 FROM users WHERE is_super_admin)::boolean AS has_super_admin
+`
+
+func (q *Queries) HasSuperAdmin(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSuperAdmin)
+	var has_super_admin bool
+	err := row.Scan(&has_super_admin)
+	return has_super_admin, err
+}
+
+const listUsers = `-- name: ListUsers :many
+SELECT id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
+FROM users
+ORDER BY is_super_admin DESC, lower(login)
+`
+
+func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := q.db.Query(ctx, listUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.GithubID,
+			&i.Login,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AvatarUrl,
+			&i.IsSuperAdmin,
+			&i.Status,
+			&i.LastLoginAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockUserAdministration = `-- name: LockUserAdministration :exec
+
+SELECT pg_advisory_xact_lock(hashtext('verto.user_administration'))
+`
+
+// Users, first-admin bootstrap and account administration.
+// Serializes bootstrap, invitation acceptance and super-admin changes across
+// every central replica until the surrounding transaction ends.
+func (q *Queries) LockUserAdministration(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockUserAdministration)
+	return err
+}
+
+const setUserStatus = `-- name: SetUserStatus :exec
+UPDATE users SET status = $2, updated_at = now() WHERE id = $1
+`
+
+type SetUserStatusParams struct {
+	ID     pgtype.UUID
+	Status string
+}
+
+func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) error {
+	_, err := q.db.Exec(ctx, setUserStatus, arg.ID, arg.Status)
+	return err
+}
+
+const setUserSuperAdmin = `-- name: SetUserSuperAdmin :exec
+UPDATE users SET is_super_admin = $2, updated_at = now() WHERE id = $1
+`
+
+type SetUserSuperAdminParams struct {
+	ID           pgtype.UUID
+	IsSuperAdmin bool
+}
+
+func (q *Queries) SetUserSuperAdmin(ctx context.Context, arg SetUserSuperAdminParams) error {
+	_, err := q.db.Exec(ctx, setUserSuperAdmin, arg.ID, arg.IsSuperAdmin)
+	return err
+}
+
+const upsertUser = `-- name: UpsertUser :one
+INSERT INTO users (github_id, login, avatar_url, last_login_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (github_id) DO UPDATE
+SET login = EXCLUDED.login,
+    avatar_url = EXCLUDED.avatar_url,
+    last_login_at = now(),
+    updated_at = now()
+RETURNING id, github_id, login, created_at, updated_at, avatar_url, is_super_admin, status, last_login_at
+`
+
+type UpsertUserParams struct {
+	GithubID  int64
+	Login     string
+	AvatarUrl string
+}
+
+func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, upsertUser, arg.GithubID, arg.Login, arg.AvatarUrl)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.GithubID,
+		&i.Login,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.IsSuperAdmin,
+		&i.Status,
+		&i.LastLoginAt,
 	)
 	return i, err
 }
