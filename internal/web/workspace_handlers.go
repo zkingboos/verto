@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -81,8 +82,40 @@ func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
 	h.renderPage(r, w, "NewWorkspaceForm", "New workspace", "workspaces", false, httpx.Props{"clusters": clusters, "domains": options})
 }
 
+func parseWorkspaceForm(r *http.Request) error {
+	ct := r.Header.Get("Content-Type")
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		return r.ParseMultipartForm(MaxAvatarBytes + 64*1024)
+	}
+	return r.ParseForm()
+}
+
+func extractWorkspaceAvatar(r *http.Request) (avatarURL string, avatarData []byte, avatarCT string, err error) {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		data, ct, ok, uploadErr := readAvatarUpload(r, "avatar_file")
+		if uploadErr != nil {
+			return "", nil, "", uploadErr
+		}
+		if ok {
+			return "", data, ct, nil
+		}
+	}
+	if b64 := r.FormValue("avatar_b64"); strings.TrimSpace(b64) != "" {
+		data, ct, decErr := decodeAvatarBase64(b64)
+		if decErr != nil {
+			return "", nil, "", decErr
+		}
+		return "", data, ct, nil
+	}
+	safeURL, urlErr := ValidateAvatarURL(r.FormValue("avatar_url"))
+	if urlErr != nil {
+		return "", nil, "", urlErr
+	}
+	return safeURL, nil, "", nil
+}
+
 func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
+	if err := parseWorkspaceForm(r); err != nil {
 		badRequest(w, "invalid form")
 		return
 	}
@@ -97,7 +130,25 @@ func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	h.renderPage(r, w, "ConfirmWorkspace", "Confirm workspace", "workspaces", false, httpx.Props{"name": name, "cluster": cluster, "baseDomain": domain})
+	avatarURL, avatarData, avatarCT, err := extractWorkspaceAvatar(r)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	avatarB64 := ""
+	avatarPreview := avatarURL
+	if len(avatarData) > 0 {
+		avatarB64 = base64.StdEncoding.EncodeToString(avatarData)
+		avatarPreview = "data:" + avatarCT + ";base64," + avatarB64
+	}
+	h.renderPage(r, w, "ConfirmWorkspace", "Confirm workspace", "workspaces", false, httpx.Props{
+		"name":          name,
+		"cluster":       cluster,
+		"baseDomain":    domain,
+		"avatarURL":     avatarURL,
+		"avatarB64":     avatarB64,
+		"avatarPreview": avatarPreview,
+	})
 }
 
 // ErrClusterHasNoAgent and ErrDomainNotRegistered are the sentinel causes of
@@ -124,7 +175,7 @@ func (h *Handler) validateWorkspaceDomain(ctx context.Context, cluster, domain s
 }
 
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
+	if err := parseWorkspaceForm(r); err != nil {
 		badRequest(w, "invalid form")
 		return
 	}
@@ -139,8 +190,18 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
-	_, err := h.q.CreateWorkspace(r.Context(), store.CreateWorkspaceParams{
-		Name: name, Cluster: cluster, BaseDomain: domain,
+	avatarURL, avatarData, avatarCT, err := extractWorkspaceAvatar(r)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	_, err = h.q.CreateWorkspace(r.Context(), store.CreateWorkspaceParams{
+		Name:              name,
+		Cluster:           cluster,
+		BaseDomain:        domain,
+		AvatarUrl:         avatarURL,
+		AvatarData:        avatarData,
+		AvatarContentType: avatarCT,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {

@@ -3,11 +3,14 @@
 -- RLS policies, triggers and the verto_tenant role live in migration 0009_rls_workspace.sql.
 
 CREATE TABLE workspaces (
-    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    name        text NOT NULL UNIQUE,
-    cluster     text NOT NULL,
-    base_domain text NOT NULL,
-    created_at  timestamptz NOT NULL DEFAULT now()
+    id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    name                text NOT NULL UNIQUE,
+    cluster             text NOT NULL,
+    base_domain         text NOT NULL,
+    avatar_url          text NOT NULL DEFAULT '',
+    avatar_data         bytea,
+    avatar_content_type text NOT NULL DEFAULT '',
+    created_at          timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE apps (

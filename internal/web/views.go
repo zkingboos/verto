@@ -124,6 +124,13 @@ type WorkspaceView struct {
 	Cluster    string
 	BaseDomain string
 	AppCount   int
+	AvatarURL  string
+}
+
+type SidebarWorkspace struct {
+	Name      string
+	Cluster   string
+	AvatarURL string
 }
 
 type AppView struct {

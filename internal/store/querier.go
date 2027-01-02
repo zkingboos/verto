@@ -60,6 +60,7 @@ type Querier interface {
 	// logical names (cf_account_id, cf_api_token, glitchtip_url, vm_url, ...).
 	GetSetting(ctx context.Context, key string) (string, error)
 	GetUserByGitHubID(ctx context.Context, githubID int64) (User, error)
+	GetWorkspaceAvatarByName(ctx context.Context, name string) (GetWorkspaceAvatarByNameRow, error)
 	GetWorkspaceByName(ctx context.Context, name string) (Workspace, error)
 	ListActiveOIDCTrustPoliciesByRepository(ctx context.Context, lower string) ([]ListActiveOIDCTrustPoliciesByRepositoryRow, error)
 	ListAgents(ctx context.Context) ([]Agent, error)
@@ -104,6 +105,7 @@ type Querier interface {
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
 	UpdateServiceProvider(ctx context.Context, arg UpdateServiceProviderParams) (ServiceProvider, error)
+	UpdateWorkspaceAvatar(ctx context.Context, arg UpdateWorkspaceAvatarParams) error
 	UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error
 	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)

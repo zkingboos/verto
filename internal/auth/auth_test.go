@@ -228,3 +228,38 @@ func TestRequestAuthContext(t *testing.T) {
 		t.Errorf("marshal = %s", b)
 	}
 }
+
+func TestListOrgs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/user/orgs" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer gho_tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`[
+			{"login":"acme-corp","name":"Acme Corp","avatar_url":"https://avatars.githubusercontent.com/u/100?v=4","description":"Example org"},
+			{"login":"beta-labs","avatar_url":"https://avatars.githubusercontent.com/u/200?v=4"}
+		]`))
+	}))
+	defer srv.Close()
+
+	svc := testService(t, srv.URL, srv.URL, nil)
+	orgs, err := svc.ListOrgs(context.Background(), "gho_tok")
+	if err != nil {
+		t.Fatalf("ListOrgs: %v", err)
+	}
+	if len(orgs) != 2 {
+		t.Fatalf("len(orgs) = %d, want 2", len(orgs))
+	}
+	if orgs[0].Login != "acme-corp" || orgs[0].Name != "Acme Corp" ||
+		orgs[0].AvatarURL != "https://avatars.githubusercontent.com/u/100?v=4" ||
+		orgs[0].Description != "Example org" {
+		t.Errorf("orgs[0] = %+v", orgs[0])
+	}
+	if orgs[1].Login != "beta-labs" || orgs[1].Name != "beta-labs" {
+		t.Errorf("orgs[1] = %+v (expected Name fallback to Login)", orgs[1])
+	}
+}

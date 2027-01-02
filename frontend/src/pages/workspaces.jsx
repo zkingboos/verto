@@ -1,13 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@inertiajs/react";
 import {
   Activity,
   ArrowRight,
   ArrowUpRight,
   Boxes,
+  Building2,
   Database,
+  ImagePlus,
   Plus,
   Server,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +38,7 @@ import {
   SelectBox,
   Sub,
   WarnBanner,
+  WorkspaceAvatar,
 } from "../components";
 import { podLogURL, stateTone } from "../utils";
 
@@ -69,7 +73,8 @@ export function WorkspacesPage({ workspaces = [] }) {
           >
             <Card className="h-full gap-3 transition-all group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/30">
               <CardHeader className="gap-2">
-                <CardTitle className="flex min-w-0 items-center gap-2">
+                <CardTitle className="flex min-w-0 items-center gap-2.5">
+                  <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="default" />
                   <Dot tone={ws.AppCount > 0 ? "ok" : ""} />
                   <span className="truncate">{ws.Name}</span>
                 </CardTitle>
@@ -114,16 +119,64 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
         </Badge>
       </PageBreadcrumb>
 
-      <Actions className="mb-4">
-        <ButtonLink href={"/workspaces/" + ws.Name + "/health"} variant="outline" size="sm">
-          <Activity />
-          Health
-        </ButtonLink>
-        <ButtonLink href={"/workspaces/" + ws.Name + "/shared"} variant="outline" size="sm">
-          <Database />
-          Shared services
-        </ButtonLink>
-      </Actions>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="lg" />
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">{ws.Name}</h2>
+            <p className="text-xs text-muted-foreground">
+              {ws.Cluster} · {ws.BaseDomain}
+            </p>
+          </div>
+        </div>
+        <Actions>
+          <ButtonLink href={"/workspaces/" + ws.Name + "/health"} variant="outline" size="sm">
+            <Activity />
+            Health
+          </ButtonLink>
+          <ButtonLink href={"/workspaces/" + ws.Name + "/shared"} variant="outline" size="sm">
+            <Database />
+            Shared services
+          </ButtonLink>
+        </Actions>
+      </div>
+
+      <Section
+        className="mb-5"
+        title="Workspace avatar"
+        description="Upload a PNG, JPEG, or WebP image (max 512 KB) to customize this workspace's badge."
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <WorkspaceAvatar name={ws.Name} src={ws.AvatarURL} size="lg" />
+          <form
+            method="post"
+            action={"/workspaces/" + ws.Name + "/avatar"}
+            encType="multipart/form-data"
+            className="flex flex-1 flex-wrap items-center gap-2"
+          >
+            <Input
+              type="file"
+              name="avatar_file"
+              accept="image/png,image/jpeg,image/webp"
+              required
+              className="max-w-xs"
+            />
+            <Button type="submit" variant="outline" size="sm">
+              <ImagePlus />
+              Upload avatar
+            </Button>
+          </form>
+          {ws.AvatarURL ? (
+            <form method="post" action={"/workspaces/" + ws.Name + "/avatar"}>
+              <input type="hidden" name="clear" value="1" />
+              <Button type="submit" variant="ghost" size="sm">
+                <X />
+                Reset
+              </Button>
+            </form>
+          ) : null}
+        </div>
+      </Section>
 
       <Section
         className="mb-5"
@@ -206,21 +259,92 @@ export function WorkspacePage({ ws, apps = [], domainOptions = [] }) {
   );
 }
 
+const MAX_AVATAR_BYTES = 512 * 1024;
+const ALLOWED_AVATAR_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
 export function NewWorkspaceForm({ clusters = [], domains = [] }) {
-  const [owners, setOwners] = useState([]);
+  const [orgs, setOrgs] = useState([]);
+  const [orgsNote, setOrgsNote] = useState("");
+  const [orgsLoading, setOrgsLoading] = useState(true);
+  const [name, setName] = useState("");
+  const [avatarURL, setAvatarURL] = useState("");
+  const [filePreview, setFilePreview] = useState("");
+  const [fileError, setFileError] = useState("");
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     let active = true;
-    fetch("/github/owners")
-      .then((r) => (r.ok ? r.json() : []))
-      .then((list) => {
-        if (active && Array.isArray(list)) setOwners(list);
+    fetch("/github/orgs")
+      .then((r) => (r.ok ? r.json() : { orgs: [], note: "" }))
+      .then((data) => {
+        if (!active) return;
+        if (Array.isArray(data?.orgs)) setOrgs(data.orgs);
+        if (typeof data?.note === "string") setOrgsNote(data.note);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setOrgsLoading(false);
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (filePreview) URL.revokeObjectURL(filePreview);
+    };
+  }, [filePreview]);
+
+  function pickOrg(org) {
+    const slug = String(org.login || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    setName(slug || org.login);
+    setAvatarURL(org.avatar_url || "");
+    if (filePreview) {
+      URL.revokeObjectURL(filePreview);
+      setFilePreview("");
+    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setFileError("");
+  }
+
+  function handleFileChange(e) {
+    const file = e.target.files?.[0];
+    if (filePreview) {
+      URL.revokeObjectURL(filePreview);
+      setFilePreview("");
+    }
+    setFileError("");
+    if (!file) return;
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      setFileError("Unsupported image format. Please choose a PNG, JPEG, or WebP file.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setFileError("Image exceeds the 512 KB limit.");
+      e.target.value = "";
+      return;
+    }
+    setAvatarURL("");
+    setFilePreview(URL.createObjectURL(file));
+  }
+
+  function clearAvatar() {
+    setAvatarURL("");
+    if (filePreview) {
+      URL.revokeObjectURL(filePreview);
+      setFilePreview("");
+    }
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setFileError("");
+  }
+
+  const previewSrc = filePreview || avatarURL;
 
   return (
     <Layout>
@@ -231,30 +355,106 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
           <CardDescription>Group the projects of one company on one cluster.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form method="post" action="/workspaces/preview" className="grid gap-4">
+          <form
+            method="post"
+            action="/workspaces/preview"
+            encType="multipart/form-data"
+            className="grid gap-4"
+          >
+            <div className="grid gap-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">GitHub Organizations</span>
+                {orgs.length > 0 ? (
+                  <span className="text-xs text-muted-foreground">Click to fill details</span>
+                ) : null}
+              </div>
+              {orgsLoading ? (
+                <p className="text-xs text-muted-foreground">Checking GitHub organizations…</p>
+              ) : orgs.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {orgs.map((org) => {
+                    const selected = avatarURL && avatarURL === org.avatar_url && name === org.login;
+                    return (
+                      <button
+                        key={org.login}
+                        type="button"
+                        onClick={() => pickOrg(org)}
+                        className={`flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5 ${
+                          selected ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "border-border"
+                        }`}
+                      >
+                        <WorkspaceAvatar
+                          name={org.name || org.login}
+                          src={org.avatar_url}
+                          size="default"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-medium">
+                            {org.name || org.login}
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            @{org.login}
+                            {org.description ? ` · ${org.description}` : ""}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+                  <Building2 className="size-3.5 shrink-0" />
+                  <span>
+                    {orgsNote || "No GitHub organizations available. Enter a workspace name manually below."}
+                  </span>
+                </div>
+              )}
+            </div>
+
             <Field
               label="Name"
               htmlFor="name"
-              hint="Your GitHub realms (login + organizations) are suggested as the workspace name."
+              hint="Lowercase slug for this workspace (e.g. acme-corp)."
             >
               <Input
                 id="name"
                 name="name"
                 required
-                placeholder="company-a"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="acme-corp"
                 autoComplete="off"
-                list="gh-owners"
               />
             </Field>
-            <datalist id="gh-owners">
-              {owners.map((o) => (
-                <option
-                  key={o.login}
-                  value={o.login}
-                  label={o.type === "org" ? "organization" : "user"}
-                />
-              ))}
-            </datalist>
+
+            <Field
+              label="Workspace avatar"
+              htmlFor="avatar_file"
+              hint="Optional. Pick a GitHub Organization above or upload a PNG, JPEG, or WebP image (max 512 KB)."
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <WorkspaceAvatar name={name || "W"} src={previewSrc} size="lg" />
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                  <Input
+                    ref={fileInputRef}
+                    id="avatar_file"
+                    name="avatar_file"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleFileChange}
+                    className="max-w-xs"
+                  />
+                  {previewSrc ? (
+                    <Button type="button" variant="ghost" size="sm" onClick={clearAvatar}>
+                      <X />
+                      Clear
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              {fileError ? <p className="text-xs text-destructive">{fileError}</p> : null}
+              <input type="hidden" name="avatar_url" value={avatarURL} />
+            </Field>
 
             <Field
               label="Cluster"
@@ -323,7 +523,14 @@ export function NewWorkspaceForm({ clusters = [], domains = [] }) {
   );
 }
 
-export function ConfirmWorkspace({ name, cluster, baseDomain }) {
+export function ConfirmWorkspace({
+  name,
+  cluster,
+  baseDomain,
+  avatarURL = "",
+  avatarB64 = "",
+  avatarPreview = "",
+}) {
   return (
     <Layout>
       <PageBreadcrumb
@@ -338,6 +545,19 @@ export function ConfirmWorkspace({ name, cluster, baseDomain }) {
         <CardContent>
           <Table className="mb-4">
             <TableBody>
+              <TableRow>
+                <TableCell className="w-36 font-mono text-xs text-muted-foreground">avatar</TableCell>
+                <TableCell className="flex items-center gap-2.5">
+                  <WorkspaceAvatar name={name} src={avatarPreview} size="default" />
+                  <span className="text-xs text-muted-foreground">
+                    {avatarB64
+                      ? "Custom uploaded image"
+                      : avatarURL
+                        ? "GitHub organization avatar"
+                        : "Initials fallback"}
+                  </span>
+                </TableCell>
+              </TableRow>
               <TableRow>
                 <TableCell className="w-36 font-mono text-xs text-muted-foreground">name</TableCell>
                 <TableCell>
@@ -362,6 +582,8 @@ export function ConfirmWorkspace({ name, cluster, baseDomain }) {
             <input type="hidden" name="name" value={name} />
             <input type="hidden" name="cluster" value={cluster} />
             <input type="hidden" name="base_domain" value={baseDomain} />
+            <input type="hidden" name="avatar_url" value={avatarURL} />
+            <input type="hidden" name="avatar_b64" value={avatarB64} />
             <Actions>
               <Button type="submit">Confirm creation</Button>
               <ButtonLink href="/workspaces/new" variant="outline">

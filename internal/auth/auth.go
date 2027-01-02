@@ -213,6 +213,44 @@ type Owner struct {
 	Type  string `json:"type"` // "user" or "org"
 }
 
+// Org is a GitHub organization returned for the workspace creation picker.
+type Org struct {
+	Login       string `json:"login"`
+	Name        string `json:"name"`
+	AvatarURL   string `json:"avatar_url"`
+	Description string `json:"description"`
+}
+
+// ListOrgs returns the GitHub organizations the authenticated user belongs to.
+func (s *Service) ListOrgs(ctx context.Context, token string) ([]Org, error) {
+	var out []struct {
+		Login       string `json:"login"`
+		Name        string `json:"name"`
+		AvatarURL   string `json:"avatar_url"`
+		Description string `json:"description"`
+	}
+	if err := s.apiGet(ctx, token, "/user/orgs?per_page=100", &out); err != nil {
+		return nil, err
+	}
+	orgs := make([]Org, 0, len(out))
+	for _, o := range out {
+		if o.Login == "" {
+			continue
+		}
+		name := o.Name
+		if name == "" {
+			name = o.Login
+		}
+		orgs = append(orgs, Org{
+			Login:       o.Login,
+			Name:        name,
+			AvatarURL:   o.AvatarURL,
+			Description: o.Description,
+		})
+	}
+	return orgs, nil
+}
+
 // Repo is a GitHub repository of the operator's account, offered in the app
 // creation picker.
 type Repo struct {
