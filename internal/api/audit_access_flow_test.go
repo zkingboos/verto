@@ -358,11 +358,24 @@ func TestVertoAccessForm(t *testing.T) {
 	if r := root.post(path, url.Values{"provider": {"verto_access"}, "required_permission": {"settings:audit_read"}}); r.status != http.StatusBadRequest {
 		t.Errorf("non-project permission = %d, want 400", r.status)
 	}
-	if r := root.post(path, url.Values{"provider": {"verto_access"}, "required_permission": {"project:pod_logs_read"}}); r.status != http.StatusSeeOther {
+	// Verto wires Traefik itself: with no agent to confirm it, nothing is saved
+	// and the environment is not reported as protected. Mark the seeded pending
+	// deploy finished so the offline-agent check runs instead of the in-flight guard.
+	d, _ := deploy.ParseUUID(f.deployX)
+	if err := q.UpdateDeployState(context.Background(), store.UpdateDeployStateParams{ID: d, State: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	if r := root.post(path, url.Values{"provider": {"verto_access"}, "required_permission": {"project:pod_logs_read"}}); r.status != http.StatusBadGateway || !strings.Contains(r.body, "nothing was changed") {
+		t.Fatalf("auto without an agent = %d %s", r.status, r.body)
+	}
+	if p, err := q.GetAccessPolicyForEnvironment(context.Background(), f.envX.ID); err == nil {
+		t.Fatalf("policy saved without the proxy being wired: %+v", p)
+	}
+	if r := root.post(path, url.Values{"provider": {"verto_access"}, "required_permission": {"project:pod_logs_read"}, "proxy_mode": {"manual"}}); r.status != http.StatusSeeOther {
 		t.Fatalf("save = %d %s", r.status, r.body)
 	}
 	p, err := q.GetAccessPolicyForEnvironment(context.Background(), f.envX.ID)
-	if err != nil || p.Provider != "verto_access" || p.RequiredPermission != "project:pod_logs_read" {
+	if err != nil || p.Provider != "verto_access" || p.RequiredPermission != "project:pod_logs_read" || p.ProxyMode != "manual" {
 		t.Errorf("policy = %+v, %v", p, err)
 	}
 	body := root.get(path).body

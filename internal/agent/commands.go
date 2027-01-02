@@ -147,6 +147,12 @@ func (a *Agent) executeCommand(ctx context.Context, cmd rpcCommand) (any, error)
 			return nil, fmt.Errorf("invalid sync_registry_secret payload: %w", err)
 		}
 		return a.syncRegistrySecret(ctx, p)
+	case agentrpc.KindProxyAccess:
+		var p agentrpc.ProxyAccessPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return nil, fmt.Errorf("invalid proxy_access payload: %w", err)
+		}
+		return a.proxyAccess(ctx, p)
 	default:
 		return nil, fmt.Errorf("unknown command kind %q", cmd.Kind)
 	}

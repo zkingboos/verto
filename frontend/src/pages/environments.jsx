@@ -705,6 +705,24 @@ export function EnvironmentPage({
                   </TableCell>
                 </TableRow>
               ) : null}
+              {a.Provider === "verto_access" ? (
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">proxy</TableCell>
+                  <TableCell className="text-sm">
+                    {a.ProxyMode === "manual" ? (
+                      "Wired by you (nginx or your own ingress) with the snippets"
+                    ) : a.EnforceError ? (
+                      <span className="text-destructive">
+                        NOT PROTECTED: {a.EnforceError}
+                      </span>
+                    ) : a.EnforcedAt ? (
+                      "Traefik wired by Verto · confirmed " + a.EnforcedAt
+                    ) : (
+                      "Not protected yet: Traefik is wired when the first deploy finishes"
+                    )}
+                  </TableCell>
+                </TableRow>
+              ) : null}
               {a.AllowedEmails ? (
                 <TableRow>
                   <TableCell className="font-mono text-xs text-muted-foreground">allowed</TableCell>
@@ -1694,6 +1712,10 @@ export function AccessForm({ wsName, appName, envName, cur, permissions = [] }) 
   const isCloudflare = !["public", "verto_access"].includes(current);
   const [mode, setMode] = useState(isCloudflare ? "cloudflare" : current);
   const [cfProvider, setCfProvider] = useState(isCloudflare ? current : "otp");
+  const [manualProxy, setManualProxy] = useState(current === "verto_access" && c.ProxyMode === "manual");
+  const [forceHttps, setForceHttps] = useState(
+    current === "verto_access" ? !!c.ForceHTTPS : !!c.PublicHTTPS,
+  );
   const envBase = "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName;
   const snippets = (c.Snippets || []).filter((sn) => sn.id !== "nginx");
   return (
@@ -1757,6 +1779,44 @@ export function AccessForm({ wsName, appName, envName, cur, permissions = [] }) 
                 </Field>
               ) : null}
 
+              {mode === "verto_access" ? (
+                <div className="grid gap-1 rounded-md border p-3 text-sm">
+                  <p>
+                    Verto protects this environment itself: its agent creates the Traefik
+                    ForwardAuth middleware and attaches it to the Ingress Verto generates, and
+                    removes both when you turn this off.
+                  </p>
+                  <label className="mt-1 flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      name="proxy_mode"
+                      value="manual"
+                      checked={manualProxy}
+                      onChange={(e) => setManualProxy(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>
+                      I wire the proxy myself (nginx, or an Ingress Verto does not manage). Verto
+                      then changes nothing in the cluster and shows the snippets below.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      name="force_https"
+                      value="1"
+                      checked={forceHttps}
+                      onChange={(e) => setForceHttps(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>
+                      HTTPS ends before Traefik (load balancer or tunnel). Keeps the sign-in
+                      redirect on https and the access cookie Secure.
+                    </span>
+                  </label>
+                </div>
+              ) : null}
+
               {mode === "cloudflare" ? (
                 <>
                   <Field label="Sign-in method" htmlFor="cf_provider">
@@ -1799,7 +1859,7 @@ export function AccessForm({ wsName, appName, envName, cur, permissions = [] }) 
           </CardContent>
         </Card>
 
-        {mode === "verto_access" && snippets.length > 0 ? (
+        {mode === "verto_access" && manualProxy && snippets.length > 0 ? (
           <Card>
             <CardHeader>
               <CardTitle>Connect your reverse proxy</CardTitle>
@@ -1839,6 +1899,8 @@ export function ConfirmAccess({
   allowedEmails,
   hostname,
   requiredPermission = "",
+  proxyMode = "auto",
+  forceHttps = false,
 }) {
   const envBase = "/workspaces/" + wsName + "/apps/" + appName + "/environments/" + envName;
   return (
@@ -1880,6 +1942,16 @@ export function ConfirmAccess({
                   </TableCell>
                 </TableRow>
               ) : null}
+              {provider === "verto_access" ? (
+                <TableRow>
+                  <TableCell className="font-mono text-xs text-muted-foreground">proxy</TableCell>
+                  <TableCell className="text-sm">
+                    {proxyMode === "manual"
+                      ? "You wire it (nothing changes in the cluster)"
+                      : "Verto wires Traefik through the cluster agent"}
+                  </TableCell>
+                </TableRow>
+              ) : null}
               {allowedEmails ? (
                 <TableRow>
                   <TableCell className="font-mono text-xs text-muted-foreground">allowed</TableCell>
@@ -1894,6 +1966,8 @@ export function ConfirmAccess({
             <input type="hidden" name="provider" value={provider} />
             <input type="hidden" name="allowed_emails" value={allowedEmails} />
             <input type="hidden" name="required_permission" value={requiredPermission} />
+            <input type="hidden" name="proxy_mode" value={proxyMode} />
+            <input type="hidden" name="force_https" value={forceHttps ? "1" : ""} />
             <Actions>
               <Button type="submit">Confirm access change</Button>
               <ButtonLink href={envBase + "/access"} variant="outline">

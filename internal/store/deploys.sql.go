@@ -87,6 +87,21 @@ func (q *Queries) ClaimNextDeployForCluster(ctx context.Context, cluster string)
 	return i, err
 }
 
+const countInFlightDeploysForEnvironment = `-- name: CountInFlightDeploysForEnvironment :one
+SELECT count(*) FROM deploys
+WHERE environment_id = $1 AND state IN ('pending', 'claimed', 'running')
+`
+
+// A deploy that is queued or has been handed to the agent and has not finished:
+// while enforcing access the agent could claim a pending deploy and receive
+// unprotected manifests before the new policy is saved.
+func (q *Queries) CountInFlightDeploysForEnvironment(ctx context.Context, environmentID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countInFlightDeploysForEnvironment, environmentID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDeploy = `-- name: CreateDeploy :one
 INSERT INTO deploys (app_id, environment_id, sha, image, run_url, actor, source, source_repo, deploy_token_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)

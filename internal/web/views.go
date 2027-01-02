@@ -213,7 +213,17 @@ type AccessView struct {
 	// VertoEnabled reports whether Verto Access can be selected.
 	VertoEnabled       bool
 	RequiredPermission string
-	Snippets           []access.Snippet
+	// ProxyMode is "auto" (Verto wires Traefik) or "manual" (the owner wires
+	// it with the snippets). EnforcedAt is when the agent last confirmed it.
+	ProxyMode  string
+	EnforcedAt string
+	// EnforceError is why Traefik is NOT wired (empty when confirmed or pending).
+	EnforceError string
+	ForceHTTPS   bool
+	// PublicHTTPS: the central is served over https, so environments most
+	// likely are too (default for ForceHTTPS).
+	PublicHTTPS bool
+	Snippets    []access.Snippet
 }
 
 type IntegrationView struct {

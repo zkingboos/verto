@@ -14,8 +14,8 @@ import (
 	"github.com/zkingboos/verto/internal/deploy"
 )
 
-// POST /api/agent/commands/claim — long-poll: holds until a read-only RPC
-// command (health, logs, cluster snapshot, secrets) is queued for the agent's
+// POST /api/agent/commands/claim — long-poll: holds until a RPC command
+// (health, logs, cluster snapshot, secrets, provisioning, proxy wiring) is queued for the agent's
 // cluster, or PollHold expires.
 func (s *Server) agentCommandClaim(w http.ResponseWriter, r *http.Request) {
 	agent, ok := s.authenticateAgent(w, r)
@@ -115,6 +115,7 @@ func (s *Server) agentCommandResult(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	s.recordProxyAccess(r.Context(), row)
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"id":     deploy.UUIDString(row.ID),
 		"status": row.Status,

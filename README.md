@@ -559,8 +559,60 @@ callers without access after at most 30 days.
 Each environment has an access mode: **Public**, **Verto Access (GitHub +
 RBAC)** or **Cloudflare Access**. With Verto Access the reverse proxy asks `GET
 /api/access/verify` about every request (Traefik ForwardAuth, Nginx
-`auth_request`). The access form shows both snippets, filled in and ready to
-copy. **Protection starts only once the proxy uses one of them.**
+`auth_request`).
+
+**Traefik is wired by Verto.** Choosing Verto Access on an environment makes the
+cluster's agent create that environment's forwardAuth `Middleware`
+(`verto-access-<environment id>`, in the environment's namespace) and add it to
+the Ingress's `traefik.ingress.kubernetes.io/router.middlewares` annotation
+(existing entries are kept). Turning the mode off removes both. Deploys carry
+the same Middleware and annotation, so a redeploy never opens the environment,
+and every finished deploy makes the central re-ask the agent, so an Ingress
+built before the policy changed is corrected and the outcome is recorded.
+Nobody applies YAML by hand.
+
+What is and is not automatic:
+
+| Case | Automatic? |
+|---|---|
+| The Ingress Verto generates, on a cluster with Traefik (CRD `middlewares.traefik.io`) | Yes, on enable, disable and every deploy |
+| Ingresses Verto did not create, or created before the ownership label (`verto.dev/environment`) | No: the agent refuses to edit them (a deploy adopts an older Verto Ingress); wire them yourself |
+| Another Ingress or IngressRoute serving the same hostname, for example from the repo's own manifests | No: enabling is refused and names it, because it would answer without the check |
+| Nginx, or any non-Traefik proxy | No: tick **I wire the proxy myself**; the form then shows the Nginx and Traefik snippets |
+| Clusters without Traefik's CRD | No: enabling fails and changes nothing |
+
+Ownership and failing closed:
+
+- Namespaces are free text and can be shared, and Ingress names are derived from
+  the app and environment names. So the agent never trusts either: every
+  Ingress and Middleware carries `verto.dev/environment=<environment id>`, the
+  command names the environment, and anything labeled for another environment
+  (or not labeled) is refused, not edited or deleted. The deploy path applies the
+  same check to the Ingress and Middleware it is about to apply.
+- Enabling saves the policy only after the agent confirms the wiring (an
+  offline agent, a missing CRD or missing RBAC is an error, not a silent open
+  environment), and is refused while a deploy of the environment is running. If
+  it is enabled before the first deploy there is no Ingress yet, and the
+  environment page says **Not protected yet** until the first deploy finishes
+  and the agent confirms. If the agent later cannot confirm, the page shows
+  **NOT PROTECTED** with the reason.
+- A deploy whose protection cannot be built publishes no Ingress, and Traefik
+  answers 5xx when the central is unreachable.
+- Namespaces must be DNS labels. Namespaces are still not unique per
+  environment, so two workspaces can point environments at one namespace; see the
+  PR notes for what that already allows on deploys.
+
+The agent needs extra Kubernetes permissions, listed in
+[`deploy/agent-rbac.yaml`](deploy/agent-rbac.yaml) (Middlewares, Ingress
+annotations, cluster-wide listing of Ingresses and IngressRoutes to find
+competing routers, and Traefik's CRD). Without them the UI shows the cluster's
+`forbidden` error. Traefik must reach the central's public URL, and
+`trustForwardHeader` stays off so a client cannot choose the hostname being
+checked. **HTTPS ends before Traefik** (a load balancer or tunnel) is a checkbox
+on the access form, on by default when the central is served over https: Traefik
+then sees plain http, and the environment's own Middleware adds `?scheme=https`
+to its verify address, which keeps the sign-in return URL on https and the
+access cookie `Secure`.
 
 | Situation | Answer |
 |---|---|
@@ -577,6 +629,12 @@ copy. **Protection starts only once the proxy uses one of them.**
   then sets a cookie valid for that environment only (8 hours); the central's
   session never reaches a hosted app. Permissions are still checked on every
   request.
+- Tested against a real Traefik (`TestVertoAccessThroughRealTraefik`, see
+  the test's header): login redirect, ticket, host-only cookie, spoofed `X-Verto-User` /
+  `X-Forwarded-*` headers, toggling without a redeploy, and the central being
+  down. Run it with `VERTO_E2E_KUBECONFIG`, `VERTO_E2E_TRAEFIK` and
+  `VERTO_E2E_HOST_IP` pointing at a throwaway k3s cluster; it is skipped
+  otherwise and never uses your default kubeconfig.
 
 ### GitHub-driven onboarding (realms + repositories)
 

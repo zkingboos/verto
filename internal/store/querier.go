@@ -18,6 +18,10 @@ type Querier interface {
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
 	CompleteAgentCommand(ctx context.Context, arg CompleteAgentCommandParams) (AgentCommand, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
+	// A deploy that is queued or has been handed to the agent and has not finished:
+	// while enforcing access the agent could claim a pending deploy and receive
+	// unprotected manifests before the new policy is saved.
+	CountInFlightDeploysForEnvironment(ctx context.Context, environmentID pgtype.UUID) (int64, error)
 	CountOtherActiveSuperAdmins(ctx context.Context, id pgtype.UUID) (int64, error)
 	CreateAgentCommand(ctx context.Context, arg CreateAgentCommandParams) (AgentCommand, error)
 	CreateApp(ctx context.Context, arg CreateAppParams) (App, error)
@@ -82,6 +86,8 @@ type Querier interface {
 	GetEnvironmentByNameWithDomain(ctx context.Context, arg GetEnvironmentByNameWithDomainParams) (GetEnvironmentByNameWithDomainRow, error)
 	GetEnvironmentDomain(ctx context.Context, arg GetEnvironmentDomainParams) (EnvironmentDomain, error)
 	GetEnvironmentIntegration(ctx context.Context, arg GetEnvironmentIntegrationParams) (EnvironmentIntegration, error)
+	// Everything needed to address an environment's objects in its cluster.
+	GetEnvironmentProxyContext(ctx context.Context, id pgtype.UUID) (GetEnvironmentProxyContextRow, error)
 	GetInvitation(ctx context.Context, id pgtype.UUID) (UserInvitation, error)
 	GetLatestAgentCommand(ctx context.Context, arg GetLatestAgentCommandParams) (AgentCommand, error)
 	GetLatestAgentCommandForCluster(ctx context.Context, arg GetLatestAgentCommandForClusterParams) (AgentCommand, error)
@@ -178,6 +184,12 @@ type Querier interface {
 	RevokeDeployToken(ctx context.Context, arg RevokeDeployTokenParams) error
 	RevokeInvitation(ctx context.Context, id pgtype.UUID) error
 	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error
+	// What the agent reported for an enable command: confirmed (error empty) or
+	// why the environment is not protected.
+	SetAccessPolicyEnforcement(ctx context.Context, arg SetAccessPolicyEnforcementParams) error
+	// Records how the proxy is wired for an environment (agent-managed or manual),
+	// whether TLS ends before Traefik, and when the agent last confirmed it.
+	SetAccessPolicyProxy(ctx context.Context, arg SetAccessPolicyProxyParams) (AccessPolicy, error)
 	SetServiceProviderEnabled(ctx context.Context, arg SetServiceProviderEnabledParams) (ServiceProvider, error)
 	SetUserStatus(ctx context.Context, arg SetUserStatusParams) error
 	SetUserSuperAdmin(ctx context.Context, arg SetUserSuperAdminParams) error

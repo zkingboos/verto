@@ -24,8 +24,11 @@ const (
 	// CallbackPath is served on the protected hostname itself and finishes the
 	// login handshake there.
 	CallbackPath = "/.verto/access/callback"
-	UserHeader   = "X-Verto-User"
-	LoginHeader  = "X-Verto-Login-Url"
+	// SchemeParam is set by the per-environment Middleware when TLS ends before
+	// the proxy ("scheme=https").
+	SchemeParam = "scheme"
+	UserHeader  = "X-Verto-User"
+	LoginHeader = "X-Verto-Login-Url"
 )
 
 // Target is an environment that answers on a hostname.
@@ -186,7 +189,7 @@ spec:
 
 	return []Snippet{
 		{ID: "traefik", Label: "Traefik ForwardAuth", Code: traefik,
-			Hint: "Apply the Middleware, then annotate the Ingress Verto generates."},
+			Hint: "Only for an Ingress Verto does not manage: Verto wires the one it generates by itself."},
 		{ID: "nginx", Label: "Nginx auth_request", Code: nginx,
 			Hint: "Replace YOUR_UPSTREAM with your app's upstream and keep your TLS settings."},
 	}

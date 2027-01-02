@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"gopkg.in/yaml.v3"
@@ -99,7 +100,12 @@ func (a *Agent) process(ctx context.Context, job deploy.Job) error {
 	}
 
 	for _, m := range job.Manifests {
-		if err := a.applyManifest(ctx, job.Namespace, m.Content); err != nil {
+		content, err := a.prepareManifest(ctx, job.Namespace, m.Content)
+		if err != nil {
+			a.report(ctx, job, deploy.StateFailed, "refused "+m.Name+": "+err.Error())
+			return err
+		}
+		if err := a.applyManifest(ctx, job.Namespace, content); err != nil {
 			a.report(ctx, job, deploy.StateFailed, "apply failed: "+err.Error())
 			return err
 		}
@@ -153,11 +159,17 @@ func (a *Agent) ensureNamespace(ctx context.Context, ns string) error {
 	if a.cfg.DryRun || ns == "" {
 		return nil
 	}
-	cmd := a.kubectl(ctx, "get", "namespace", "--", ns)
+	// The name is validated instead of guarded with "--": current kubectl
+	// versions reject `create namespace -- NAME` ("exactly one NAME is
+	// required"), and a DNS-1123 label can never be read as a flag.
+	if !access.ValidName(ns) {
+		return fmt.Errorf("invalid namespace %q", ns)
+	}
+	cmd := a.kubectl(ctx, "get", "namespace", ns)
 	if err := cmd.Run(); err == nil {
 		return nil // already exists
 	}
-	out, err := a.kubectl(ctx, "create", "namespace", "--", ns).CombinedOutput()
+	out, err := a.kubectl(ctx, "create", "namespace", ns).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}

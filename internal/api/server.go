@@ -587,9 +587,17 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		for _, d := range domains {
 			hostEntries = append(hostEntries, deploy.IngressHost{Host: d.Host, Paths: []string{d.Path}})
 		}
-		if ingress, err := deploy.BuildIngress(row.Namespace, row.AppName, row.EnvName, svcName, svcPort, hostEntries); err != nil {
+		prot := s.accessProtection(r.Context(), row.EnvironmentID, row.Namespace)
+		if prot.Err != nil {
+			// Verto Access is on but the proxy cannot be wired: route nothing
+			// rather than publish the environment unprotected.
+			log.Printf("access protection for job %s: %v; ingress withheld", deploy.UUIDString(row.ID), prot.Err)
+		} else if ingress, err := deploy.BuildIngressAnnotated(row.Namespace, row.AppName, row.EnvName, svcName, svcPort, hostEntries, prot.Annotations, map[string]string{access.EnvLabel: deploy.UUIDString(row.EnvironmentID)}); err != nil {
 			log.Printf("error building ingress for job %s: %v", deploy.UUIDString(row.ID), err)
 		} else if ingress != "" {
+			if prot.Middleware != "" {
+				manifests = append(manifests, deploy.Manifest{Name: "verto-access-middleware.yaml", Content: prot.Middleware})
+			}
 			manifests = append(manifests, deploy.Manifest{Name: "verto-ingress.yaml", Content: ingress})
 		}
 	}
@@ -647,8 +655,10 @@ func (s *Server) agentEvents(w http.ResponseWriter, r *http.Request) {
 		_ = s.svc.SetState(r.Context(), deployID, deploy.StateRunning)
 	case deploy.StateDone:
 		_ = s.svc.SetState(r.Context(), deployID, deploy.StateDone)
+		s.reconcileAccess(r.Context(), deployID)
 	case deploy.StateFailed:
 		_ = s.svc.SetState(r.Context(), deployID, deploy.StateFailed)
+		s.reconcileAccess(r.Context(), deployID)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"stage": req.Stage})
 }
