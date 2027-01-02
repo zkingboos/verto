@@ -1,3 +1,11 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/verto-mark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo/verto-mark.svg" />
+    <img alt="Verto" src="docs/logo/verto-mark.svg" width="72" height="72" />
+  </picture>
+</p>
+
 # Verto
 
 [![CI](https://github.com/zkingboos/verto/actions/workflows/ci.yml/badge.svg)](https://github.com/zkingboos/verto/actions/workflows/ci.yml)

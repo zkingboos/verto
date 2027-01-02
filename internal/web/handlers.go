@@ -95,6 +95,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/browse/s3", h.browseS3)
 	r.Handle("/assets/app.js", http.HandlerFunc(serveJS))
 	r.Handle("/assets/app.css", http.HandlerFunc(serveCSS))
+	r.Handle("/favicon.svg", http.HandlerFunc(serveFavicon))
 }
 
 func (h *Handler) workspaces(w http.ResponseWriter, r *http.Request) {

@@ -50,16 +50,32 @@ const navItems = [
   { key: "integrations", href: "/settings/integrations", label: "Integrations", icon: Plug },
 ];
 
-export function LogoMark({ className }) {
+export function LogoMark({ className, variant = "auto" }) {
+  const dockClass =
+    variant === "dark"
+      ? "fill-[#f6f5f1]"
+      : "fill-[#141518] dark:fill-[#f6f5f1]";
+  const ribClass =
+    variant === "dark"
+      ? "fill-[#141518]"
+      : "fill-[#f6f5f1] dark:fill-[#141518]";
+
   return (
-    <span
-      className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-orange-400 via-orange-500 to-orange-600 text-[15px] font-extrabold text-white shadow-sm ring-1 ring-orange-700/30",
-        className,
-      )}
+    <svg
+      viewBox="0 0 512 512"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={cn("size-8 shrink-0", className)}
     >
-      V
-    </span>
+      <rect x="234" y="48" width="44" height="218" rx="3" fill="#ea580c" />
+      <path d="M118 164 H196 L256 254 L316 164 H394 L256 346 Z" fill="#ea580c" />
+      <path className={dockClass} d="M72 284 H108 V404 H404 V284 H440 V440 H72 Z" />
+      <rect className={dockClass} x="56" y="392" width="58" height="58" rx="8" />
+      <rect className={dockClass} x="398" y="392" width="58" height="58" rx="8" />
+      <rect className={ribClass} x="164" y="412" width="18" height="16" rx="2" opacity="0.5" />
+      <rect className={ribClass} x="247" y="412" width="18" height="16" rx="2" opacity="0.5" />
+      <rect className={ribClass} x="330" y="412" width="18" height="16" rx="2" opacity="0.5" />
+    </svg>
   );
 }
 
@@ -118,7 +134,7 @@ export function Layout({ children }) {
               href="/"
               className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:justify-center"
             >
-              <LogoMark />
+              <LogoMark variant="dark" />
               <span className="flex min-w-0 flex-col group-data-[collapsible=icon]:hidden">
                 <span className="truncate text-sm font-semibold tracking-tight text-white">Verto</span>
                 <span className="truncate text-[10px] tracking-[0.16em] text-sidebar-foreground/50 uppercase">

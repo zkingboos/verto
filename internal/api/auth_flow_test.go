@@ -205,6 +205,11 @@ func TestAuthFlowEndToEnd(t *testing.T) {
 		t.Errorf("GET /assets/app.css status = %d, want 200 without auth", resp.StatusCode)
 	}
 	resp.Body.Close()
+	resp = do(mustReq(t, http.MethodGet, ts.URL+"/favicon.svg", nil))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "image/svg+xml") {
+		t.Errorf("GET /favicon.svg status = %d ct = %q, want 200 image/svg+xml without auth", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	resp.Body.Close()
 	resp = do(mustReq(t, http.MethodGet, ts.URL+"/healthz", nil))
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("GET /healthz status = %d, want 200", resp.StatusCode)
