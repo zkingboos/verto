@@ -213,7 +213,11 @@ type AccessView struct {
 	// VertoEnabled reports whether Verto Access can be selected.
 	VertoEnabled       bool
 	RequiredPermission string
-	Snippets           []access.Snippet
+	// ProxyMode is "auto" (Verto wires Traefik) or "manual" (the owner wires
+	// it with the snippets). EnforcedAt is when the agent last confirmed it.
+	ProxyMode  string
+	EnforcedAt string
+	Snippets   []access.Snippet
 }
 
 type IntegrationView struct {

@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
@@ -51,6 +52,7 @@ func (h *Handler) accessView(ctx context.Context, env store.Environment, hostnam
 		Hostname:           hostname,
 		CloudflareEnabled:  h.integ.CloudflareEnabled(ctx),
 		RequiredPermission: rbac.ProjectRead,
+		ProxyMode:          proxyAuto,
 	}
 	if pol, err := h.integ.AccessPolicy(ctx, env.ID); err != nil {
 		log.Printf("access view: load policy for environment %s: %v", env.Name, err)
@@ -59,6 +61,10 @@ func (h *Handler) accessView(ctx context.Context, env store.Environment, hostnam
 		view.AllowedEmails = pol.AllowedEmails
 		view.AppID = pol.AppID
 		view.RequiredPermission = pol.RequiredPermission
+		view.ProxyMode = pol.ProxyMode
+		if pol.EnforcedAt.Valid {
+			view.EnforcedAt = pol.EnforcedAt.Time.UTC().Format(time.RFC3339)
+		}
 	}
 	if st, ok := instance.StateFrom(ctx); ok {
 		view.VertoEnabled = st.Gate == instance.GateLogin && st.PublicURL != ""
@@ -118,7 +124,7 @@ func (h *Handler) previewAccess(w http.ResponseWriter, r *http.Request) {
 	if provider != access.ProviderPublic && provider != access.ProviderVerto {
 		_, canonical, _ = integrations.ParseAllowList(emails)
 	}
-	h.renderPage(r, w, "ConfirmAccess", "Confirm access", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "provider": provider, "allowedEmails": canonical, "hostname": hostname, "requiredPermission": required})
+	h.renderPage(r, w, "ConfirmAccess", "Confirm access", "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "provider": provider, "allowedEmails": canonical, "hostname": hostname, "requiredPermission": required, "proxyMode": proxyModeFrom(r)})
 }
 
 func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
@@ -142,6 +148,29 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hostname := envHostname(ws.BaseDomain, app.Name, env.Name, ws.Cluster)
+	proxyMode := proxyModeFrom(r)
+	before, _ := h.integ.AccessPolicy(r.Context(), env.ID)
+	wasAuto := before != nil && before.Provider == access.ProviderVerto && before.ProxyMode != proxyManual
+	publicURL := ""
+	if st, ok := instance.StateFrom(r.Context()); ok {
+		publicURL = st.PublicURL
+	}
+
+	// Turning Verto Access on: wire Traefik first and save only once the agent
+	// confirms, so the UI never shows "protected" for an open environment.
+	var enforcedAt *time.Time
+	if provider == access.ProviderVerto && proxyMode == proxyAuto {
+		res, err := h.enforceProxy(r.Context(), ws, app, env, true, publicURL)
+		if err != nil {
+			http.Error(w, "Verto could not protect this environment automatically, so nothing was changed: "+err.Error()+
+				". If this cluster does not use Traefik, or the Ingress is not managed by Verto, choose \"I wire the proxy myself\".", http.StatusBadGateway)
+			return
+		}
+		if res.Applied {
+			now := time.Now()
+			enforcedAt = &now
+		}
+	}
 	if _, err := h.integ.ApplyAccess(r.Context(), env.ID, appName+" "+envName, hostname, provider, emails, required); err != nil {
 		if errors.Is(err, integrations.ErrInvalidProvider) ||
 			errors.Is(err, integrations.ErrNoAllowedEmails) ||
@@ -158,6 +187,22 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		serverError(w, err)
 		return
+	}
+	if provider != access.ProviderVerto {
+		proxyMode = proxyAuto
+	}
+	if _, err := h.integ.SetAccessProxy(r.Context(), env.ID, proxyMode, enforcedAt); err != nil {
+		serverError(w, err)
+		return
+	}
+	// Turning it off (or to Cloudflare, or to manual wiring): take Verto's
+	// Middleware back out. The policy is already saved and the verify endpoint
+	// answers 200 for it, so a failure here leaves a harmless leftover that the
+	// next deploy replaces.
+	if wasAuto && !(provider == access.ProviderVerto && proxyMode == proxyAuto) {
+		if _, err := h.enforceProxy(r.Context(), ws, app, env, false, publicURL); err != nil {
+			log.Printf("access: remove proxy wiring for %s/%s: %v", appName, envName, err)
+		}
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
 }
@@ -187,4 +232,13 @@ func (h *Handler) validateAccess(ctx context.Context, provider, emails, required
 	default:
 		return integrations.ErrInvalidProvider
 	}
+}
+
+// proxyModeFrom reads the "I wire the proxy myself" choice; anything but an
+// explicit "manual" means Verto wires Traefik.
+func proxyModeFrom(r *http.Request) string {
+	if r.FormValue("proxy_mode") == proxyManual {
+		return proxyManual
+	}
+	return proxyAuto
 }

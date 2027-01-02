@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
 	"gopkg.in/yaml.v3"
@@ -153,11 +154,17 @@ func (a *Agent) ensureNamespace(ctx context.Context, ns string) error {
 	if a.cfg.DryRun || ns == "" {
 		return nil
 	}
-	cmd := a.kubectl(ctx, "get", "namespace", "--", ns)
+	// The name is validated instead of guarded with "--": current kubectl
+	// versions reject `create namespace -- NAME` ("exactly one NAME is
+	// required"), and a DNS-1123 label can never be read as a flag.
+	if !access.ValidName(ns) {
+		return fmt.Errorf("invalid namespace %q", ns)
+	}
+	cmd := a.kubectl(ctx, "get", "namespace", ns)
 	if err := cmd.Run(); err == nil {
 		return nil // already exists
 	}
-	out, err := a.kubectl(ctx, "create", "namespace", "--", ns).CombinedOutput()
+	out, err := a.kubectl(ctx, "create", "namespace", ns).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}

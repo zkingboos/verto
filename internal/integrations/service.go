@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -196,6 +197,16 @@ func (s *Service) ApplyAccess(ctx context.Context, envID pgtype.UUID, name, doma
 		return store.AccessPolicy{}, fmt.Errorf("record access policy: %w", err)
 	}
 	return row, nil
+}
+
+// SetAccessProxy records whether Verto wires the proxy for an environment
+// ("auto") or the owner does ("manual"), and when the agent last confirmed it.
+func (s *Service) SetAccessProxy(ctx context.Context, envID pgtype.UUID, mode string, enforcedAt *time.Time) (store.AccessPolicy, error) {
+	var ts pgtype.Timestamptz
+	if enforcedAt != nil {
+		ts = pgtype.Timestamptz{Time: *enforcedAt, Valid: true}
+	}
+	return s.q.SetAccessPolicyProxy(ctx, store.SetAccessPolicyProxyParams{EnvironmentID: envID, ProxyMode: mode, EnforcedAt: ts})
 }
 
 // EnsureGlitchTip idempotently provisions the GlitchTip project for an

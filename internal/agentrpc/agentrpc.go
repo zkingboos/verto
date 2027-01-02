@@ -23,6 +23,7 @@ const (
 	KindProvision          = "provision"
 	KindDeprovision        = "deprovision"
 	KindSyncRegistrySecret = "sync_registry_secret"
+	KindProxyAccess        = "proxy_access"
 )
 
 // Command statuses.
@@ -112,6 +113,24 @@ type SyncRegistrySecretResult struct {
 	SecretName  string `json:"secret_name"`
 	RegistryURL string `json:"registry_url"`
 	Synced      bool   `json:"synced"`
+}
+
+// ProxyAccessPayload instructs a cluster's agent to put Verto Access in front
+// of (or remove it from) the Ingress Verto generated for an environment: it
+// creates or deletes the Traefik forwardAuth Middleware and edits the Ingress
+// annotation that references it.
+type ProxyAccessPayload struct {
+	Namespace     string `json:"namespace"`
+	Ingress       string `json:"ingress"`
+	Enabled       bool   `json:"enabled"`
+	VerifyAddress string `json:"verify_address,omitempty"`
+}
+
+// ProxyAccessResult reports what the agent changed. Applied is false when the
+// environment has no Ingress yet; the next deploy creates it protected.
+type ProxyAccessResult struct {
+	Applied bool   `json:"applied"`
+	Detail  string `json:"detail,omitempty"`
 }
 
 // HealthResult is what the agent returns for a health command.

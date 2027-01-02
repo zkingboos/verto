@@ -12,7 +12,7 @@ import (
 )
 
 const getAccessPolicyForEnvironment = `-- name: GetAccessPolicyForEnvironment :one
-SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission
+SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
 FROM access_policies WHERE environment_id = $1
 `
 
@@ -31,6 +31,8 @@ func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, environment
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RequiredPermission,
+		&i.ProxyMode,
+		&i.EnforcedAt,
 	)
 	return i, err
 }
@@ -93,6 +95,42 @@ func (q *Queries) ListEnvironmentIntegrationsForEnvironment(ctx context.Context,
 	return items, nil
 }
 
+const setAccessPolicyProxy = `-- name: SetAccessPolicyProxy :one
+UPDATE access_policies
+SET proxy_mode = $2, enforced_at = $3, updated_at = now()
+WHERE environment_id = $1
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
+`
+
+type SetAccessPolicyProxyParams struct {
+	EnvironmentID pgtype.UUID
+	ProxyMode     string
+	EnforcedAt    pgtype.Timestamptz
+}
+
+// Records how the proxy is wired for an environment (agent-managed or manual)
+// and when the agent last confirmed it.
+func (q *Queries) SetAccessPolicyProxy(ctx context.Context, arg SetAccessPolicyProxyParams) (AccessPolicy, error) {
+	row := q.db.QueryRow(ctx, setAccessPolicyProxy, arg.EnvironmentID, arg.ProxyMode, arg.EnforcedAt)
+	var i AccessPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.EnvironmentID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.AllowedEmails,
+		&i.AppID,
+		&i.Aud,
+		&i.PolicyID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RequiredPermission,
+		&i.ProxyMode,
+		&i.EnforcedAt,
+	)
+	return i, err
+}
+
 const upsertAccessPolicy = `-- name: UpsertAccessPolicy :one
 INSERT INTO access_policies (environment_id, provider, allowed_emails, app_id, aud, policy_id, required_permission)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -104,7 +142,7 @@ SET provider = EXCLUDED.provider,
     policy_id = EXCLUDED.policy_id,
     required_permission = EXCLUDED.required_permission,
     updated_at = now()
-RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
 `
 
 type UpsertAccessPolicyParams struct {
@@ -140,6 +178,8 @@ func (q *Queries) UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicy
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.RequiredPermission,
+		&i.ProxyMode,
+		&i.EnforcedAt,
 	)
 	return i, err
 }

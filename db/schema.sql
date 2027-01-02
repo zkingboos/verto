@@ -177,8 +177,11 @@ CREATE TABLE access_policies (
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
     required_permission text NOT NULL DEFAULT 'project:read',
+    proxy_mode     text NOT NULL DEFAULT 'auto',
+    enforced_at    timestamptz,
     CONSTRAINT access_policies_provider_check
-        CHECK (provider IN ('public', 'otp', 'github', 'google', 'verto_access'))
+        CHECK (provider IN ('public', 'otp', 'github', 'google', 'verto_access')),
+    CONSTRAINT access_policies_proxy_mode_check CHECK (proxy_mode IN ('auto', 'manual'))
 );
 
 -- Values provisioned automatically for an environment by external integrations
@@ -249,7 +252,7 @@ CREATE TABLE agent_commands (
     created_at   timestamptz NOT NULL DEFAULT now(),
     claimed_at   timestamptz,
     completed_at timestamptz,
-    CONSTRAINT agent_commands_kind_check CHECK (kind IN ('health', 'logs', 'cluster', 'secrets', 'provision', 'deprovision', 'sync_registry_secret')),
+    CONSTRAINT agent_commands_kind_check CHECK (kind IN ('health', 'logs', 'cluster', 'secrets', 'provision', 'deprovision', 'sync_registry_secret', 'proxy_access')),
     CONSTRAINT agent_commands_status_check CHECK (status IN ('pending', 'claimed', 'done', 'error'))
 );
 

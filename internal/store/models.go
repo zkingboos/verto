@@ -20,6 +20,8 @@ type AccessPolicy struct {
 	CreatedAt          pgtype.Timestamptz
 	UpdatedAt          pgtype.Timestamptz
 	RequiredPermission string
+	ProxyMode          string
+	EnforcedAt         pgtype.Timestamptz
 }
 
 type AccessTicketsUsed struct {

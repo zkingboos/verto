@@ -1,0 +1,42 @@
+# Extra permissions the Verto agent needs to protect environments through
+# Traefik (Verto Access). The agent already needs to apply the manifests it
+# deploys; these rules only cover the Middleware and the Ingress annotation.
+#
+# Bind the ClusterRole to the identity the agent's kubectl uses, replacing
+# SUBJECT below (for example the agent's ServiceAccount):
+#
+#   kubectl apply -f deploy/agent-rbac.yaml
+#
+# Nothing here reads Secrets or touches anything outside environment
+# namespaces' Ingresses and Traefik Middlewares.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: verto-agent-access
+rules:
+  # Detect that Traefik is installed before touching anything.
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    resourceNames: ["middlewares.traefik.io"]
+    verbs: ["get"]
+  # The forwardAuth Middleware Verto owns (label app.kubernetes.io/managed-by=verto).
+  - apiGroups: ["traefik.io"]
+    resources: ["middlewares"]
+    verbs: ["get", "create", "update", "patch", "delete"]
+  # Attach / detach the Middleware on the Ingress Verto generated.
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: verto-agent-access
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: verto-agent-access
+subjects:
+  - kind: ServiceAccount
+    name: verto-agent      # SUBJECT: the identity your agent's kubectl runs as
+    namespace: verto-system

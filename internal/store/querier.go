@@ -178,6 +178,9 @@ type Querier interface {
 	RevokeDeployToken(ctx context.Context, arg RevokeDeployTokenParams) error
 	RevokeInvitation(ctx context.Context, id pgtype.UUID) error
 	RevokeOIDCTrustPolicy(ctx context.Context, arg RevokeOIDCTrustPolicyParams) error
+	// Records how the proxy is wired for an environment (agent-managed or manual)
+	// and when the agent last confirmed it.
+	SetAccessPolicyProxy(ctx context.Context, arg SetAccessPolicyProxyParams) (AccessPolicy, error)
 	SetServiceProviderEnabled(ctx context.Context, arg SetServiceProviderEnabledParams) (ServiceProvider, error)
 	SetUserStatus(ctx context.Context, arg SetUserStatusParams) error
 	SetUserSuperAdmin(ctx context.Context, arg SetUserSuperAdminParams) error

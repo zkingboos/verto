@@ -9,10 +9,18 @@ SET provider = EXCLUDED.provider,
     policy_id = EXCLUDED.policy_id,
     required_permission = EXCLUDED.required_permission,
     updated_at = now()
-RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission;
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at;
+
+-- name: SetAccessPolicyProxy :one
+-- Records how the proxy is wired for an environment (agent-managed or manual)
+-- and when the agent last confirmed it.
+UPDATE access_policies
+SET proxy_mode = $2, enforced_at = $3, updated_at = now()
+WHERE environment_id = $1
+RETURNING id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at;
 
 -- name: GetAccessPolicyForEnvironment :one
-SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission
+SELECT id, environment_id, workspace_id, provider, allowed_emails, app_id, aud, policy_id, created_at, updated_at, required_permission, proxy_mode, enforced_at
 FROM access_policies WHERE environment_id = $1;
 
 -- name: UpsertEnvironmentIntegration :one

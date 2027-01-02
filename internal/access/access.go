@@ -186,7 +186,7 @@ spec:
 
 	return []Snippet{
 		{ID: "traefik", Label: "Traefik ForwardAuth", Code: traefik,
-			Hint: "Apply the Middleware, then annotate the Ingress Verto generates."},
+			Hint: "Only for an Ingress Verto does not manage: Verto wires the one it generates by itself."},
 		{ID: "nginx", Label: "Nginx auth_request", Code: nginx,
 			Hint: "Replace YOUR_UPSTREAM with your app's upstream and keep your TLS settings."},
 	}
