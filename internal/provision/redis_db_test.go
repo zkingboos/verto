@@ -1,8 +1,10 @@
 package provision
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 
@@ -362,5 +364,106 @@ func TestDatabaseModeReapplyKeepsUserOnTransientVerifyError(t *testing.T) {
 	}
 	if err := dbUser(addr, "live_env", "pw-live", 1).Ping(ctx).Err(); err != nil {
 		t.Fatalf("live_env stopped working: %v", err)
+	}
+}
+
+// TestVerifyDatabaseBindingSelectErrorClassification verifies PR62-F2: only
+// an actual SELECT success is ErrRedisDatabaseACLUnsupported; transient errors
+// (LOADING, EOF, etc.) return a plain error so EnsureRedisUser with Fresh=false
+// does not delete a live user.
+func TestVerifyDatabaseBindingSelectErrorClassification(t *testing.T) {
+	serve := func(t *testing.T, onSelect0 func(net.Conn)) string {
+		t.Helper()
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer c.Close()
+					r := bufio.NewReader(c)
+					for {
+						// Read RESP array header *N
+						line, err := r.ReadString('\n')
+						if err != nil {
+							return
+						}
+						if !strings.HasPrefix(line, "*") {
+							continue
+						}
+						var args []string
+						n := 0
+						for _, ch := range strings.TrimSpace(line[1:]) {
+							n = n*10 + int(ch-'0')
+						}
+						for i := 0; i < n; i++ {
+							if _, err := r.ReadString('\n'); err != nil { // $len
+								return
+							}
+							arg, err := r.ReadString('\n')
+							if err != nil {
+								return
+							}
+							args = append(args, strings.TrimSpace(arg))
+						}
+						if len(args) == 0 {
+							continue
+						}
+						cmd := strings.ToUpper(args[0])
+						switch {
+						case cmd == "HELLO":
+							_, _ = c.Write([]byte("-ERR unknown command 'HELLO'\r\n"))
+						case cmd == "PING":
+							_, _ = c.Write([]byte("+PONG\r\n"))
+						case cmd == "SELECT" && len(args) > 1 && args[1] == "0":
+							onSelect0(c)
+						default:
+							_, _ = c.Write([]byte("+OK\r\n"))
+						}
+					}
+				}(conn)
+			}
+		}()
+		return ln.Addr().String()
+	}
+
+	ctx := context.Background()
+
+	// Case 1: NOPERM -> binding holds (nil).
+	addr := serve(t, func(c net.Conn) {
+		_, _ = c.Write([]byte("-NOPERM User live_env has no permissions to run the 'select' command\r\n"))
+	})
+	if err := verifyDatabaseBinding(ctx, &redis.Options{Addr: addr, Protocol: 2, MaxRetries: 0}, "live_env", "pw", 1); err != nil {
+		t.Fatalf("NOPERM should pass verification, got %v", err)
+	}
+
+	// Case 2: SELECT 0 succeeds -> unsupported (must delete/refuse).
+	addr = serve(t, func(c net.Conn) {
+		_, _ = c.Write([]byte("+OK\r\n"))
+	})
+	if err := verifyDatabaseBinding(ctx, &redis.Options{Addr: addr, Protocol: 2, MaxRetries: 0}, "live_env", "pw", 1); !IsRedisDatabaseACLUnsupported(err) {
+		t.Fatalf("SELECT 0 OK: got %v, want ErrRedisDatabaseACLUnsupported", err)
+	}
+
+	// Case 3: Transient LOADING error on SELECT 0 -> NOT unsupported.
+	addr = serve(t, func(c net.Conn) {
+		_, _ = c.Write([]byte("-LOADING Redis is loading the dataset in memory\r\n"))
+	})
+	if err := verifyDatabaseBinding(ctx, &redis.Options{Addr: addr, Protocol: 2, MaxRetries: 0}, "live_env", "pw", 1); err == nil || IsRedisDatabaseACLUnsupported(err) {
+		t.Fatalf("SELECT 0 LOADING: got %v, want transient non-unsupported error", err)
+	}
+
+	// Case 4: Connection dropped (EOF) on SELECT 0 -> NOT unsupported.
+	addr = serve(t, func(c net.Conn) {
+		_ = c.Close()
+	})
+	if err := verifyDatabaseBinding(ctx, &redis.Options{Addr: addr, Protocol: 2, MaxRetries: 0}, "live_env", "pw", 1); err == nil || IsRedisDatabaseACLUnsupported(err) {
+		t.Fatalf("SELECT 0 EOF: got %v, want transient non-unsupported error", err)
 	}
 }

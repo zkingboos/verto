@@ -113,4 +113,4 @@ WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = $1;
 
 -- name: CountOtherRedisDatabaseResourcesOnServer :one
 SELECT count(*) FROM managed_resources
-WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = sqlc.arg(redis_server) AND id <> sqlc.arg(exclude_id);
+WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = sqlc.arg(redis_server) AND id <> sqlc.arg(exclude_id) AND redis_db IS NOT NULL;

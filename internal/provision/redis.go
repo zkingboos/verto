@@ -524,8 +524,10 @@ func verifyDatabaseBinding(ctx context.Context, adminOpts *redis.Options, name, 
 	if db == 0 {
 		other = 1
 	}
-	if err := c.Do(ctx, "SELECT", other).Err(); err == nil || !strings.Contains(err.Error(), "NOPERM") {
+	if err := c.Do(ctx, "SELECT", other).Err(); err == nil {
 		return fmt.Errorf("%w: user %q could SELECT database %d", ErrRedisDatabaseACLUnsupported, name, other)
+	} else if !strings.Contains(err.Error(), "NOPERM") {
+		return fmt.Errorf("verify database user %q select %d: %w", name, other, err)
 	}
 	return nil
 }

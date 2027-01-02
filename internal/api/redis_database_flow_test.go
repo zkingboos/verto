@@ -516,3 +516,80 @@ func TestRedisDatabaseIsolationRefusesUnsupportedServer(t *testing.T) {
 		})
 	}
 }
+
+// TestRedisDatabasePendingRowDoesNotBypassPinning verifies PR62-F1: a pending
+// database-mode row (redis_db IS NULL) left by a concurrent or interrupted
+// creation must NOT cause pinPrefixUsersIfFirstDB to skip pinning existing
+// prefix-mode users on the server.
+func TestRedisDatabasePendingRowDoesNotBypassPinning(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test needs Docker")
+	}
+	ctx := context.Background()
+	pg, err := postgres.Run(ctx, "postgres:16-alpine",
+		postgres.WithDatabase("verto"), postgres.WithUsername("verto"), postgres.WithPassword("verto"),
+		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").
+			WithOccurrence(2).WithStartupTimeout(90*time.Second)),
+	)
+	if err != nil {
+		t.Fatalf("start postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
+	connStr, _ := pg.ConnectionString(ctx, "sslmode=disable")
+	if err := Migrate(ctx, connStr); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, connStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	q := store.New(pool)
+
+	addr := startTestRedisServer(t, "valkey/valkey:9.1-alpine", "valkey-server")
+	adminURL := "redis://:admin-secret@" + addr
+	admin := redis.NewClient(&redis.Options{Addr: addr, Password: "admin-secret"})
+	defer admin.Close()
+
+	ws, _ := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "acme", Cluster: "c1", BaseDomain: "*.acme.test"})
+	app, _ := q.CreateApp(ctx, store.CreateAppParams{WorkspaceID: ws.ID, Name: "api", Repo: "acme/api", RecipePath: "deploy.yaml", Image: "img"})
+
+	// Existing unpinned prefix-mode env.
+	prefEnv, _ := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "pref", Namespace: "ns-pref", Mode: "auto"})
+	prefMgr := provision.NewManager(q, provision.Config{RedisAdminURL: adminURL, RedisIsolation: "prefix"})
+	prefRes, err := prefMgr.EnsureForCluster(ctx, prefEnv.ID, "c1", "acme", "api", "pref")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Precondition: unpinned prefix user can SELECT 1.
+	prefClient := redis.NewClient(&redis.Options{Addr: addr, Username: prefRes[0].Name, Password: prefRes[0].Secret})
+	defer prefClient.Close()
+	if err := prefClient.Do(ctx, "SELECT", 1).Err(); err != nil {
+		t.Fatalf("precondition: unpinned prefix user should SELECT 1: %v", err)
+	}
+
+	// Simulate a pending row from a concurrent or crashed first-DB creation.
+	pendingEnv, _ := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "pending", Namespace: "ns-pending", Mode: "auto"})
+	pendingRes, err := q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+		EnvironmentID: pendingEnv.ID, Kind: "redis", Name: "acme_api_pending", Secret: "pw-pending", Ref: addr,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx,
+		"UPDATE managed_resources SET redis_isolation = 'database', redis_db = NULL, redis_server = $2 WHERE id = $1",
+		pendingRes.ID, prefRes[0].RedisServer,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Provisioning db1 must NOT skip pinning because pending has redis_db IS NULL.
+	db1Env, _ := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "db1", Namespace: "ns-db1", Mode: "auto"})
+	dbMgr := provision.NewManager(q, provision.Config{RedisAdminURL: adminURL, RedisIsolation: "database"})
+	if _, err := dbMgr.EnsureForCluster(ctx, db1Env.ID, "c1", "acme", "api", "db1"); err != nil {
+		t.Fatalf("EnsureForCluster(db1): %v", err)
+	}
+	if err := prefClient.Do(ctx, "SELECT", 1).Err(); err == nil {
+		t.Fatal("prefix user can still SELECT 1 after db1 was allocated with a pending row present")
+	}
+}

@@ -147,7 +147,12 @@ func DropRedisUser(ctx context.Context, adminAddr, name string, db int) error {
 	if err := client.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("connect redis admin: %w", err)
 	}
-	if err := redisUserOwnedByVerto(ctx, client, name, name+":"); err != nil {
+	spec := RedisSpec{Isolation: RedisIsolationPrefix, Prefix: name + ":"}
+	if db >= 1 {
+		spec.Isolation = RedisIsolationDatabase
+		spec.DB = db
+	}
+	if err := redisUserOwnedByVerto(ctx, client, name, spec); err != nil {
 		return err
 	}
 	if err := client.ACLDelUser(ctx, name).Err(); err != nil {

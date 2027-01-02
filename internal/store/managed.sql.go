@@ -71,7 +71,7 @@ func (q *Queries) AllocateManagedResourceRedisDB(ctx context.Context, arg Alloca
 
 const countOtherRedisDatabaseResourcesOnServer = `-- name: CountOtherRedisDatabaseResourcesOnServer :one
 SELECT count(*) FROM managed_resources
-WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = $1 AND id <> $2
+WHERE kind = 'redis' AND redis_isolation = 'database' AND redis_server = $1 AND id <> $2 AND redis_db IS NOT NULL
 `
 
 type CountOtherRedisDatabaseResourcesOnServerParams struct {
