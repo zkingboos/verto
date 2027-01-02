@@ -35,7 +35,7 @@ onboarding happens entirely through the UI (GitHub login). Highlights:
 - **Database**: row-level security per workspace (denormalized `workspace_id`,
   fail-closed policies, proven by `TestRLSWorkspaceIsolation` against a real
   restricted role); the central runs in owner mode today.
-- **UI stack**: React 19 + Inertia (`oullin/inertia-go`) + Tailwind CSS v4 with shadcn/ui components, built with Vite into committed assets embedded in the single Go binary (no Node at runtime).
+- **UI stack**: React 19 + Inertia (`oullin/inertia-go`) + Tailwind CSS v4 with shadcn/ui components, built with Vite (via Bun) into committed assets embedded in the single Go binary (no Node/Bun at runtime).
 - **CI/CD**: GitHub Actions (fmt/vet/sqlc drift/frontend build drift/tests) on every push/PR;
   the repo doubles as the reusable action `uses: zkingboos/verto` for
   one-step deploys from any workflow.
