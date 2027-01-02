@@ -23,21 +23,22 @@ const (
 	WorkspaceServicesManage = "workspace:services_manage"
 	WorkspaceAppsCreate     = "workspace:apps_create"
 
-	Project              = "project"
-	ProjectRead          = "project:read"
-	ProjectUpdate        = "project:update"
-	ProjectDelete        = "project:delete"
-	ProjectDeployTrigger = "project:deploy_trigger"
-	ProjectEnvVarsRead   = "project:env_vars_read"
-	ProjectEnvVarsWrite  = "project:env_vars_write"
-	ProjectDomainsManage = "project:domains_manage"
-	ProjectTokensManage  = "project:tokens_manage"
-	ProjectPodsRead      = "project:pods_read"
-	ProjectPodsRestart   = "project:pods_restart"
-	ProjectPodLogsRead   = "project:pod_logs_read"
-	ProjectMetricsRead   = "project:metrics_read"
-	ProjectDataBrowse    = "project:data_browse"
-	ProjectDeploysRead   = "project:deploys_read"
+	Project                  = "project"
+	ProjectRead              = "project:read"
+	ProjectUpdate            = "project:update"
+	ProjectDelete            = "project:delete"
+	ProjectDeployTrigger     = "project:deploy_trigger"
+	ProjectEnvVarsRead       = "project:env_vars_read"
+	ProjectEnvVarsWrite      = "project:env_vars_write"
+	ProjectSealedSecretsEdit = "project:sealed_secrets_edit"
+	ProjectDomainsManage     = "project:domains_manage"
+	ProjectTokensManage      = "project:tokens_manage"
+	ProjectPodsRead          = "project:pods_read"
+	ProjectPodsRestart       = "project:pods_restart"
+	ProjectPodLogsRead       = "project:pod_logs_read"
+	ProjectMetricsRead       = "project:metrics_read"
+	ProjectDataBrowse        = "project:data_browse"
+	ProjectDeploysRead       = "project:deploys_read"
 
 	Cluster               = "cluster"
 	ClusterRead           = "cluster:read"
@@ -91,6 +92,7 @@ var catalog = []Permission{
 	{ProjectDeployTrigger, Project, "Trigger deploys", "Start deploys from the UI", anyScope},
 	{ProjectEnvVarsRead, Project, "Read variables", "See variables, secret names and injected values", anyScope},
 	{ProjectEnvVarsWrite, Project, "Write variables", "Set and delete variables", anyScope},
+	{ProjectSealedSecretsEdit, Project, "Edit sealed secrets", "Open pull requests to update or add SealedSecret keys", anyScope},
 	{ProjectDomainsManage, Project, "Manage domains", "Add and remove custom domains", anyScope},
 	{ProjectTokensManage, Project, "Manage deploy auth", "Create and revoke deploy tokens and OIDC policies", anyScope},
 	{ProjectPodsRead, Project, "View pods", "See pod health, deployments and events", anyScope},

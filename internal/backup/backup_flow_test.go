@@ -148,6 +148,8 @@ func seed(t *testing.T, pool *pgxpool.Pool, q *store.Queries) {
 		`INSERT INTO oidc_trust_policies (app_id, workspace_id, repository) SELECT id, workspace_id, 'acme/backend' FROM apps`,
 		`INSERT INTO access_policies (environment_id, provider) SELECT id, 'otp' FROM environments`,
 		`INSERT INTO environment_integrations (environment_id, kind, value) SELECT id, 'glitchtip', 'https://key@errors.acme.example.com/1' FROM environments`,
+		`INSERT INTO sealed_secret_repos (environment_id, repo, added_by) SELECT id, 'acme/backend', 'owner' FROM environments`,
+		`INSERT INTO sealed_secret_changes (environment_id, secret_name, key_name, operation, repo, base_branch, branch, pr_number, pr_url, files, ciphertext_sha256, actor) SELECT id, 'api-secrets', 'TOKEN', 'update', 'acme/backend', 'main', 'verto/sealedsecret-api-secrets-token-abc123', 1, 'https://github.com/acme/backend/pull/1', ARRAY['k8s/secret.yaml'], '0123456789abcdef', 'owner' FROM environments`,
 		`UPDATE workspaces SET avatar_data = '\x00ff5c0a0974', avatar_content_type = 'image/png'`,
 		`UPDATE deploys SET state = 'done', source = 'token', source_repo = 'acme/backend', deploy_token_id = (SELECT id FROM deploy_tokens LIMIT 1)`,
 		`UPDATE users SET is_super_admin = true, avatar_url = 'https://avatars.example.com/1'`,

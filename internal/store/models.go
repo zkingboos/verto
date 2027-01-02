@@ -244,6 +244,37 @@ type PermissionGrant struct {
 	CreatedAt    pgtype.Timestamptz
 }
 
+type SealedSecretChange struct {
+	ID               pgtype.UUID
+	EnvironmentID    pgtype.UUID
+	WorkspaceID      pgtype.UUID
+	SecretName       string
+	KeyName          string
+	Operation        string
+	Repo             string
+	BaseBranch       string
+	Branch           string
+	PrNumber         int32
+	PrUrl            string
+	Files            []string
+	CiphertextSha256 string
+	State            string
+	Actor            string
+	MergedAt         pgtype.Timestamptz
+	AppliedAt        pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+	CheckedAt        pgtype.Timestamptz
+}
+
+type SealedSecretRepo struct {
+	ID            pgtype.UUID
+	EnvironmentID pgtype.UUID
+	WorkspaceID   pgtype.UUID
+	Repo          string
+	AddedBy       string
+	CreatedAt     pgtype.Timestamptz
+}
+
 type ServiceProvider struct {
 	ID              pgtype.UUID
 	Name            string

@@ -147,6 +147,18 @@ func (a *Agent) executeCommand(ctx context.Context, cmd rpcCommand) (any, error)
 			return nil, fmt.Errorf("invalid sync_registry_secret payload: %w", err)
 		}
 		return a.syncRegistrySecret(ctx, p)
+	case agentrpc.KindSealedSecrets:
+		var p agentrpc.SealedSecretsPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return nil, fmt.Errorf("invalid sealedsecrets payload: %w", err)
+		}
+		return a.sealedSecrets(ctx, p)
+	case agentrpc.KindRestartWorkloads:
+		var p agentrpc.RestartWorkloadsPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return nil, fmt.Errorf("invalid restart_workloads payload: %w", err)
+		}
+		return a.restartWorkloads(ctx, p)
 	default:
 		return nil, fmt.Errorf("unknown command kind %q", cmd.Kind)
 	}

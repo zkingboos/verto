@@ -235,6 +235,46 @@ CREATE TABLE environment_domains (
     UNIQUE (environment_id, host, path)
 );
 
+-- Repositories Verto may open SealedSecret pull requests in, per environment.
+CREATE TABLE sealed_secret_repos (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    environment_id uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id   uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    repo           text NOT NULL,
+    added_by       text NOT NULL DEFAULT '',
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (environment_id, repo),
+    CONSTRAINT sealed_secret_repos_repo_check CHECK (repo ~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
+);
+
+-- Pull requests opened to change a SealedSecret key. Only a hash of the new
+-- ciphertext is kept; the value itself never reaches the central.
+CREATE TABLE sealed_secret_changes (
+    id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    environment_id    uuid NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+    workspace_id      uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    secret_name       text NOT NULL,
+    key_name          text NOT NULL,
+    operation         text NOT NULL,
+    repo              text NOT NULL,
+    base_branch       text NOT NULL,
+    branch            text NOT NULL,
+    pr_number         integer NOT NULL,
+    pr_url            text NOT NULL,
+    files             text[] NOT NULL DEFAULT '{}',
+    ciphertext_sha256 text NOT NULL,
+    state             text NOT NULL DEFAULT 'open',
+    actor             text NOT NULL DEFAULT '',
+    merged_at         timestamptz,
+    applied_at        timestamptz,
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    checked_at        timestamptz,
+    CONSTRAINT sealed_secret_changes_operation_check CHECK (operation IN ('update', 'add')),
+    CONSTRAINT sealed_secret_changes_state_check CHECK (state IN ('open', 'merged', 'closed'))
+);
+
+CREATE INDEX sealed_secret_changes_environment_idx ON sealed_secret_changes (environment_id, created_at DESC);
+
 -- Outbound-only agent RPC commands (health, logs, cluster snapshot, live
 -- secrets inventory). The agent long-polls, executes read-only kubectl queries
 -- and posts the result back.

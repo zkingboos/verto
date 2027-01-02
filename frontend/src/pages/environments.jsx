@@ -53,6 +53,7 @@ import {
   useCan,
 } from "../components";
 import { phaseTone, stateTone } from "../utils";
+import { SealedSecretsSection } from "../components/SealedSecretsSection";
 
 export function AppPage({ wsName, appName, repo, envs = [] }) {
   const base = "/workspaces/" + wsName + "/apps/" + appName;
@@ -1137,6 +1138,10 @@ export function EnvironmentPage({
             </Sub>
           </div>
         </Section>
+
+        {can["project:env_vars_read"] || can["project:sealed_secrets_edit"] ? (
+          <SealedSecretsSection envBase={envBase} />
+        ) : null}
 
         <Section hidden={!can["project:metrics_read"]} title="Metrics">
           {metricViews.length === 0 ? (
