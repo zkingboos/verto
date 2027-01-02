@@ -14,7 +14,7 @@ import (
 // internal/web/dist so the central binary embeds the whole UI and needs no
 // Node.js at runtime.
 //
-//go:embed dist/app.js dist/app.css
+//go:embed dist/app.js dist/app.css dist/favicon.svg
 var distFS embed.FS
 
 const rootTemplate = `<!DOCTYPE html>
@@ -22,6 +22,7 @@ const rootTemplate = `<!DOCTYPE html>
 	<head>
 		<meta charset="utf-8"/>
 		<meta name="viewport" content="width=device-width, initial-scale=1"/>
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
 		{{ .inertiaHead }}
 		<link rel="stylesheet" href="/assets/app.css"/>
 		<script type="module" src="/assets/app.js"></script>
@@ -32,10 +33,11 @@ const rootTemplate = `<!DOCTYPE html>
 </html>`
 
 var (
-	distAppJS  []byte
-	distAppCSS []byte
-	assetVer   string
-	pageEngine *inertia.Inertia
+	distAppJS   []byte
+	distAppCSS  []byte
+	distFavicon []byte
+	assetVer    string
+	pageEngine  *inertia.Inertia
 )
 
 func init() {
@@ -47,6 +49,10 @@ func init() {
 	distAppCSS, err = distFS.ReadFile("dist/app.css")
 	if err != nil {
 		panic("web: embedded dist/app.css missing: " + err.Error())
+	}
+	distFavicon, err = distFS.ReadFile("dist/favicon.svg")
+	if err != nil {
+		panic("web: embedded dist/favicon.svg missing: " + err.Error())
 	}
 	sum := sha256.Sum256(append(append([]byte{}, distAppJS...), distAppCSS...))
 	assetVer = hex.EncodeToString(sum[:8])
@@ -74,6 +80,13 @@ func serveCSS(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(distAppCSS)
+}
+
+// serveFavicon serves the embedded SVG favicon.
+func serveFavicon(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(distFavicon)
 }
 
 // renderPage renders an Inertia page component with the layout props shared
