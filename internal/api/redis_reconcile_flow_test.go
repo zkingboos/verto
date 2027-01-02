@@ -201,4 +201,117 @@ func TestRedisACLReconcileHardensExistingUsers(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "disabled or removed") || n != 1 {
 		t.Fatalf("with provider disabled: n=%d err=%v, want 1 applied and a disabled-provider error", n, err)
 	}
+
+	// Colliding names created via Ensure get distinct ACL users so neither
+	// locks the other out, and workspace/app/env sanitizing to "default" does
+	// not touch the server's built-in default account.
+	envDash, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "feature-x", Namespace: "acme-fx-1", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	envUnder, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "feature_x", Namespace: "acme-fx-2", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, err := prov.Ensure(ctx, envDash.ID, "acme", "api", "feature-x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := prov.Ensure(ctx, envUnder.ID, "acme", "api", "feature_x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r1[0].Name == r2[0].Name {
+		t.Fatalf("colliding envs got the same redis user name %q", r1[0].Name)
+	}
+	for _, r := range []store.ManagedResource{r1[0], r2[0]} {
+		c := redis.NewClient(&redis.Options{Addr: addr, Username: r.Name, Password: r.Secret})
+		if err := c.Set(ctx, r.Name+":ok", "1", 0).Err(); err != nil {
+			t.Errorf("redis user %s stopped working after second env provisioned: %v", r.Name, err)
+		}
+		c.Close()
+	}
+
+	defWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "default", Cluster: "c1", BaseDomain: "*.def.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defApp, err := q.CreateApp(ctx, store.CreateAppParams{WorkspaceID: defWS.ID, Name: "-", Repo: "def/a", RecipePath: "d.yaml", Image: "img"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defEnv, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: defApp.ID, Name: "-", Namespace: "def-env", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defRes, err := prov.Ensure(ctx, defEnv.ID, "default", "-", "-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defRes[0].Name == "default" {
+		t.Fatalf("env sanitizing to default reused reserved user name")
+	}
+	if err := admin.Ping(ctx).Err(); err != nil {
+		t.Fatalf("operator default account broken after default/-/- ensure: %v", err)
+	}
+
+	// Existing rows sharing one ACL user name on the same server are refused
+	// by ReconcileRedisACLs rather than resetting and locking one out.
+	col1Env, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "col-one", Namespace: "acme-col-1", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	col2Env, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "col-two", Namespace: "acme-col-2", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.Do(ctx, "ACL", "SETUSER", "shared_col_user", "on", ">pw-col-1", "~shared_col_user:*", "+@all").Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		env    store.Environment
+		secret string
+	}{{col1Env, "pw-col-1"}, {col2Env, "pw-col-2"}} {
+		if _, err := q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+			EnvironmentID: tc.env.ID, Kind: "redis", Name: "shared_col_user", Secret: tc.secret, Ref: "shared_col_user:*",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = prov.ReconcileRedisACLs(ctx)
+	if err == nil || !strings.Contains(err.Error(), "shared by") {
+		t.Fatalf("reconcile with colliding legacy rows: err=%v, want shared-name refusal", err)
+	}
+	// Original password still works because neither row was re-applied.
+	colClient := redis.NewClient(&redis.Options{Addr: addr, Username: "shared_col_user", Password: "pw-col-1"})
+	defer colClient.Close()
+	if err := colClient.Ping(ctx).Err(); err != nil {
+		t.Errorf("colliding legacy user password was overwritten: %v", err)
+	}
+
+	// Malformed admin URL on an external provider never leaks its password
+	// into the error logged by RunRedisACLReconciler.
+	const leakedPW = "S3cr3tReconcilePw"
+	badProv, err := q.CreateServiceProvider(ctx, store.CreateServiceProviderParams{
+		Name: "bad-url-redis", Kind: services.KindRedis, Scope: services.ScopeExternal,
+		TargetMode: services.TargetOnly, TargetClusters: []string{"nowhere"},
+		Endpoint: "127.0.0.1:1", Column9: []byte(`{"admin_url":"redis://:` + leakedPW + `%zz@127.0.0.1:1"}`), Column10: []byte(`{}`), Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	badEnv, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "badurl", Namespace: "acme-badurl", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+		EnvironmentID: badEnv.ID, Kind: "redis", Name: "acme_api_badurl", Secret: "pw-bad", Ref: "127.0.0.1:1",
+		ProviderID: badProv.ID, ProviderScope: services.ScopeExternal, ProviderName: badProv.Name,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = prov.ReconcileRedisACLs(ctx)
+	if err == nil || strings.Contains(err.Error(), leakedPW) {
+		t.Fatalf("reconcile with bad admin URL leaked password or succeeded: %v", err)
+	}
 }

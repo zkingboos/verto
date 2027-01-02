@@ -57,6 +57,10 @@ func ValidateRedisPassword(password string) error {
 //     and scripts run under the caller's own key/channel permissions.
 //   - RANDOMKEY and PUBSUB CHANNELS/SHARDCHANNELS/NUMPAT enumerate other
 //     tenants and are not filtered by key/channel patterns, so they are denied.
+//   - CLIENT TRACKING is denied: a BCAST subscriber is pushed an invalidation
+//     for every key written anywhere (on Redis 7.4 and Valkey 9.1.5, including
+//     databases its ACL forbids), a live feed of other tenants' key names.
+//     Apps that use client-side caching must turn it off.
 //
 // Known limit: SCAN and PUBSUB NUMSUB are not filtered by ACL key patterns on
 // Redis or Valkey, so other tenants' key names (never their values) remain
@@ -77,6 +81,7 @@ func RedisAppACLRules(password, prefix string) []string {
 		"-script|kill",
 		"-script|debug",
 		"-randomkey",
+		"-client|tracking",
 		"-pubsub|channels",
 		"-pubsub|shardchannels",
 		"-pubsub|numpat",
@@ -115,6 +120,72 @@ var ErrRedisDefaultUserOpen = errors.New("redis server accepts unauthenticated c
 	"`ACL SETUSER default on >password`) and put it in the admin URL (redis://:<password>@host:port, " +
 	"VERTO_REDIS_ADMIN_URL or the provider's admin URL)")
 
+// Refusals to touch a user Verto does not own. "ACL SETUSER ... reset" rewrites
+// a user completely, so it must never run against the operator's own account
+// (default, the admin URL's user) or against a user some other tenant or tool
+// created under the same name.
+var (
+	ErrRedisReservedUser = errors.New("redis user name is reserved")
+	ErrRedisUserNotOwned = errors.New("redis user exists but is not managed by Verto")
+)
+
+// IsRedisUserConflict reports whether err (possibly relayed as text by an
+// agent) is a reserved-name or not-owned refusal.
+func IsRedisUserConflict(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), ErrRedisReservedUser.Error()) ||
+		strings.Contains(err.Error(), ErrRedisUserNotOwned.Error()))
+}
+
+// checkRedisUserReserved refuses reserved names before anything is sent.
+func checkRedisUserReserved(name, adminUser string) error {
+	switch {
+	case name == "default":
+		return fmt.Errorf("%w: %q is the server's built-in account", ErrRedisReservedUser, name)
+	case adminUser != "" && name == adminUser:
+		return fmt.Errorf("%w: %q is the admin user Verto itself connects as", ErrRedisReservedUser, name)
+	case strings.HasPrefix(name, redisProbeUserPrefix):
+		return fmt.Errorf("%w: names starting with %q are used for capability probes", ErrRedisReservedUser, redisProbeUserPrefix)
+	}
+	return nil
+}
+
+const redisProbeUserPrefix = "verto-probe-"
+
+// redisUserOwnedByVerto reports whether an existing user has the shape Verto
+// gives its users: exactly one key pattern, either "~<prefix>*" (prefix mode,
+// and every user an older Verto created) or "~*" together with a db= rule
+// (database mode). A missing user is fine (it will be created). Anything else
+// is somebody else's account.
+func redisUserOwnedByVerto(ctx context.Context, client *redis.Client, name, prefix string) error {
+	list, err := client.Do(ctx, "ACL", "LIST").StringSlice()
+	if err != nil {
+		return fmt.Errorf("acl list: %w", err)
+	}
+	for _, line := range list {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "user" || fields[1] != name {
+			continue
+		}
+		var keys []string
+		hasDB := false
+		for _, f := range fields[2:] {
+			switch {
+			case strings.HasPrefix(f, "db="):
+				hasDB = true
+			case strings.HasPrefix(f, "~"), strings.HasPrefix(f, "%"), f == "allkeys", strings.HasPrefix(f, "("):
+				keys = append(keys, f)
+			}
+		}
+		if len(keys) == 1 && (keys[0] == "~"+prefix+"*" || keys[0] == "~*" && hasDB) {
+			return nil
+		}
+		return fmt.Errorf("%w: %q has key access %v, not the %q scope Verto sets; refusing to overwrite it. "+
+			"Rename the environment, or delete that Redis user if it is a leftover",
+			ErrRedisUserNotOwned, name, keys, prefix+"*")
+	}
+	return nil
+}
+
 // IsRedisDefaultUserOpen reports whether err (possibly relayed as text by an
 // agent) is the open-default-user refusal.
 func IsRedisDefaultUserOpen(err error) bool {
@@ -144,6 +215,9 @@ func EnsureRedisDirect(ctx context.Context, adminAddr, name, password, prefix st
 	if err != nil {
 		return fmt.Errorf("parse redis admin url: %w", err)
 	}
+	if err := checkRedisUserReserved(name, opts.Username); err != nil {
+		return err
+	}
 	client := redis.NewClient(opts)
 	defer client.Close()
 
@@ -158,6 +232,9 @@ func EnsureRedisDirect(ctx context.Context, adminAddr, name, password, prefix st
 	}
 	if open {
 		return ErrRedisDefaultUserOpen
+	}
+	if err := redisUserOwnedByVerto(ctx, client, name, prefix); err != nil {
+		return err
 	}
 	// ACL SETUSER applies every rule atomically, so re-running it on a live
 	// user swaps the definition in place with no window where the user is

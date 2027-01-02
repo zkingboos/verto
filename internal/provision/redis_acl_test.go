@@ -211,6 +211,7 @@ func TestRedisAppUserCannotEscapeOrWipe(t *testing.T) {
 			{"CLIENT", "LIST"},
 			{"CLIENT", "KILL", "ID", 1},
 			{"CLIENT", "PAUSE", 1000},
+			{"CLIENT", "TRACKING", "ON", "BCAST"},
 			{"FUNCTION", "FLUSH"},
 			{"FUNCTION", "LOAD", "#!lua name=x\nredis.register_function('f', function() return 1 end)"},
 			{"SCRIPT", "FLUSH"},
@@ -421,5 +422,148 @@ func TestRedisRefusesOpenDefaultUser(t *testing.T) {
 	}
 	if admin.Do(ctx, "ACL", "GETUSER", "old_env").Err() == nil {
 		t.Error("drop left the user behind")
+	}
+}
+
+// TestRedisAdminURLParseErrorRedacted verifies malformed admin URLs never leak
+// embedded passwords through returned errors (which are logged by the
+// reconciler and relayed back from in-cluster agents).
+func TestRedisAdminURLParseErrorRedacted(t *testing.T) {
+	ctx := context.Background()
+	const secret = "S3cr3tPw"
+	badURLs := []string{
+		"redis://:" + secret + "%zz@127.0.0.1:16380",
+		"redis://:" + secret + "@127.0.0.1:notaport",
+		"redis://:" + secret + "@[invalid",
+		"rediss://admin:" + secret + "%zz@127.0.0.1:6380",
+	}
+	for _, raw := range badURLs {
+		if _, err := redisOptionsFromAddr(raw); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("redisOptionsFromAddr(%q) = %v, want redacted error", raw, err)
+		}
+		if _, err := RedisDefaultUserOpen(ctx, raw); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("RedisDefaultUserOpen(%q) = %v, want redacted error", raw, err)
+		}
+		if err := EnsureRedisDirect(ctx, raw, "acme_api_prod", "pw", "acme_api_prod:"); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("EnsureRedisDirect(%q) = %v, want redacted error", raw, err)
+		}
+		if err := DropRedisDirect(ctx, raw, "acme_api_prod"); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("DropRedisDirect(%q) = %v, want redacted error", raw, err)
+		}
+	}
+}
+
+// TestRedisRefusesReservedAndUnownedUsers verifies that "ACL SETUSER ... reset"
+// and "ACL DELUSER" never touch the default user, the admin URL's user, probe
+// users, or any pre-existing user whose ACL shape does not match Verto's.
+func TestRedisRefusesReservedAndUnownedUsers(t *testing.T) {
+	ctx := context.Background()
+	addr := startRedisContainer(t, redisTestImage)
+	admin := redisAs(addr, "", redisTestAdminPassword)
+	defer admin.Close()
+
+	// Create a dedicated operator admin user (non-default username).
+	const adminUser = "verto_admin"
+	const adminUserPW = "verto-admin-pw"
+	if err := admin.Do(ctx, "ACL", "SETUSER", adminUser, "on", ">"+adminUserPW, "~*", "&*", "+@all").Err(); err != nil {
+		t.Fatal(err)
+	}
+	namedAdminURL := "redis://" + adminUser + ":" + adminUserPW + "@" + addr
+
+	// Reserved names refused by EnsureRedisDirect and DropRedisDirect.
+	for _, tc := range []struct {
+		name  string
+		url   string
+		user  string
+		check func() error
+	}{
+		{"default", redisAdminURL(addr), "default", func() error {
+			return redisAs(addr, "default", redisTestAdminPassword).Ping(ctx).Err()
+		}},
+		{"admin username", namedAdminURL, adminUser, func() error {
+			return redisAs(addr, adminUser, adminUserPW).Ping(ctx).Err()
+		}},
+		{"probe prefix", redisAdminURL(addr), "verto-probe-1234", func() error { return nil }},
+	} {
+		err := EnsureRedisDirect(ctx, tc.url, tc.user, "attacker-pw", tc.user+":")
+		if !errors.Is(err, ErrRedisReservedUser) || !IsRedisUserConflict(err) {
+			t.Errorf("Ensure(%s): got %v, want ErrRedisReservedUser", tc.name, err)
+		}
+		err = DropRedisDirect(ctx, tc.url, tc.user)
+		if !errors.Is(err, ErrRedisReservedUser) || !IsRedisUserConflict(err) {
+			t.Errorf("Drop(%s): got %v, want ErrRedisReservedUser", tc.name, err)
+		}
+		if err := tc.check(); err != nil {
+			t.Errorf("%s login broken after refused ensure/drop: %v", tc.name, err)
+		}
+	}
+
+	// Pre-existing users not shaped like Verto's must never be reset.
+	unowned := map[string][]string{
+		"op_allkeys":  {"on", ">op-pw", "~*", "+@all"},
+		"op_other":    {"on", ">op-pw", "~other:*", "+ping", "+get"},
+		"op_two_pats": {"on", ">op-pw", "~op_two_pats:*", "~extra:*", "+ping", "+get"},
+		"op_readonly": {"on", ">op-pw", "%R~op_readonly:*", "+ping", "+get"},
+		"op_nokeys":   {"on", ">op-pw", "-@all", "+ping"},
+	}
+	for user, rules := range unowned {
+		args := append([]any{"ACL", "SETUSER", user}, toAny(rules)...)
+		if err := admin.Do(ctx, args...).Err(); err != nil {
+			t.Fatalf("seed %s: %v", user, err)
+		}
+		before, err := admin.Do(ctx, "ACL", "GETUSER", user).Result()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = EnsureRedisDirect(ctx, redisAdminURL(addr), user, "new-pw", user+":")
+		if !errors.Is(err, ErrRedisUserNotOwned) || !IsRedisUserConflict(err) {
+			t.Errorf("Ensure(%s): got %v, want ErrRedisUserNotOwned", user, err)
+		}
+		after, err := admin.Do(ctx, "ACL", "GETUSER", user).Result()
+		if err != nil {
+			t.Fatalf("%s vanished: %v", user, err)
+		}
+		if fmt.Sprint(before) != fmt.Sprint(after) {
+			t.Errorf("%s was modified:\nbefore %v\nafter  %v", user, before, after)
+		}
+		if err := redisAs(addr, user, "op-pw").Ping(ctx).Err(); err != nil {
+			t.Errorf("%s original password stopped working: %v", user, err)
+		}
+	}
+}
+
+func toAny(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}
+
+// TestRedisClientTrackingBcastDenied verifies that a tenant cannot subscribe
+// to CLIENT TRACKING ON BCAST and receive invalidation pushes carrying other
+// tenants' key names.
+func TestRedisClientTrackingBcastDenied(t *testing.T) {
+	ctx := context.Background()
+	addr := startRedisContainer(t, redisTestImage)
+	if err := EnsureRedisDirect(ctx, redisAdminURL(addr), "tenant_a", "pw-a", "tenant_a:"); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureRedisDirect(ctx, redisAdminURL(addr), "tenant_b", "pw-b", "tenant_b:"); err != nil {
+		t.Fatal(err)
+	}
+	a := redis.NewClient(&redis.Options{Addr: addr, Username: "tenant_a", Password: "pw-a", Protocol: 3})
+	defer a.Close()
+	if err := a.Do(ctx, "CLIENT", "TRACKING", "ON", "BCAST").Err(); !noperm(err) {
+		t.Fatalf("CLIENT TRACKING ON BCAST: want NOPERM, got %v", err)
+	}
+	// Even with a prefix filter on its own namespace it stays denied.
+	if err := a.Do(ctx, "CLIENT", "TRACKING", "ON", "BCAST", "PREFIX", "tenant_b:").Err(); !noperm(err) {
+		t.Fatalf("CLIENT TRACKING ON BCAST PREFIX: want NOPERM, got %v", err)
+	}
+	b := redisAs(addr, "tenant_b", "pw-b")
+	defer b.Close()
+	if err := b.Set(ctx, "tenant_b:leak-key-name", "secret", 0).Err(); err != nil {
+		t.Fatal(err)
 	}
 }

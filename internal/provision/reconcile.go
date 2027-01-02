@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
 )
@@ -82,6 +83,10 @@ func (m *Manager) ReconcileRedisACLs(ctx context.Context) (int, error) {
 		case r.ProviderScope == "":
 			if m.redis == "" {
 				continue // central admin Redis not configured: nothing to re-apply against
+			}
+			if _, err := m.redisUserFor(ctx, r.EnvironmentID, pgtype.UUID{}, "", r.Name, existing, true); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", label, err))
+				continue
 			}
 			if err := m.ensureRedis(ctx, r.Name, r.Secret, r.Name+":"); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", label, err))

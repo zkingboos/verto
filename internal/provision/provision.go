@@ -228,6 +228,9 @@ func (m *Manager) Ensure(ctx context.Context, envID pgtype.UUID, workspace, app,
 				return nil, err
 			}
 		}
+		if name, err = m.redisUserFor(ctx, envID, pgtype.UUID{}, "", name, cred, ok); err != nil {
+			return nil, err
+		}
 		prefix := name + ":"
 		if err := m.ensureRedis(ctx, name, secret, prefix); err != nil {
 			return nil, err

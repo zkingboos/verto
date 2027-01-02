@@ -128,6 +128,9 @@ func DropRedisDirect(ctx context.Context, adminAddr, name string) error {
 	if err != nil {
 		return fmt.Errorf("parse redis admin url: %w", err)
 	}
+	if err := checkRedisUserReserved(name, opts.Username); err != nil {
+		return err
+	}
 	client := redis.NewClient(opts)
 	defer client.Close()
 	if err := client.Ping(ctx).Err(); err != nil {
