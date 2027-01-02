@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Bug,
   Check,
-  Copy,
   Eye,
   EyeOff,
   KeyRound,
@@ -26,69 +25,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { Badge, Code } from "../components";
-
-function CopyBox({ label, value }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Fallback for restricted/non-secure contexts (e.g. local http).
-      const el = document.createElement("textarea");
-      el.value = value;
-      el.setAttribute("readonly", "");
-      el.style.position = "fixed";
-      el.style.opacity = "0";
-      document.body.appendChild(el);
-      el.select();
-      try {
-        document.execCommand("copy");
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1800);
-      } finally {
-        document.body.removeChild(el);
-      }
-    }
-  };
-
-  return (
-    <div className="rounded-lg border border-border bg-muted/40 p-2.5">
-      {label ? (
-        <div className="mb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          {label}
-        </div>
-      ) : null}
-      <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1.5 font-mono text-[12px] text-foreground ring-1 ring-border">
-          {value}
-        </code>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          onClick={handleCopy}
-          className="shrink-0 gap-1.5"
-        >
-          {copied ? (
-            <>
-              <Check className="size-3 text-emerald-600" />
-              Copied
-            </>
-          ) : (
-            <>
-              <Copy className="size-3" />
-              Copy
-            </>
-          )}
-        </Button>
-      </div>
-    </div>
-  );
-}
+import { Badge, Code, CopyBox } from "../components";
 
 export function buildIntegrationCatalog(origin = "") {
   const cleanOrigin = (origin || "https://verto.acme.example.com").replace(/\/+$/, "");

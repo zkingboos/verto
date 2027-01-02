@@ -11,9 +11,17 @@ import * as Services from "./pages/services";
 import * as Browsers from "./pages/browsers";
 import * as Tokens from "./pages/tokens";
 import * as Auth from "./pages/auth";
+import * as Onboarding from "./pages/onboarding";
+import * as Users from "./pages/users";
+import * as Audit from "./pages/audit";
+import { ForbiddenPage } from "./components";
 
 const pages = {
   ...Auth,
+  ...Onboarding,
+  ...Users,
+  ...Audit,
+  ForbiddenPage,
   ...Workspaces,
   ...Environments,
   ...Deploys,

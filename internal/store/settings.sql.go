@@ -32,6 +32,22 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
+const insertSettingIfAbsent = `-- name: InsertSettingIfAbsent :exec
+INSERT INTO central_settings (key, value)
+VALUES ($1, $2)
+ON CONFLICT (key) DO NOTHING
+`
+
+type InsertSettingIfAbsentParams struct {
+	Key   string
+	Value string
+}
+
+func (q *Queries) InsertSettingIfAbsent(ctx context.Context, arg InsertSettingIfAbsentParams) error {
+	_, err := q.db.Exec(ctx, insertSettingIfAbsent, arg.Key, arg.Value)
+	return err
+}
+
 const listSettings = `-- name: ListSettings :many
 SELECT key, value, updated_at FROM central_settings ORDER BY key
 `
@@ -46,6 +62,35 @@ func (q *Queries) ListSettings(ctx context.Context) ([]CentralSetting, error) {
 	for rows.Next() {
 		var i CentralSetting
 		if err := rows.Scan(&i.Key, &i.Value, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSettingsByKeys = `-- name: ListSettingsByKeys :many
+SELECT key, value FROM central_settings WHERE key = ANY($1::text[])
+`
+
+type ListSettingsByKeysRow struct {
+	Key   string
+	Value string
+}
+
+func (q *Queries) ListSettingsByKeys(ctx context.Context, keys []string) ([]ListSettingsByKeysRow, error) {
+	rows, err := q.db.Query(ctx, listSettingsByKeys, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSettingsByKeysRow{}
+	for rows.Next() {
+		var i ListSettingsByKeysRow
+		if err := rows.Scan(&i.Key, &i.Value); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -35,6 +35,7 @@ import {
   Layout,
   PageBreadcrumb,
   Sub,
+  useCan,
 } from "../components";
 import { formatK8sCPU, formatK8sMemory } from "../utils";
 
@@ -104,6 +105,7 @@ function PaginationBar({ page, pageSize, total, onPageChange, onPageSizeChange, 
 }
 
 function ClusterCard({ ag, query, defaultExpanded }) {
+  const can = useCan();
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [nodePage, setNodePage] = useState(1);
   const [nodePageSize, setNodePageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -402,23 +404,25 @@ function ClusterCard({ ag, query, defaultExpanded }) {
                 <Layers className="size-3.5 text-primary" />
                 Effective services &amp; providers ({clusterServices.length})
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <ButtonLink
-                  href={
-                    "/settings/services?scope=in_cluster&cluster=" +
-                    encodeURIComponent(ag.Cluster) +
-                    "&add=1"
-                  }
-                  variant="outline"
-                  size="xs"
-                >
-                  <Plus className="size-3" />
-                  Add in-cluster service
-                </ButtonLink>
-                <ButtonLink href="/settings/services" variant="ghost" size="xs">
-                  Manage services
-                </ButtonLink>
-              </div>
+              {can["settings:services_manage"] || can["cluster:services_manage"] ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <ButtonLink
+                    href={
+                      "/settings/services?scope=in_cluster&cluster=" +
+                      encodeURIComponent(ag.Cluster) +
+                      "&add=1"
+                    }
+                    variant="outline"
+                    size="xs"
+                  >
+                    <Plus className="size-3" />
+                    Add in-cluster service
+                  </ButtonLink>
+                  <ButtonLink href="/settings/services" variant="ghost" size="xs">
+                    Manage services
+                  </ButtonLink>
+                </div>
+              ) : null}
             </div>
             {clusterServices.length === 0 ? (
               <Sub>
@@ -477,6 +481,7 @@ function ClusterCard({ ag, query, defaultExpanded }) {
 }
 
 export function ClustersPage({ agents = [] }) {
+  const can = useCan();
   const [query, setQuery] = useState("");
   const [clusterPage, setClusterPage] = useState(1);
 
@@ -539,10 +544,12 @@ export function ClustersPage({ agents = [] }) {
             Agents connect out to the central and report cluster snapshots.
           </p>
         </div>
-        <ButtonLink href="/clusters/new" size="sm">
-          <Plus />
-          Register agent
-        </ButtonLink>
+        {can["cluster:manage"] ? (
+          <ButtonLink href="/clusters/new" size="sm">
+            <Plus />
+            Register agent
+          </ButtonLink>
+        ) : null}
       </div>
 
       {agents.length > 0 ? (

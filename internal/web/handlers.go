@@ -18,9 +18,11 @@ import (
 	"github.com/zkingboos/verto/internal/agentrpc"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/instance"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/metrics"
 	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -33,6 +35,9 @@ type Handler struct {
 	cmds     *agentrpc.Service
 	auth     *auth.Service
 	settings integrations.SettingFunc
+	inst     *instance.Service
+	// restore handles the onboarding "Restore from backup" upload.
+	restore http.Handler
 }
 
 func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.Service, m *metrics.Client, recipes deploy.RecipeSource, a *auth.Service, settings integrations.SettingFunc) *Handler {
@@ -46,6 +51,22 @@ func NewHandler(q *store.Queries, prov *provision.Manager, integ *integrations.S
 		a = auth.NewService(auth.Config{})
 	}
 	return &Handler{q: q, prov: prov, integ: integ, metrics: m, recipes: recipes, cmds: agentrpc.New(q), auth: a, settings: settings}
+}
+
+// WithInstance enables onboarding and user management.
+func (h *Handler) WithInstance(inst *instance.Service) *Handler {
+	h.inst = inst
+	return h
+}
+
+// WithRestore plugs the backup engine into onboarding Step 1. The handler
+// receives POST /onboarding/restore as multipart/form-data (file field
+// "backup", optional "passphrase") while the instance has no administrator
+// yet, and answers with a redirect. Without one, Step 1 explains that restore
+// is unavailable.
+func (h *Handler) WithRestore(restore http.Handler) *Handler {
+	h.restore = restore
+	return h
 }
 
 // metricClient builds the VictoriaMetrics client from the current interactive
@@ -94,6 +115,19 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/binding", h.updateEnvironmentBinding)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}/actions", h.environmentActions)
 	r.Get("/deploys/{id}", h.deploy)
+	// first-access onboarding, users + permissions, audit trail
+	r.Get("/onboarding", h.onboardingPage)
+	r.Post("/onboarding/github", h.saveOnboardingGitHub)
+	r.Post("/onboarding/policy", h.saveOnboardingPolicy)
+	r.Post("/onboarding/restore", h.restoreOnboarding)
+	r.Get("/settings/users", h.usersPage)
+	r.Post("/settings/users/policy", h.saveRegistrationPolicy)
+	r.Post("/settings/users/invitations", h.createInvitation)
+	r.Post("/settings/users/invitations/{id}/revoke", h.revokeInvitation)
+	r.Post("/settings/users/{id}/grants", h.updateUserGrants)
+	r.Post("/settings/users/{id}/status", h.updateUserStatus)
+	r.Post("/settings/users/{id}/super-admin", h.updateUserSuperAdmin)
+	r.Get("/settings/audit", h.auditPage)
 	// agent RPC views: health, pod logs, live secrets, cluster snapshots
 	r.Post("/clusters/{cluster}/sync", h.syncCluster)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/{env}/health/refresh", h.refreshHealth)
@@ -119,8 +153,12 @@ func (h *Handler) workspaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	views := make([]WorkspaceView, 0, len(wsList))
+	subject := rbac.SubjectFrom(r.Context())
 	for _, ws := range wsList {
-		apps, err := h.q.ListAppsForWorkspace(r.Context(), ws.Name)
+		if !subject.SeesWorkspace(ws.ID) {
+			continue
+		}
+		apps, _, err := h.appsWith(r.Context(), ws, rbac.ProjectRead)
 		if err != nil {
 			serverError(w, err)
 			return
@@ -181,7 +219,7 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	apps, err := h.q.ListAppsForWorkspace(r.Context(), name)
+	apps, _, err := h.appsWith(r.Context(), ws, rbac.ProjectRead)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -201,10 +239,12 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 	}
 	// default-domain switcher: any registry domain can be used (domains are
 	// shared across clusters; the cluster is part of the automatic hostname).
-	allDomains, err := h.q.ListManagedDomains(r.Context())
-	if err != nil {
-		serverError(w, err)
-		return
+	var allDomains []store.ListManagedDomainsRow
+	if can(r, rbac.WorkspaceUpdate) {
+		if allDomains, err = h.q.ListManagedDomains(r.Context()); err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	domainOptions := make([]string, 0, len(allDomains))
 	for _, d := range allDomains {
@@ -364,12 +404,16 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 		notFound(w, r, err)
 		return
 	}
-	deploys, err := h.q.ListDeploysForEnvironment(r.Context(), store.ListDeploysForEnvironmentParams{
-		EnvironmentID: env.ID, Limit: 50,
-	})
-	if err != nil {
-		serverError(w, err)
-		return
+	// Everything below is filtered server-side: a section the subject may not
+	// read is never sent to the browser.
+	var deploys []store.Deploy
+	if can(r, rbac.ProjectDeploysRead) {
+		if deploys, err = h.q.ListDeploysForEnvironment(r.Context(), store.ListDeploysForEnvironmentParams{
+			EnvironmentID: env.ID, Limit: 50,
+		}); err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	rows := make([]DeployRow, 0, len(deploys))
 	for _, d := range deploys {
@@ -388,28 +432,42 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 	}
 	resourceViews := make([]ResourceView, 0, len(resources))
 	for _, res := range resources {
-		resourceViews = append(resourceViews, ResourceView{
-			Kind:      res.Kind,
-			Name:      res.Name,
-			Ref:       orDash(&res.Ref),
-			BrowseURL: browseURL(wsName, appName, envName, res.Kind),
-		})
+		view := ResourceView{Kind: res.Kind, Name: res.Name, Ref: orDash(&res.Ref)}
+		if can(r, rbac.ProjectDataBrowse) {
+			view.BrowseURL = browseURL(wsName, appName, envName, res.Kind)
+		}
+		resourceViews = append(resourceViews, view)
 	}
 	ctx := r.Context()
 	access, integrationViews := h.environmentIntegrations(ctx, wsName, appName, env)
-	metricViews := h.environmentMetrics(ctx, ws.Cluster, wsName, appName, envName, env.Namespace)
-	variableViews, err := h.environmentVariables(ctx, env.ID, resources, integrationViews)
-	if err != nil {
-		serverError(w, err)
-		return
+	metricViews := make([]MetricView, 0)
+	if can(r, rbac.ProjectMetricsRead) {
+		metricViews = h.environmentMetrics(ctx, ws.Cluster, wsName, appName, envName, env.Namespace)
+	}
+	variableViews := make([]VariableView, 0)
+	secretsView := SecretsView{}
+	if can(r, rbac.ProjectEnvVarsRead) {
+		if variableViews, err = h.environmentVariables(ctx, env.ID, resources, integrationViews); err != nil {
+			serverError(w, err)
+			return
+		}
+		secretsView = h.environmentSecrets(ctx, ws.Cluster, env.Namespace, app, deploys, resourceViews, variableViews, integrationViews)
+	} else {
+		integrationViews = []IntegrationView{} // injected values are variables too
+		if !can(r, rbac.ProjectDataBrowse) {
+			resourceViews = []ResourceView{}
+		}
+	}
+	access.Snippets = nil // only the access form shows them
+	if !can(r, rbac.ProjectUpdate) {
+		access.AllowedEmails, access.AppID = "", ""
 	}
 	domainViews, err := h.environmentDomains(ctx, env.ID)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	secretsView := h.environmentSecrets(ctx, ws.Cluster, env.Namespace, app, deploys, resourceViews, variableViews, integrationViews)
-	health := h.healthView(ctx, ws.Cluster, env.Namespace)
+	health := h.healthViewFor(r, ws.Cluster, env.Namespace)
 	h.renderPage(r, w, "EnvironmentPage", appName+" · "+envName, "workspaces", false, httpx.Props{
 		"wsName":       wsName,
 		"appName":      appName,
@@ -582,18 +640,7 @@ func (h *Handler) environmentIntegrations(ctx context.Context, wsName, appName s
 			log.Printf("glitchtip provisioning %s/%s/%s: %v", wsName, appName, env.Name, err)
 		}
 	}
-	access := AccessView{
-		Provider:          "public",
-		Hostname:          hostname,
-		CloudflareEnabled: h.integ.CloudflareEnabled(ctx),
-	}
-	if pol, err := h.integ.AccessPolicy(ctx, env.ID); err != nil {
-		log.Printf("access view: load policy for %s/%s/%s: %v", wsName, appName, env.Name, err)
-	} else if pol != nil {
-		access.Provider = pol.Provider
-		access.AllowedEmails = pol.AllowedEmails
-		access.AppID = pol.AppID
-	}
+	access := h.accessView(ctx, env, hostname)
 	ints, err := h.integ.Integrations(ctx, env.ID)
 	if err != nil {
 		log.Printf("integrations view: %s/%s/%s: %v", wsName, appName, env.Name, err)
@@ -690,6 +737,9 @@ func (h *Handler) envView(ctx context.Context, env store.Environment) EnvView {
 		Mode:          env.Mode,
 		Branch:        env.Branch,
 		ImageTemplate: env.ImageTemplate,
+	}
+	if !rbac.SubjectFrom(ctx).Can(rbac.ProjectDeploysRead, rbac.Resource{WorkspaceID: env.WorkspaceID, AppID: env.AppID}) {
+		return view
 	}
 	deploys, err := h.q.ListDeploysForEnvironment(ctx, store.ListDeploysForEnvironmentParams{
 		EnvironmentID: env.ID, Limit: 1,

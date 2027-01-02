@@ -49,6 +49,7 @@ VERTO_GARAGE_ADMIN_URL="http://localhost:3903" \
 VERTO_GARAGE_ADMIN_TOKEN="verto-garage-admin" \
 VERTO_S3_ENDPOINT="http://localhost:3900" \
 VERTO_S3_REGION="garage" \
+VERTO_AUTH_MODE=open \
 ./bin/verto serve >bin/central.log 2>&1 &
 PIDS+=($!)
 for _ in $(seq 1 20); do

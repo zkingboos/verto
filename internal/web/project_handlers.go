@@ -7,8 +7,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/oullin/inertia-go/core/httpx"
+	"github.com/zkingboos/verto/internal/audit"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/oidc"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -65,7 +67,7 @@ func (h *Handler) createApp(w http.ResponseWriter, r *http.Request) {
 	if recipe == "" {
 		recipe = "deploy.yaml"
 	}
-	_, err = h.q.CreateApp(r.Context(), store.CreateAppParams{
+	app, err := h.q.CreateApp(r.Context(), store.CreateAppParams{
 		WorkspaceID: ws.ID, Name: name, Repo: repo, RecipePath: recipe, Image: image,
 	})
 	if err != nil {
@@ -75,6 +77,18 @@ func (h *Handler) createApp(w http.ResponseWriter, r *http.Request) {
 		}
 		serverError(w, err)
 		return
+	}
+	// Whoever creates a project administers it, even when their grants only
+	// cover creating projects in the workspace.
+	subject := rbac.SubjectFrom(r.Context())
+	if !subject.Can(rbac.Project, rbac.Resource{WorkspaceID: ws.ID, AppID: app.ID}) {
+		if err := h.q.CreateGrant(r.Context(), store.CreateGrantParams{
+			UserID: subject.UserID, Permission: rbac.Project, Scope: rbac.ScopeProject, AppID: app.ID, CreatedBy: subject.UserID,
+		}); err != nil {
+			serverError(w, err)
+			return
+		}
+		audit.AddMeta(r.Context(), "granted", rbac.Project)
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+name)
 }
@@ -299,7 +313,8 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
 	wsName := chi.URLParam(r, "workspace")
 	appName := chi.URLParam(r, "app")
-	if _, err := h.requireApp(r, wsName, appName); err != nil {
+	app, err := h.requireApp(r, wsName, appName)
+	if err != nil {
 		notFound(w, r, err)
 		return
 	}
@@ -308,7 +323,7 @@ func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "invalid token id")
 		return
 	}
-	if err := h.q.RevokeDeployToken(r.Context(), id); err != nil {
+	if err := h.q.RevokeDeployToken(r.Context(), store.RevokeDeployTokenParams{ID: id, AppID: app.ID}); err != nil {
 		serverError(w, err)
 		return
 	}

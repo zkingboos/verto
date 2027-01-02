@@ -9,16 +9,17 @@ import (
 )
 
 type AccessPolicy struct {
-	ID            pgtype.UUID
-	EnvironmentID pgtype.UUID
-	WorkspaceID   pgtype.UUID
-	Provider      string
-	AllowedEmails string
-	AppID         string
-	Aud           string
-	PolicyID      string
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
+	ID                 pgtype.UUID
+	EnvironmentID      pgtype.UUID
+	WorkspaceID        pgtype.UUID
+	Provider           string
+	AllowedEmails      string
+	AppID              string
+	Aud                string
+	PolicyID           string
+	CreatedAt          pgtype.Timestamptz
+	UpdatedAt          pgtype.Timestamptz
+	RequiredPermission string
 }
 
 type Agent struct {
@@ -51,6 +52,23 @@ type App struct {
 	RecipePath  string
 	Image       string
 	CreatedAt   pgtype.Timestamptz
+}
+
+type AuditLog struct {
+	ID           int64
+	ActorType    string
+	ActorID      string
+	ActorName    string
+	Method       string
+	Path         string
+	Action       string
+	ResourceType string
+	ResourceID   string
+	StatusCode   int32
+	Ip           string
+	UserAgent    string
+	MetadataJson []byte
+	CreatedAt    pgtype.Timestamptz
 }
 
 type CentralSetting struct {
@@ -169,6 +187,18 @@ type OidcTrustPolicy struct {
 	CreatedAt         pgtype.Timestamptz
 }
 
+type PermissionGrant struct {
+	ID           pgtype.UUID
+	UserID       pgtype.UUID
+	InvitationID pgtype.UUID
+	Permission   string
+	Scope        string
+	WorkspaceID  pgtype.UUID
+	AppID        pgtype.UUID
+	CreatedBy    pgtype.UUID
+	CreatedAt    pgtype.Timestamptz
+}
+
 type ServiceProvider struct {
 	ID              pgtype.UUID
 	Name            string
@@ -187,11 +217,27 @@ type ServiceProvider struct {
 }
 
 type User struct {
-	ID        pgtype.UUID
-	GithubID  int64
-	Login     string
-	CreatedAt pgtype.Timestamptz
-	UpdatedAt pgtype.Timestamptz
+	ID           pgtype.UUID
+	GithubID     int64
+	Login        string
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+	AvatarUrl    string
+	IsSuperAdmin bool
+	Status       string
+	LastLoginAt  pgtype.Timestamptz
+}
+
+type UserInvitation struct {
+	ID         pgtype.UUID
+	Login      string
+	GithubID   *int64
+	AvatarUrl  string
+	Status     string
+	InvitedBy  pgtype.UUID
+	AcceptedBy pgtype.UUID
+	CreatedAt  pgtype.Timestamptz
+	AcceptedAt pgtype.Timestamptz
 }
 
 type Workspace struct {

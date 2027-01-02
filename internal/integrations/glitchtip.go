@@ -436,7 +436,7 @@ var (
 	ErrGoogleIDPNotConfigured  = errors.New("cloudflare google identity provider is not configured (set VERTO_CF_IDP_GOOGLE)")
 	ErrGlitchTipNotConfigured  = errors.New("sentry/glitchtip is not configured (set VERTO_GLITCHTIP_URL and VERTO_GLITCHTIP_TOKEN)")
 	ErrNoAllowedEmails         = errors.New("at least one allowed email or email domain is required")
-	ErrInvalidProvider         = errors.New("access provider must be public, otp, github or google")
+	ErrInvalidProvider         = errors.New("access provider must be public, verto_access, otp, github or google")
 )
 
 // DeleteProject deletes the project with the given slug under the configured

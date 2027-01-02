@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/auth"
+	"github.com/zkingboos/verto/internal/rbac"
 )
 
 // View models handed to the templ templates. Handlers build these from the
@@ -104,11 +106,15 @@ func wsDot(ws WorkspaceView) string {
 
 // chrome builds the layout chrome for a request from the auth middleware.
 func (h *Handler) chrome(r *http.Request) Chrome {
-	ra := auth.RequestAuthFromContext(r.Context())
-	if !ra.Enabled {
-		return Chrome{}
+	subject := rbac.SubjectFrom(r.Context())
+	c := Chrome{
+		CreateWorkspace: subject.Can(rbac.Workspace, rbac.Resource{}),
+		ManageUsers:     canOpenUsers(subject),
 	}
-	return Chrome{AuthEnabled: true, User: ra.User.Login}
+	if ra := auth.RequestAuthFromContext(r.Context()); ra.Enabled {
+		c.AuthEnabled, c.User, c.AvatarURL = true, ra.User.Login, ra.User.AvatarURL
+	}
+	return c
 }
 
 // authStartURL builds the GitHub OAuth start URL preserving a safe next path.
@@ -174,6 +180,11 @@ type OIDCPolicyView struct {
 type Chrome struct {
 	AuthEnabled bool
 	User        string
+	AvatarURL   string
+	// CreateWorkspace and ManageUsers depend on more than one permission on
+	// the current page's resource, so the server decides them.
+	CreateWorkspace bool
+	ManageUsers     bool
 }
 
 // ManagedDomainView is one pre-registered base domain in the registry page.
@@ -197,6 +208,10 @@ type AccessView struct {
 	Hostname          string
 	AppID             string
 	CloudflareEnabled bool
+	// VertoEnabled reports whether Verto Access can be selected.
+	VertoEnabled       bool
+	RequiredPermission string
+	Snippets           []access.Snippet
 }
 
 type IntegrationView struct {

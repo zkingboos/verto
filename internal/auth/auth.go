@@ -29,6 +29,7 @@ const (
 
 var (
 	ErrNotConfigured = errors.New("github oauth is not configured")
+	ErrNotFound      = errors.New("not found on github")
 	ErrNotAllowed    = errors.New("github account is not a member of an allowed organization")
 )
 
@@ -47,6 +48,8 @@ type Config struct {
 type User struct {
 	GitHubID int64  `json:"id"`
 	Login    string `json:"login"`
+	// AvatarURL is only set right after fetching the user from GitHub.
+	AvatarURL string `json:"-"`
 	// Token is the operator's GitHub OAuth access token, kept inside the
 	// signed HttpOnly session cookie so the central can list the account's
 	// realms and repositories on their behalf during onboarding.
@@ -173,6 +176,9 @@ func (s *Service) apiGet(ctx context.Context, token, path string, out any) error
 	if err != nil {
 		return fmt.Errorf("github api %s: read: %w", path, err)
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("github api %s: HTTP 404: %w", path, ErrNotFound)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("github api %s: HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
@@ -184,17 +190,27 @@ func (s *Service) apiGet(ctx context.Context, token, path string, out any) error
 
 // FetchUser returns the authenticated GitHub user.
 func (s *Service) FetchUser(ctx context.Context, token string) (User, error) {
+	return s.fetchUser(ctx, token, "/user")
+}
+
+// LookupUser returns the GitHub account currently owning a username.
+func (s *Service) LookupUser(ctx context.Context, token, login string) (User, error) {
+	return s.fetchUser(ctx, token, "/users/"+url.PathEscape(login))
+}
+
+func (s *Service) fetchUser(ctx context.Context, token, path string) (User, error) {
 	var out struct {
-		ID    int64  `json:"id"`
-		Login string `json:"login"`
+		ID        int64  `json:"id"`
+		Login     string `json:"login"`
+		AvatarURL string `json:"avatar_url"`
 	}
-	if err := s.apiGet(ctx, token, "/user", &out); err != nil {
+	if err := s.apiGet(ctx, token, path, &out); err != nil {
 		return User{}, err
 	}
 	if out.ID == 0 || out.Login == "" {
-		return User{}, errors.New("github api /user: incomplete user")
+		return User{}, fmt.Errorf("github api %s: incomplete user", path)
 	}
-	return User{GitHubID: out.ID, Login: out.Login}, nil
+	return User{GitHubID: out.ID, Login: out.Login, AvatarURL: out.AvatarURL}, nil
 }
 
 // UserOrgs returns the logins of the organizations the user belongs to.

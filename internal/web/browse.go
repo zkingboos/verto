@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/oullin/inertia-go/core/httpx"
 	"github.com/zkingboos/verto/internal/browser"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -43,7 +44,24 @@ func (h *Handler) sharedServices(w http.ResponseWriter, r *http.Request) {
 		Cluster:         ws.Cluster,
 		ClusterServices: h.clusterServicesFor(r.Context(), providers, ws.Cluster),
 	}
+	_, readable, err := h.appsWith(r.Context(), ws, rbac.ProjectRead)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	_, browsable, err := h.appsWith(r.Context(), ws, rbac.ProjectDataBrowse)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	for _, row := range rows {
+		if !readable[row.AppName] {
+			continue
+		}
+		browse := ""
+		if browsable[row.AppName] {
+			browse = browseURL(wsName, row.AppName, row.EnvName, row.Kind)
+		}
 		envURL := "/workspaces/" + wsName + "/apps/" + row.AppName + "/environments/" + row.EnvName
 		view.Services = append(view.Services, SharedServiceView{
 			App:           row.AppName,
@@ -54,7 +72,7 @@ func (h *Handler) sharedServices(w http.ResponseWriter, r *http.Request) {
 			ProviderScope: row.ProviderScope,
 			ProviderName:  row.ProviderName,
 			EnvURL:        envURL,
-			BrowseURL:     browseURL(wsName, row.AppName, row.EnvName, row.Kind),
+			BrowseURL:     browse,
 		})
 	}
 	h.renderPage(r, w, "SharedServicesPage", "Shared services · "+view.Workspace, "workspaces", false, httpx.Props{"view": view})

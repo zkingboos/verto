@@ -2,23 +2,30 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/agentrpc"
+	"github.com/zkingboos/verto/internal/audit"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/config"
 	"github.com/zkingboos/verto/internal/deploy"
+	"github.com/zkingboos/verto/internal/instance"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/metrics"
 	"github.com/zkingboos/verto/internal/oidc"
 	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/services"
 	"github.com/zkingboos/verto/internal/store"
 	"github.com/zkingboos/verto/internal/web"
@@ -34,8 +41,20 @@ type Server struct {
 	settings     integrations.SettingFunc
 	metrics      *metrics.Client
 	auth         *auth.Service
-	oidc         *oidc.Verifier
+	inst         *instance.Service
 	cmds         *agentrpc.Service
+	oidc         *oidc.Verifier
+
+	// storedOIDC verifies tokens for the public URL saved during onboarding,
+	// used when the environment configures no audience.
+	storedOIDCMu       sync.Mutex
+	storedOIDC         *oidc.Verifier
+	storedOIDCAudience string
+
+	// OnboardingRestore handles the "Restore from backup" upload of
+	// onboarding Step 1; see web.Handler.WithRestore for the contract. Set it
+	// before calling Routes. Nil hides the option.
+	OnboardingRestore http.Handler
 }
 
 func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes deploy.RecipeSource) *Server {
@@ -77,18 +96,41 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		Secret:       cfg.AuthSecret,
 		AllowedOrgs:  splitCommaList(cfg.GitHubAllowedOrgs),
 	})
-	oidcVerifier := oidc.NewVerifier(oidc.Config{
-		Issuer:   cfg.OIDCIssuer,
-		JWKSURL:  cfg.OIDCJWKSURL,
-		Audience: cfg.EffectiveOIDCAudience(),
-	})
 	cmds := agentrpc.New(q)
 	prov.WithAgentRPC(cmds)
 	return &Server{
 		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
 		integrations: integs, settings: settings, metrics: metrics.New(cfg.VictoriaMetricsURL),
-		auth: authSvc, oidc: oidcVerifier, cmds: cmds,
+		auth: authSvc, inst: instance.New(q, cfg), cmds: cmds,
+		oidc: newOIDCVerifier(cfg, cfg.EffectiveOIDCAudience()),
 	}
+}
+
+// oidcVerifier returns the GitHub Actions token verifier for the configured
+// audience, falling back to the public URL saved during onboarding. That one
+// is kept while the URL is unchanged because it caches signing keys.
+func (s *Server) oidcVerifier(ctx context.Context) (*oidc.Verifier, error) {
+	if s.cfg.EffectiveOIDCAudience() != "" {
+		return s.oidc, nil
+	}
+	st, err := s.inst.Load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !st.SetupCompleted || st.PublicURL == "" {
+		return s.oidc, nil
+	}
+	s.storedOIDCMu.Lock()
+	defer s.storedOIDCMu.Unlock()
+	if s.storedOIDC == nil || s.storedOIDCAudience != st.PublicURL {
+		s.storedOIDCAudience = st.PublicURL
+		s.storedOIDC = newOIDCVerifier(s.cfg, st.PublicURL)
+	}
+	return s.storedOIDC, nil
+}
+
+func newOIDCVerifier(cfg config.Config, audience string) *oidc.Verifier {
+	return oidc.NewVerifier(oidc.Config{Issuer: cfg.OIDCIssuer, JWKSURL: cfg.OIDCJWKSURL, Audience: audience})
 }
 
 func splitCommaList(raw string) []string {
@@ -103,7 +145,11 @@ func splitCommaList(raw string) []string {
 
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Use(audit.Middleware(s.q, web.DescribeRoute))
 	r.Get("/healthz", s.healthz)
+	// Verto-native access: ForwardAuth / auth_request target for proxies.
+	r.Get(access.VerifyPath, s.accessVerify)
+	r.Get(accessAuthorizePath, s.accessAuthorize)
 	r.Post("/api/deploy", s.postDeploy)
 	r.Get("/api/deploy/{id}", s.getDeploy)
 	r.Post("/api/agent/poll", s.agentPoll)
@@ -116,10 +162,15 @@ func (s *Server) Routes() http.Handler {
 	r.Get("/oauth/callback", s.oauthCallback)
 	r.Post("/logout", s.logout)
 	// Browser UI (behind the session middleware when auth is configured).
-	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes, s.auth, s.settings)
+	wh := web.NewHandler(s.q, s.prov, s.integrations, s.metrics, s.recipes, s.auth, s.settings).
+		WithInstance(s.inst).WithRestore(s.OnboardingRestore)
 	ui := chi.NewRouter()
+	// Session cookies are SameSite=Lax, which still admits requests from
+	// sibling subdomains, i.e. from the apps Verto hosts.
+	ui.Use(http.NewCrossOriginProtection().Handler)
 	ui.Use(s.uiAuth)
 	ui.Use(web.InertiaMiddleware)
+	ui.Use(wh.Authorize(ui))
 	wh.Mount(ui)
 	wh.MountOnboarding(ui)
 	r.Mount("/", ui)
@@ -156,12 +207,19 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	if oidc.LooksLikeJWT(token) {
-		claims, verr := s.oidc.Verify(r.Context(), token)
+		verifier, lerr := s.oidcVerifier(r.Context())
+		if lerr != nil {
+			log.Printf("oidc audience: %v", lerr)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		claims, verr := verifier.Verify(r.Context(), token)
 		if verr != nil {
 			log.Printf("oidc verification failed: %v", verr)
 			writeErr(w, http.StatusUnauthorized, "invalid oidc token: "+verr.Error())
 			return
 		}
+		audit.SetActor(r.Context(), audit.ActorOIDC, claims.Subject, claims.Repository+" ("+claims.Actor+")")
 		res, err = s.svc.CreateFromOIDC(r.Context(), deploy.CreateOIDCInput{
 			Claims:  claims,
 			AppName: req.App,
@@ -176,6 +234,9 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 				res.DeployID, res.AppName, res.EnvName, claims.Repository, claims.Ref, claims.Actor, claims.Environment)
 		}
 	} else {
+		if tok, terr := s.q.GetDeployTokenByHash(r.Context(), deploy.HashToken(token)); terr == nil {
+			audit.SetActor(r.Context(), audit.ActorDeployToken, deploy.UUIDString(tok.ID), tok.WorkspaceName+"/"+tok.AppName)
+		}
 		if req.Env == "" || req.Sha == "" {
 			writeErr(w, http.StatusBadRequest, "env and sha are required")
 			return
@@ -210,6 +271,7 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	audit.SetResource(r.Context(), "deploy", res.DeployID)
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"deploy_id":       res.DeployID,
 		"app":             res.AppName,
@@ -217,6 +279,47 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 		"state":           res.State,
 		"environment_url": deploy.EnvironmentURL(res.BaseDomain, res.AppName, res.EnvName, res.Cluster),
 	})
+}
+
+var errDeployForbidden = errors.New("deploy not readable by caller")
+
+// deployReader reports whether the caller may see a deploy's details: with
+// authentication disabled, with a deploy token of the same project, or with a
+// session holding project:deploys_read. Callers without credentials get
+// false; credentials that do not fit the deploy are refused.
+func (s *Server) deployReader(r *http.Request, id pgtype.UUID) (bool, error) {
+	st, err := s.inst.Load(r.Context())
+	if err != nil {
+		return false, err
+	}
+	if st.Gate == instance.GateOpen {
+		return true, nil
+	}
+	scope, err := s.q.GetDeployScope(r.Context(), id)
+	if err != nil {
+		return false, err
+	}
+	if token := bearer(r); token != "" && !oidc.LooksLikeJWT(token) {
+		tok, err := s.q.GetDeployTokenByHash(r.Context(), deploy.HashToken(token))
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && tok.AppID != scope.AppID {
+			return false, errDeployForbidden
+		}
+		return err == nil, err
+	}
+	if u, ok := sessionUser(r, st.Auth); ok {
+		subject, _, err := s.inst.Subject(r.Context(), u.GitHubID)
+		if isLoginRejection(err) {
+			return false, errDeployForbidden
+		}
+		if err != nil {
+			return false, err
+		}
+		if !subject.Can(rbac.ProjectDeploysRead, rbac.Resource{WorkspaceID: scope.WorkspaceID, AppID: scope.AppID}) {
+			return false, errDeployForbidden
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // GET /api/deploy/{id} — state + timeline of a deploy (feeds the UI and the demo).
@@ -233,6 +336,21 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	detailed, err := s.deployReader(r, id)
+	switch {
+	case errors.Is(err, errDeployForbidden):
+		writeErr(w, http.StatusForbidden, "forbidden")
+		return
+	case err != nil:
+		log.Printf("authorize deploy read: %v", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	case !detailed:
+		// The deploy action polls with nothing but the deploy's random id, so
+		// that keeps revealing the state, and only the state.
+		writeJSON(w, http.StatusOK, map[string]any{"deploy_id": deploy.UUIDString(dep.ID), "state": dep.State})
 		return
 	}
 	events, err := s.q.ListDeployEvents(r.Context(), id)
@@ -308,11 +426,13 @@ func (s *Server) agentPoll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if time.Now().After(deadline) {
+			audit.Skip(r.Context()) // idle long-poll: nothing was claimed
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		select {
 		case <-r.Context().Done():
+			audit.Skip(r.Context())
 			return
 		case <-time.After(500 * time.Millisecond):
 		}
@@ -505,6 +625,7 @@ func (s *Server) authenticateAgent(w http.ResponseWriter, r *http.Request) (stor
 		writeErr(w, http.StatusUnauthorized, "invalid agent token")
 		return store.GetAgentByTokenHashRow{}, false
 	}
+	audit.SetActor(r.Context(), audit.ActorSystem, deploy.UUIDString(agent.ID), "agent:"+agent.Cluster)
 	return agent, true
 }
 

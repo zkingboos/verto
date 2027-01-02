@@ -1,9 +1,11 @@
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import {
+  Check,
   CheckCircle2,
   ChevronsUpDown,
   CircleAlert,
+  Copy,
   Globe,
   Layers,
   LayoutGrid,
@@ -11,8 +13,11 @@ import {
   Plug,
   Plus,
   RefreshCw,
+  ScrollText,
   Server,
+  ShieldX,
   TriangleAlert,
+  Users,
 } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -55,13 +60,39 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+// `show` hides what the signed-in user may not open; the server enforces it.
 const navItems = [
-  { key: "workspaces", href: "/", label: "Workspaces", icon: LayoutGrid },
-  { key: "clusters", href: "/clusters", label: "Clusters", icon: Server },
-  { key: "services", href: "/settings/services", label: "Services", icon: Layers },
-  { key: "domains", href: "/settings/domains", label: "Domains", icon: Globe },
-  { key: "integrations", href: "/settings/integrations", label: "Integrations", icon: Plug },
+  { key: "workspaces", href: "/", label: "Workspaces", icon: LayoutGrid, show: () => true },
+  { key: "clusters", href: "/clusters", label: "Clusters", icon: Server, show: (can) => can["cluster:read"] },
+  {
+    key: "services",
+    href: "/settings/services",
+    label: "Services",
+    icon: Layers,
+    show: (can) => can["settings:services_manage"] || can["cluster:services_manage"],
+  },
+  {
+    key: "domains",
+    href: "/settings/domains",
+    label: "Domains",
+    icon: Globe,
+    show: (can) => can["settings:integrations_manage"],
+  },
+  {
+    key: "integrations",
+    href: "/settings/integrations",
+    label: "Integrations",
+    icon: Plug,
+    show: (can) => can["settings:integrations_manage"],
+  },
+  { key: "users", href: "/settings/users", label: "Users", icon: Users, show: (_, chrome) => chrome.ManageUsers },
+  { key: "audit", href: "/settings/audit", label: "Audit log", icon: ScrollText, show: (can) => can["settings:audit_read"] },
 ];
+
+// useCan returns the permissions held on the current page's resource.
+export function useCan() {
+  return usePage().props.can || {};
+}
 
 export function LogoMark({ className, variant = "auto" }) {
   const dockClass =
@@ -135,6 +166,7 @@ export function Layout({ children }) {
     refresh = false,
     sidebarWorkspaces = [],
     currentWorkspace = "",
+    can = {},
   } = props;
   const activeWs = sidebarWorkspaces.find((w) => w.Name === currentWorkspace);
 
@@ -234,13 +266,17 @@ export function Layout({ children }) {
                             </Link>
                           </DropdownMenuItem>
                         ))}
-                        {sidebarWorkspaces.length > 0 ? <DropdownMenuSeparator /> : null}
-                        <DropdownMenuItem asChild>
-                          <Link href="/workspaces/new" className="flex items-center gap-2">
-                            <Plus className="size-3.5" />
-                            <span>New workspace</span>
-                          </Link>
-                        </DropdownMenuItem>
+                        {chrome.CreateWorkspace ? (
+                          <>
+                            {sidebarWorkspaces.length > 0 ? <DropdownMenuSeparator /> : null}
+                            <DropdownMenuItem asChild>
+                              <Link href="/workspaces/new" className="flex items-center gap-2">
+                                <Plus className="size-3.5" />
+                                <span>New workspace</span>
+                              </Link>
+                            </DropdownMenuItem>
+                          </>
+                        ) : null}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </SidebarMenuItem>
@@ -251,7 +287,7 @@ export function Layout({ children }) {
               <SidebarGroupLabel>Platform</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu className="gap-0.5">
-                  {navItems.map((item) => {
+                  {navItems.filter((item) => item.show(can, chrome)).map((item) => {
                     const Icon = item.icon;
                     return (
                       <SidebarMenuItem key={item.key}>
@@ -277,6 +313,7 @@ export function Layout({ children }) {
             {chrome.AuthEnabled ? (
               <div className="flex items-center gap-2.5 rounded-lg border border-sidebar-border bg-white/[0.03] p-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
                 <Avatar className="size-8 shrink-0 ring-1 ring-sidebar-border">
+                  {chrome.AvatarURL ? <AvatarImage src={chrome.AvatarURL} alt="" /> : null}
                   <AvatarFallback className="bg-sidebar-accent text-[11px] font-semibold text-white">
                     {initials}
                   </AvatarFallback>
@@ -312,7 +349,7 @@ export function Layout({ children }) {
           </SidebarFooter>
           <SidebarRail />
         </Sidebar>
-        <SidebarInset>
+        <SidebarInset className="min-w-0">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background px-4 md:rounded-t-xl md:px-6">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
@@ -329,19 +366,43 @@ export function Layout({ children }) {
                   live
                 </Badge>
               ) : null}
-              <UIBadge
-                variant="outline"
-                className="h-6 gap-1.5 bg-card px-2.5 text-xs font-medium text-foreground"
-              >
-                <span className={cn("inline-flex size-1.5 rounded-full", censusTone)} />
-                agents {online}/{total}
-              </UIBadge>
+              {can["cluster:read"] ? (
+                <UIBadge
+                  variant="outline"
+                  className="h-6 gap-1.5 bg-card px-2.5 text-xs font-medium text-foreground"
+                >
+                  <span className={cn("inline-flex size-1.5 rounded-full", censusTone)} />
+                  agents {online}/{total}
+                </UIBadge>
+              ) : null}
             </div>
           </header>
           <div className="mx-auto w-full max-w-[1440px] flex-1 p-4 md:p-6 lg:p-8">{children}</div>
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
+  );
+}
+
+// ForbiddenPage explains a 403 without revealing whether the resource exists.
+export function ForbiddenPage({ requires = "" }) {
+  return (
+    <Layout>
+      <Empty icon={ShieldX} className="py-16">
+        <p className="mb-1 text-base font-semibold text-foreground">You don&apos;t have access to this page</p>
+        <p>
+          {requires ? (
+            <>
+              It needs the <Code>{requires}</Code> permission.{" "}
+            </>
+          ) : null}
+          Ask an administrator of this Verto instance if you need it.
+        </p>
+        <ButtonLink href="/" variant="outline" size="sm" className="mt-4">
+          Back to workspaces
+        </ButtonLink>
+      </Empty>
+    </Layout>
   );
 }
 
@@ -353,7 +414,9 @@ export function Section({
   className,
   contentClassName,
   headerClassName,
+  hidden = false,
 }) {
+  if (hidden) return null;
   const hasHeader = title || description || action;
   return (
     <Card className={className}>
@@ -575,6 +638,122 @@ export function PreBlock({ children, className = "" }) {
     >
       {children}
     </pre>
+  );
+}
+
+// useCopy returns whether value was just copied and the function copying it.
+function useCopy(value) {
+  const [copied, setCopied] = useState(false);
+  const done = () => {
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      done();
+    } catch {
+      // Fallback for restricted/non-secure contexts (e.g. local http).
+      const el = document.createElement("textarea");
+      el.value = value;
+      el.setAttribute("readonly", "");
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      try {
+        document.execCommand("copy");
+        done();
+      } finally {
+        document.body.removeChild(el);
+      }
+    }
+  };
+  return [copied, copy];
+}
+
+function CopyButton({ value }) {
+  const [copied, copy] = useCopy(value);
+  return (
+    <Button type="button" variant="outline" size="xs" onClick={copy} className="shrink-0 gap-1.5">
+      {copied ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
+      {copied ? "Copied" : "Copy"}
+    </Button>
+  );
+}
+
+export function CopyBox({ label, value }) {
+  return (
+    <div className="rounded-lg border border-border bg-muted/40 p-2.5">
+      {label ? (
+        <div className="mb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+          {label}
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 truncate rounded bg-background px-2 py-1.5 font-mono text-[12px] text-foreground ring-1 ring-border">
+          {value}
+        </code>
+        <CopyButton value={value} />
+      </div>
+    </div>
+  );
+}
+
+// CodeBlock is multi-line copyable configuration.
+export function CodeBlock({ code, hint }) {
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>
+        <CopyButton value={code} />
+      </div>
+      <PreBlock className="max-h-96 whitespace-pre break-normal">
+        <code>{code}</code>
+      </PreBlock>
+    </div>
+  );
+}
+
+// ChoiceCard is a radio button with a title and an explanation.
+export function ChoiceCard({ name, value, checked, onChange, icon: Icon, title, badge, disabled, children }) {
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+        checked ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "hover:border-primary/40",
+        disabled && "cursor-not-allowed opacity-60 hover:border-border",
+      )}
+    >
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        disabled={disabled}
+        onChange={() => onChange(value)}
+        className="mt-1 size-4 shrink-0 accent-primary outline-none"
+      />
+      <span className="grid min-w-0 flex-1 gap-1">
+        <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {Icon ? <Icon className="size-4 text-primary" /> : null}
+          {title}
+          {badge ? <Badge tone="brand">{badge}</Badge> : null}
+        </span>
+        <span className="text-xs leading-relaxed text-muted-foreground">{children}</span>
+      </span>
+    </label>
+  );
+}
+
+export function PersonAvatar({ login = "", src = "", className }) {
+  return (
+    <Avatar className={cn("size-8", className)}>
+      {src ? <AvatarImage src={src} alt="" /> : null}
+      <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+        {login.slice(0, 2).toUpperCase()}
+      </AvatarFallback>
+    </Avatar>
   );
 }
 

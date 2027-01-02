@@ -158,8 +158,9 @@ CREATE TABLE managed_resources (
     CONSTRAINT managed_resources_kind_check CHECK (kind IN ('postgres', 'redis', 's3'))
 );
 
--- Per-environment Cloudflare Access configuration. One row per environment
--- (no row = public/unconfigured). app_id/aud/policy_id are the ids returned by
+-- Per-environment access configuration (Cloudflare Access providers or the
+-- native verto_access ForwardAuth mode). One row per environment (no row =
+-- public/unconfigured). app_id/aud/policy_id are the ids returned by
 -- the Cloudflare Access API and are updated on every change.
 CREATE TABLE access_policies (
     id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -172,8 +173,9 @@ CREATE TABLE access_policies (
     policy_id      text NOT NULL DEFAULT '',
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
+    required_permission text NOT NULL DEFAULT 'project:read',
     CONSTRAINT access_policies_provider_check
-        CHECK (provider IN ('public', 'otp', 'github', 'google'))
+        CHECK (provider IN ('public', 'otp', 'github', 'google', 'verto_access'))
 );
 
 -- Values provisioned automatically for an environment by external integrations
@@ -190,14 +192,19 @@ CREATE TABLE environment_integrations (
     CONSTRAINT environment_integrations_kind_check CHECK (kind IN ('glitchtip'))
 );
 
--- UI operators who logged in via GitHub OAuth (single-operator v1: any
--- allowed org member is admin).
+-- UI users who logged in via GitHub OAuth. Super admins bypass RBAC; everyone
+-- else is authorized through permission_grants.
 CREATE TABLE users (
-    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    github_id  bigint NOT NULL UNIQUE,
-    login      text NOT NULL,
-    created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    github_id      bigint NOT NULL UNIQUE,
+    login          text NOT NULL,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now(),
+    avatar_url     text NOT NULL DEFAULT '',
+    is_super_admin boolean NOT NULL DEFAULT false,
+    status         text NOT NULL DEFAULT 'active',
+    last_login_at  timestamptz,
+    CONSTRAINT users_status_check CHECK (status IN ('active', 'disabled'))
 );
 
 -- Per-environment plain variables saved from the UI and injected at deploy
@@ -265,3 +272,65 @@ CREATE TABLE central_settings (
     value      text NOT NULL,
     updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Invitations by GitHub username; permissions are pre-assigned through
+-- permission_grants.invitation_id and move to the user on first login.
+CREATE TABLE user_invitations (
+    id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    login       text NOT NULL,
+    github_id   bigint,
+    avatar_url  text NOT NULL DEFAULT '',
+    status      text NOT NULL DEFAULT 'pending',
+    invited_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+    accepted_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    created_at  timestamptz NOT NULL DEFAULT now(),
+    accepted_at timestamptz,
+    CONSTRAINT user_invitations_status_check CHECK (status IN ('pending', 'accepted', 'revoked'))
+);
+
+CREATE UNIQUE INDEX user_invitations_pending_login_idx ON user_invitations (lower(login)) WHERE status = 'pending';
+
+-- Scoped permission grants. Permission keys come from the internal/rbac
+-- catalog; a parent key grants every child below it on the same scope.
+CREATE TABLE permission_grants (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id       uuid REFERENCES users(id) ON DELETE CASCADE,
+    invitation_id uuid REFERENCES user_invitations(id) ON DELETE CASCADE,
+    permission    text NOT NULL,
+    scope         text NOT NULL,
+    workspace_id  uuid REFERENCES workspaces(id) ON DELETE CASCADE,
+    app_id        uuid REFERENCES apps(id) ON DELETE CASCADE,
+    created_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT permission_grants_subject_check CHECK ((user_id IS NULL) <> (invitation_id IS NULL)),
+    CONSTRAINT permission_grants_scope_check CHECK (
+        (scope = 'global' AND workspace_id IS NULL AND app_id IS NULL)
+        OR (scope = 'workspace' AND workspace_id IS NOT NULL AND app_id IS NULL)
+        OR (scope = 'project' AND workspace_id IS NULL AND app_id IS NOT NULL)
+    )
+);
+
+CREATE INDEX permission_grants_user_idx ON permission_grants (user_id);
+CREATE INDEX permission_grants_invitation_idx ON permission_grants (invitation_id);
+
+-- Append-only trail of mutating requests (and explicitly marked reads).
+-- Actor columns are plain text on purpose: entries outlive their actors.
+CREATE TABLE audit_logs (
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    actor_type    text NOT NULL,
+    actor_id      text NOT NULL DEFAULT '',
+    actor_name    text NOT NULL DEFAULT '',
+    method        text NOT NULL,
+    path          text NOT NULL,
+    action        text NOT NULL DEFAULT '',
+    resource_type text NOT NULL DEFAULT '',
+    resource_id   text NOT NULL DEFAULT '',
+    status_code   integer NOT NULL,
+    ip            text NOT NULL DEFAULT '',
+    user_agent    text NOT NULL DEFAULT '',
+    metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT audit_logs_actor_type_check CHECK (actor_type IN ('user', 'oidc', 'deploy_token', 'system'))
+);
+
+CREATE INDEX audit_logs_created_at_idx ON audit_logs (created_at DESC);

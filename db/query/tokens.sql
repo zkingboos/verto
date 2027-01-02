@@ -14,7 +14,7 @@ ORDER BY t.created_at DESC;
 
 -- name: RevokeDeployToken :exec
 UPDATE deploy_tokens SET revoked_at = now()
-WHERE id = $1 AND revoked_at IS NULL;
+WHERE id = $1 AND app_id = $2 AND revoked_at IS NULL;
 
 -- name: GetDeployTokenByHash :one
 SELECT t.id, t.app_id, t.token_hash, t.environment_id, t.revoked_at,

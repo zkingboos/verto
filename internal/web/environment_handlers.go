@@ -10,9 +10,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oullin/inertia-go/core/httpx"
+	"github.com/zkingboos/verto/internal/access"
 	"github.com/zkingboos/verto/internal/auth"
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/provision"
+	"github.com/zkingboos/verto/internal/rbac"
 	"github.com/zkingboos/verto/internal/store"
 )
 
@@ -259,6 +261,10 @@ func (h *Handler) triggerEnvironmentDeploy(w http.ResponseWriter, r *http.Reques
 		serverError(w, err)
 		return
 	}
+	if !can(r, rbac.ProjectDeploysRead) { // may start deploys but not open them
+		redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+		return
+	}
 	redirect(w, r, "/deploys/"+res.DeployID)
 }
 
@@ -357,7 +363,7 @@ func (h *Handler) confirmRemoveEnvironment(w http.ResponseWriter, r *http.Reques
 	}
 	if ints, err := h.integ.Integrations(ctx, env.ID); err == nil {
 		for _, in := range ints {
-			view.Integrations = append(view.Integrations, IntegrationView{Kind: in.Kind, ExternalID: in.ExternalID, Value: in.Value})
+			view.Integrations = append(view.Integrations, IntegrationView{Kind: in.Kind, ExternalID: in.ExternalID})
 		}
 	}
 	h.renderPage(r, w, "RemoveEnvironment", "Remove "+envName, "workspaces", false, httpx.Props{"wsName": wsName, "appName": appName, "envName": envName, "view": view})
@@ -498,6 +504,13 @@ func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, err.Error())
 		return
 	}
+	if taken, err := h.hostBelongsToOthers(r, env, host); err != nil {
+		serverError(w, err)
+		return
+	} else if taken {
+		badRequest(w, "host "+host+" is already used by another project")
+		return
+	}
 	if _, err := h.q.CreateEnvironmentDomain(r.Context(), store.CreateEnvironmentDomainParams{
 		EnvironmentID: env.ID, Host: host, Path: path,
 	}); err != nil {
@@ -509,6 +522,23 @@ func (h *Handler) createDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/workspaces/"+wsName+"/apps/"+appName+"/environments/"+envName)
+}
+
+// hostBelongsToOthers reports whether host already serves an environment of a
+// project whose domains the subject may not manage. Without this check a
+// domain manager could route another project's hostname to their own.
+func (h *Handler) hostBelongsToOthers(r *http.Request, env store.Environment, host string) (bool, error) {
+	targets, err := access.Resolve(r.Context(), h.q, host)
+	if err != nil {
+		return false, err
+	}
+	subject := rbac.SubjectFrom(r.Context())
+	for _, t := range targets {
+		if t.EnvironmentID != env.ID && !subject.Can(rbac.ProjectDomainsManage, t.Resource) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (h *Handler) confirmDeleteDomain(w http.ResponseWriter, r *http.Request) {

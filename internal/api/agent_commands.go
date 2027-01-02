@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/zkingboos/verto/internal/agentrpc"
+	"github.com/zkingboos/verto/internal/audit"
 	"github.com/zkingboos/verto/internal/deploy"
 )
 
@@ -56,11 +57,13 @@ func (s *Server) agentCommandClaim(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if time.Now().After(deadline) {
+			audit.Skip(r.Context()) // idle long-poll: nothing was claimed
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		select {
 		case <-r.Context().Done():
+			audit.Skip(r.Context())
 			return
 		case <-time.After(250 * time.Millisecond):
 		}

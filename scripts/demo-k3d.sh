@@ -87,7 +87,7 @@ ON CONFLICT (token_hash) DO NOTHING;
 SQL
 
 echo "==> 4/6 central + agents (real kubectl, no dry-run)"
-VERTO_DATABASE_URL="$DB_URL" VERTO_RECIPE_ROOT=examples ./bin/verto serve >bin/central.log 2>&1 &
+VERTO_DATABASE_URL="$DB_URL" VERTO_RECIPE_ROOT=examples VERTO_AUTH_MODE=open ./bin/verto serve >bin/central.log 2>&1 &
 PIDS+=($!)
 VERTO_CENTRAL_URL="$CENTRAL_URL" VERTO_CLUSTER=dev-a VERTO_AGENT_TOKEN="$AGENT_TOKEN_A" \
 VERTO_AGENT_KUBECTL_CONTEXT=k3d-dev-a \
