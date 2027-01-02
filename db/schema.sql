@@ -43,6 +43,23 @@ CREATE TABLE deploy_tokens (
     created_at     timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE oidc_trust_policies (
+    id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    app_id             uuid NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    workspace_id       uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    environment_id     uuid REFERENCES environments(id) ON DELETE CASCADE,
+    repository         text NOT NULL,
+    ref_pattern        text NOT NULL DEFAULT '',
+    github_environment text NOT NULL DEFAULT '',
+    actor              text NOT NULL DEFAULT '',
+    revoked_at         timestamptz,
+    created_at         timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX oidc_trust_policies_app_idx ON oidc_trust_policies (app_id);
+CREATE INDEX oidc_trust_policies_repo_idx ON oidc_trust_policies (lower(repository)) WHERE revoked_at IS NULL;
+CREATE INDEX oidc_trust_policies_workspace_id_idx ON oidc_trust_policies (workspace_id);
+
 CREATE TABLE agents (
     id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     cluster          text NOT NULL UNIQUE,

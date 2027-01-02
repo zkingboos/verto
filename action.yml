@@ -1,19 +1,34 @@
 name: 'Verto Deploy'
 description: >
   Deploy to a Verto central with one step: POSTs the deploy and (by default)
-  waits until the environment reaches done. Add it to any workflow with
-  uses: zkingboos/verto — the only setup is a deploy token secret.
+  waits until the environment reaches done. Authenticates via GitHub Actions
+  OIDC (keyless, with permissions: id-token: write) or a static deploy token.
 branding:
   icon: 'upload-cloud'
   color: 'blue'
 
 inputs:
   central:
-    description: 'Verto central base URL (e.g. https://verto.example.com)'
+    description: 'Verto central base URL (e.g. https://verto.acme.example.com)'
     required: true
   token:
-    description: 'Deploy token (Verto UI → project → Deploy tokens)'
-    required: true
+    description: >
+      Static deploy token (Verto UI → project → Deploy tokens). Optional: omit
+      to authenticate automatically via GitHub Actions OIDC (requires
+      permissions: id-token: write and a matching OIDC trust rule on the app).
+    required: false
+    default: ''
+  app:
+    description: >
+      Optional Verto app name (only needed for OIDC deploys when multiple apps
+      trust the same GitHub repository).
+    required: false
+    default: ''
+  audience:
+    description: >
+      Optional OIDC token audience (defaults to the central URL).
+    required: false
+    default: ''
   environment:
     description: 'Environment name to deploy'
     required: true
@@ -62,6 +77,8 @@ runs:
       env:
         VERTO_CENTRAL: ${{ inputs.central }}
         VERTO_TOKEN: ${{ inputs.token }}
+        VERTO_APP: ${{ inputs.app }}
+        VERTO_OIDC_AUDIENCE: ${{ inputs.audience }}
         VERTO_ENVIRONMENT: ${{ inputs.environment }}
         VERTO_IMAGE: ${{ inputs.image }}
         VERTO_SHA: ${{ inputs.sha }}

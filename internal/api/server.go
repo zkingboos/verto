@@ -17,6 +17,7 @@ import (
 	"github.com/zkingboos/verto/internal/deploy"
 	"github.com/zkingboos/verto/internal/integrations"
 	"github.com/zkingboos/verto/internal/metrics"
+	"github.com/zkingboos/verto/internal/oidc"
 	"github.com/zkingboos/verto/internal/provision"
 	"github.com/zkingboos/verto/internal/store"
 	"github.com/zkingboos/verto/internal/web"
@@ -32,6 +33,7 @@ type Server struct {
 	settings     integrations.SettingFunc
 	metrics      *metrics.Client
 	auth         *auth.Service
+	oidc         *oidc.Verifier
 	cmds         *agentrpc.Service
 }
 
@@ -74,10 +76,15 @@ func NewServer(cfg config.Config, svc *deploy.Service, q *store.Queries, recipes
 		Secret:       cfg.AuthSecret,
 		AllowedOrgs:  splitCommaList(cfg.GitHubAllowedOrgs),
 	})
+	oidcVerifier := oidc.NewVerifier(oidc.Config{
+		Issuer:   cfg.OIDCIssuer,
+		JWKSURL:  cfg.OIDCJWKSURL,
+		Audience: cfg.EffectiveOIDCAudience(),
+	})
 	return &Server{
 		cfg: cfg, svc: svc, q: q, recipes: recipes, prov: prov,
 		integrations: integs, settings: settings, metrics: metrics.New(cfg.VictoriaMetricsURL),
-		auth: authSvc, cmds: agentrpc.New(q),
+		auth: authSvc, oidc: oidcVerifier, cmds: agentrpc.New(q),
 	}
 }
 
@@ -121,6 +128,7 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 type deployRequest struct {
+	App    string `json:"app"`
 	Env    string `json:"env"`
 	Sha    string `json:"sha"`
 	Image  string `json:"image"`
@@ -147,23 +155,49 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	// if the POST does not send an image, use the app's (set in the recipe/registration).
 	image := req.Image
 
-	res, err := s.svc.Create(r.Context(), deploy.CreateInput{
-		TokenPlain: token,
-		EnvName:    req.Env,
-		Sha:        req.Sha,
-		Image:      image,
-		RunURL:     req.RunURL,
-		Actor:      req.Actor,
-	})
+	var (
+		res deploy.CreateResult
+		err error
+	)
+	if oidc.LooksLikeJWT(token) {
+		claims, verr := s.oidc.Verify(r.Context(), token)
+		if verr != nil {
+			log.Printf("oidc verification failed: %v", verr)
+			writeErr(w, http.StatusUnauthorized, "invalid oidc token: "+verr.Error())
+			return
+		}
+		res, err = s.svc.CreateFromOIDC(r.Context(), deploy.CreateOIDCInput{
+			Claims:  claims,
+			AppName: req.App,
+			EnvName: req.Env,
+			Sha:     req.Sha,
+			Image:   image,
+			RunURL:  req.RunURL,
+			Actor:   req.Actor,
+		})
+		if err == nil {
+			log.Printf("oidc deploy accepted: deploy_id=%s app=%s env=%s repo=%s ref=%s actor=%s gh_env=%s",
+				res.DeployID, res.AppName, res.EnvName, claims.Repository, claims.Ref, claims.Actor, claims.Environment)
+		}
+	} else {
+		res, err = s.svc.Create(r.Context(), deploy.CreateInput{
+			TokenPlain: token,
+			EnvName:    req.Env,
+			Sha:        req.Sha,
+			Image:      image,
+			RunURL:     req.RunURL,
+			Actor:      req.Actor,
+		})
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, deploy.ErrInvalidToken):
 		writeErr(w, http.StatusUnauthorized, err.Error())
 		return
-	case errors.Is(err, deploy.ErrTokenScope):
+	case errors.Is(err, deploy.ErrOIDCUnauthorized), errors.Is(err, deploy.ErrTokenScope):
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
-	case errors.Is(err, deploy.ErrUnknownEnv):
+	case errors.Is(err, deploy.ErrUnknownEnv), errors.Is(err, deploy.ErrAmbiguousApp):
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	default:

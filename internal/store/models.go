@@ -151,6 +151,19 @@ type ManagedResource struct {
 	CreatedAt     pgtype.Timestamptz
 }
 
+type OidcTrustPolicy struct {
+	ID                pgtype.UUID
+	AppID             pgtype.UUID
+	WorkspaceID       pgtype.UUID
+	EnvironmentID     pgtype.UUID
+	Repository        string
+	RefPattern        string
+	GithubEnvironment string
+	Actor             string
+	RevokedAt         pgtype.Timestamptz
+	CreatedAt         pgtype.Timestamptz
+}
+
 type User struct {
 	ID        pgtype.UUID
 	GithubID  int64

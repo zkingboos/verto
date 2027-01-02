@@ -149,6 +149,17 @@ type TokenView struct {
 	Revoked    bool
 }
 
+type OIDCPolicyView struct {
+	ID                string
+	Repository        string
+	Scope             string
+	RefPattern        string
+	GitHubEnvironment string
+	Actor             string
+	Created           string
+	Revoked           bool
+}
+
 // Chrome is the per-request layout chrome (auth state shown in the sidebar).
 type Chrome struct {
 	AuthEnabled bool

@@ -28,11 +28,13 @@ func (h *Handler) MountOnboarding(r chi.Router) {
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/new", h.newEnvironmentForm)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments/preview", h.previewEnvironment)
 	r.Post("/workspaces/{workspace}/apps/{app}/environments", h.createEnvironment)
-	// deploy tokens
+	// deploy tokens & GitHub Actions OIDC trust policies
 	r.Get("/workspaces/{workspace}/apps/{app}/tokens", h.tokensPage)
 	r.Get("/workspaces/{workspace}/apps/{app}/tokens/new", h.newTokenForm)
 	r.Post("/workspaces/{workspace}/apps/{app}/tokens", h.createToken)
 	r.Post("/workspaces/{workspace}/apps/{app}/tokens/{id}/revoke", h.revokeToken)
+	r.Post("/workspaces/{workspace}/apps/{app}/oidc", h.createOIDCPolicy)
+	r.Post("/workspaces/{workspace}/apps/{app}/oidc/{id}/revoke", h.revokeOIDCPolicy)
 	// agent registration
 	r.Get("/clusters/new", h.newAgentForm)
 	r.Post("/clusters/preview", h.previewAgent)

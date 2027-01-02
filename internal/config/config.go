@@ -4,6 +4,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -67,8 +68,29 @@ type Config struct {
 	AuthSecret              string
 	GitHubAllowedOrgs       string
 
+	// GitHub Actions OIDC deploy authentication (keyless deploys).
+	// PublicURL is the external base URL of the central (also used as the
+	// default OIDC audience when OIDCAudience is unset).
+	PublicURL    string
+	OIDCAudience string
+	OIDCIssuer   string
+	OIDCJWKSURL  string
+
 	// how long the agent holds a poll request without a job (long-poll).
 	PollHold time.Duration
+}
+
+// EffectiveOIDCAudience returns the expected JWT audience for GitHub Actions
+// OIDC verification, preferring VERTO_OIDC_AUDIENCE, then VERTO_PUBLIC_URL.
+// Returns "" (fail-closed) when neither is explicitly configured so an
+// unconfigured central never accepts tokens minted for a shared default URL.
+func (c Config) EffectiveOIDCAudience() string {
+	for _, v := range []string{c.OIDCAudience, c.PublicURL} {
+		if trimmed := strings.TrimRight(strings.TrimSpace(v), "/"); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 func Load() Config {
@@ -113,6 +135,10 @@ func Load() Config {
 		GitHubOAuthRedirectURL:  getenv("VERTO_GITHUB_OAUTH_REDIRECT_URL", ""),
 		AuthSecret:              getenv("VERTO_AUTH_SECRET", ""),
 		GitHubAllowedOrgs:       getenv("VERTO_GITHUB_ALLOWED_ORGS", ""),
+		PublicURL:               getenv("VERTO_PUBLIC_URL", ""),
+		OIDCAudience:            getenv("VERTO_OIDC_AUDIENCE", ""),
+		OIDCIssuer:              getenv("VERTO_OIDC_ISSUER", "https://token.actions.githubusercontent.com"),
+		OIDCJWKSURL:             getenv("VERTO_OIDC_JWKS_URL", "https://token.actions.githubusercontent.com/.well-known/jwks"),
 		PollHold:                25 * time.Second,
 	}
 }

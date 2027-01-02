@@ -8,7 +8,9 @@
 set -euo pipefail
 
 central="${VERTO_CENTRAL:?central is required}"
-token="${VERTO_TOKEN:?token is required}"
+token="${VERTO_TOKEN:-}"
+app_name="${VERTO_APP:-}"
+oidc_audience="${VERTO_OIDC_AUDIENCE:-}"
 env_name="${VERTO_ENVIRONMENT:?environment is required}"
 image="${VERTO_IMAGE:-}" # empty = the manifests' own image wins
 sha="${VERTO_SHA:-}"
@@ -19,11 +21,38 @@ poll="${VERTO_POLL_SECONDS:-5}"
 
 central="${central%/}"
 
+if [ -z "$token" ]; then
+  if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+    echo "::error::Verto: neither token input nor GitHub Actions OIDC environment is available. Either pass 'token' or grant 'permissions: { id-token: write }' to the job."
+    exit 1
+  fi
+  aud="${oidc_audience:-$central}"
+  aud="${aud%/}"
+  if ! oidc_resp=$(curl -fsS --get \
+    --data-urlencode "audience=$aud" \
+    -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+    "$ACTIONS_ID_TOKEN_REQUEST_URL"); then
+    echo "::error::Verto: failed to request GitHub Actions OIDC token (ensure permissions: id-token: write)"
+    exit 1
+  fi
+  token=$(printf '%s' "$oidc_resp" | sed -n 's/.*"value"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  if [ -z "$token" ]; then
+    echo "::error::Verto: GitHub Actions OIDC response did not contain a token value"
+    exit 1
+  fi
+fi
+
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
 
-payload=$(printf '{"env":"%s","sha":"%s","image":"%s","actor":"%s"}' \
-  "$(json_escape "$env_name")" "$(json_escape "$sha")" \
-  "$(json_escape "$image")" "$(json_escape "$actor")")
+if [ -n "$app_name" ]; then
+  payload=$(printf '{"app":"%s","env":"%s","sha":"%s","image":"%s","actor":"%s"}' \
+    "$(json_escape "$app_name")" "$(json_escape "$env_name")" "$(json_escape "$sha")" \
+    "$(json_escape "$image")" "$(json_escape "$actor")")
+else
+  payload=$(printf '{"env":"%s","sha":"%s","image":"%s","actor":"%s"}' \
+    "$(json_escape "$env_name")" "$(json_escape "$sha")" \
+    "$(json_escape "$image")" "$(json_escape "$actor")")
+fi
 
 if ! resp=$(curl -fsS -X POST "$central/api/deploy" \
   -H "Authorization: Bearer $token" \
