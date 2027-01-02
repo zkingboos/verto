@@ -175,6 +175,27 @@ injected into every deploy as the native `verto-managed` Secret
 deleted out-of-band, the next provision/reconcile recreates it and updates the
 stored credential. The environment page lists the provisioned resources.
 
+**Redis isolation: ACL users, not logical databases.** Each environment gets
+its own Redis ACL user (`<workspace>_<app>_<env>`, password) scoped to its key
+prefix `~<name>:*` and connects to database 0. Verto deliberately does **not**
+use Redis logical databases (`SELECT 0`…`15`) as the tenancy boundary:
+
+- logical databases have no users or permissions of their own — any
+  authenticated client can `SELECT` any index and read/write another tenant's
+  keys;
+- the 16-database limit is the same in Redis and Valkey (and Valkey uses the
+  same index model);
+- cluster mode only supports database 0 (both Redis Cluster and Valkey
+  cluster), so a database-per-tenant scheme cannot move to a cluster;
+- the ACL key pattern is enforced server-side on every keyed command and works
+  identically in standalone and cluster mode. This is key-level isolation on a
+  shared instance (keys must stay under the `<name>:` prefix), not a separate
+  server. Note the command categories granted today (`+@all`): Redis puts
+  admin/dangerous commands such as `ACL SETUSER` and `FLUSHALL` in `+@all`,
+  which would let a credential widen its key pattern or wipe the instance —
+  excluding them (for example `-@admin -flushall -flushdb -swapdb`) is the
+  pending hardening step before this becomes a hard security boundary.
+
 Prove it locally with `./scripts/demo-provision.sh` (docker compose Postgres +
 Redis + Garage v2), or see `TestProvisionedDeployInjectsSecret`, which
 provisions against real testcontainers Postgres/Redis (and a fake Garage),
