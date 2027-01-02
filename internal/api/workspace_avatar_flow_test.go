@@ -221,9 +221,29 @@ func TestWorkspaceGitHubOrgsAndAvatarFlow(t *testing.T) {
 		t.Errorf("avatar bytes mismatch (got %d bytes, want %d bytes)", len(gotBytes), len(pngBytes))
 	}
 
-	// 5. Authenticated GitHub OAuth mode: /github/orgs returns orgs and /workspaces/{slug}/avatar requires auth.
+	// 4b. POST /workspaces/{workspace}/avatar negative tests: SVG rejected & >1MB body rejected via MaxBytesReader.
+	updateSVG := postMultipart("/workspaces/custom-ws/avatar", nil, "evil.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+	updateSVG.Body.Close()
+	if updateSVG.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST /workspaces/custom-ws/avatar SVG status = %d, want 400", updateSVG.StatusCode)
+	}
+
+	over1MB := append(pngBytes, make([]byte, 1<<20+1024)...)
+	updateTooBig := postMultipart("/workspaces/custom-ws/avatar", nil, "huge.png", over1MB)
+	updateTooBig.Body.Close()
+	if updateTooBig.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("POST /workspaces/custom-ws/avatar >1MB status = %d, want 413", updateTooBig.StatusCode)
+	}
+
+	// 5. Authenticated GitHub OAuth mode: /github/orgs returns orgs, handles upstream errors, never leaks token, and avatar endpoints require auth.
+	ghFail := false
 	ghMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/user/orgs" {
+			if ghFail {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+				return
+			}
 			_, _ = w.Write([]byte(`[{"login":"acme-corp","name":"Acme Corp","avatar_url":"https://avatars.githubusercontent.com/u/101?v=4","description":"Example org"}]`))
 			return
 		}
@@ -240,34 +260,100 @@ func TestWorkspaceGitHubOrgsAndAvatarFlow(t *testing.T) {
 	tsAuth := httptest.NewServer(srvAuth.Routes())
 	t.Cleanup(tsAuth.Close)
 
-	// Unauthenticated request to /workspaces/custom-ws/avatar is rejected/redirected to /login.
+	// Unauthenticated GET & POST to /workspaces/custom-ws/avatar are rejected/redirected to /login.
 	unauthAvatar, err := noRedirect.Get(tsAuth.URL + "/workspaces/custom-ws/avatar")
 	if err != nil {
 		t.Fatalf("unauth GET avatar: %v", err)
 	}
 	unauthAvatar.Body.Close()
 	if unauthAvatar.StatusCode != http.StatusSeeOther && unauthAvatar.StatusCode != http.StatusUnauthorized {
-		t.Errorf("unauth avatar status = %d, want 303 or 401", unauthAvatar.StatusCode)
+		t.Errorf("unauth GET avatar status = %d, want 303 or 401", unauthAvatar.StatusCode)
 	}
 
-	// Authenticated request with signed session cookie fetches /github/orgs.
+	unauthPostAvatar, err := noRedirect.Post(tsAuth.URL+"/workspaces/custom-ws/avatar", "application/x-www-form-urlencoded", strings.NewReader("clear=1"))
+	if err != nil {
+		t.Fatalf("unauth POST avatar: %v", err)
+	}
+	unauthPostAvatar.Body.Close()
+	if unauthPostAvatar.StatusCode != http.StatusSeeOther && unauthPostAvatar.StatusCode != http.StatusUnauthorized {
+		t.Errorf("unauth POST avatar status = %d, want 303 or 401", unauthPostAvatar.StatusCode)
+	}
+
+	// Authenticated request with signed session cookie fetches /github/orgs and never leaks OAuth token.
+	const secretOAuthToken = "gho_super_secret_oauth_token_123"
 	authSvc := auth.NewService(auth.Config{
 		ClientID: "cid", ClientSecret: "csec", Secret: "test-secret", APIURL: ghMock.URL,
 	})
-	cookieVal := authSvc.SignSession(auth.User{GitHubID: 1, Login: "alice", Token: "gho_test"}, time.Now())
+	cookieVal := authSvc.SignSession(auth.User{GitHubID: 1, Login: "alice", Token: secretOAuthToken}, time.Now())
+
 	reqOrgs, _ := http.NewRequest(http.MethodGet, tsAuth.URL+"/github/orgs", nil)
 	reqOrgs.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: cookieVal})
 	authOrgsResp, err := http.DefaultClient.Do(reqOrgs)
 	if err != nil {
 		t.Fatalf("auth GET /github/orgs: %v", err)
 	}
+	orgsBodyBytes, _ := io.ReadAll(authOrgsResp.Body)
+	authOrgsResp.Body.Close()
+	if strings.Contains(string(orgsBodyBytes), secretOAuthToken) {
+		t.Fatal("OAuth token leaked in /github/orgs response body")
+	}
+	for k, vals := range authOrgsResp.Header {
+		for _, v := range vals {
+			if strings.Contains(v, secretOAuthToken) {
+				t.Fatalf("OAuth token leaked in /github/orgs header %s", k)
+			}
+		}
+	}
 	var authOrgs struct {
 		Orgs      []auth.Org `json:"orgs"`
 		Connected bool       `json:"connected"`
+		Note      string     `json:"note"`
 	}
-	_ = json.NewDecoder(authOrgsResp.Body).Decode(&authOrgs)
-	authOrgsResp.Body.Close()
+	if err := json.Unmarshal(orgsBodyBytes, &authOrgs); err != nil {
+		t.Fatalf("decode /github/orgs: %v", err)
+	}
 	if !authOrgs.Connected || len(authOrgs.Orgs) != 1 || authOrgs.Orgs[0].Login != "acme-corp" {
 		t.Errorf("auth /github/orgs = %+v", authOrgs)
+	}
+
+	// Verify OAuth token is never leaked in Inertia props on /workspaces/new.
+	reqNewWS, _ := http.NewRequest(http.MethodGet, tsAuth.URL+"/workspaces/new", nil)
+	reqNewWS.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: cookieVal})
+	newWSResp, err := http.DefaultClient.Do(reqNewWS)
+	if err != nil {
+		t.Fatalf("auth GET /workspaces/new: %v", err)
+	}
+	newWSBody, _ := io.ReadAll(newWSResp.Body)
+	newWSResp.Body.Close()
+	if strings.Contains(string(newWSBody), secretOAuthToken) {
+		t.Fatal("OAuth token leaked in /workspaces/new Inertia page")
+	}
+
+	// GitHub API rate-limit / upstream error degrades gracefully (200 with empty orgs + note, never 500 or token leak).
+	ghFail = true
+	reqFailOrgs, _ := http.NewRequest(http.MethodGet, tsAuth.URL+"/github/orgs", nil)
+	reqFailOrgs.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: cookieVal})
+	failOrgsResp, err := http.DefaultClient.Do(reqFailOrgs)
+	if err != nil {
+		t.Fatalf("rate-limited GET /github/orgs: %v", err)
+	}
+	failBodyBytes, _ := io.ReadAll(failOrgsResp.Body)
+	failOrgsResp.Body.Close()
+	if failOrgsResp.StatusCode != http.StatusOK {
+		t.Fatalf("rate-limited /github/orgs status = %d, want 200", failOrgsResp.StatusCode)
+	}
+	if strings.Contains(string(failBodyBytes), secretOAuthToken) {
+		t.Fatal("OAuth token leaked in rate-limited /github/orgs response")
+	}
+	var failOrgs struct {
+		Orgs      []auth.Org `json:"orgs"`
+		Connected bool       `json:"connected"`
+		Note      string     `json:"note"`
+	}
+	if err := json.Unmarshal(failBodyBytes, &failOrgs); err != nil {
+		t.Fatalf("decode rate-limited /github/orgs: %v", err)
+	}
+	if !failOrgs.Connected || len(failOrgs.Orgs) != 0 || failOrgs.Note == "" {
+		t.Errorf("rate-limited /github/orgs = %+v, want connected=true, orgs=[], non-empty note", failOrgs)
 	}
 }

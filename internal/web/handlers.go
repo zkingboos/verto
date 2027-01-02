@@ -283,8 +283,10 @@ func (h *Handler) updateWorkspaceAvatar(w http.ResponseWriter, r *http.Request) 
 		notFound(w, r, err)
 		return
 	}
-	if err := parseWorkspaceForm(r); err != nil {
-		badRequest(w, "invalid form")
+	cleanup, err := parseWorkspaceForm(w, r)
+	defer cleanup()
+	if err != nil {
+		writeFormParseError(w, err)
 		return
 	}
 	var avatarURL string

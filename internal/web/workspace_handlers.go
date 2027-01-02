@@ -82,12 +82,32 @@ func (h *Handler) newWorkspaceForm(w http.ResponseWriter, r *http.Request) {
 	h.renderPage(r, w, "NewWorkspaceForm", "New workspace", "workspaces", false, httpx.Props{"clusters": clusters, "domains": options})
 }
 
-func parseWorkspaceForm(r *http.Request) error {
+const maxMultipartBodyBytes = 1 << 20 // 1 MB cap covering 512 KB image/base64 + form fields
+
+func parseWorkspaceForm(w http.ResponseWriter, r *http.Request) (func(), error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxMultipartBodyBytes)
 	ct := r.Header.Get("Content-Type")
+	var err error
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		return r.ParseMultipartForm(MaxAvatarBytes + 64*1024)
+		err = r.ParseMultipartForm(MaxAvatarBytes + 64*1024)
+	} else {
+		err = r.ParseForm()
 	}
-	return r.ParseForm()
+	cleanup := func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}
+	return cleanup, err
+}
+
+func writeFormParseError(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		http.Error(w, "request body too large (max 1 MB)", http.StatusRequestEntityTooLarge)
+		return
+	}
+	badRequest(w, "invalid form")
 }
 
 func extractWorkspaceAvatar(r *http.Request) (avatarURL string, avatarData []byte, avatarCT string, err error) {
@@ -115,8 +135,10 @@ func extractWorkspaceAvatar(r *http.Request) (avatarURL string, avatarData []byt
 }
 
 func (h *Handler) previewWorkspace(w http.ResponseWriter, r *http.Request) {
-	if err := parseWorkspaceForm(r); err != nil {
-		badRequest(w, "invalid form")
+	cleanup, err := parseWorkspaceForm(w, r)
+	defer cleanup()
+	if err != nil {
+		writeFormParseError(w, err)
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
@@ -175,8 +197,10 @@ func (h *Handler) validateWorkspaceDomain(ctx context.Context, cluster, domain s
 }
 
 func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
-	if err := parseWorkspaceForm(r); err != nil {
-		badRequest(w, "invalid form")
+	cleanup, err := parseWorkspaceForm(w, r)
+	defer cleanup()
+	if err != nil {
+		writeFormParseError(w, err)
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
