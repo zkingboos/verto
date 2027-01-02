@@ -237,13 +237,21 @@ under the narrower rules). Agents must run the same Verto version as central
 for in-cluster users to get the new rules. Requires Redis 7.0+ or Valkey 7.2+;
 older servers fail provisioning loudly rather than leaving `+@all`.
 
-**The admin connection must be password-protected.** ACLs only isolate anything
-if the server's `default` user is locked: with the stock passwordless default,
-an app can connect without credentials (or `AUTH default x`) and is the admin.
-Set `requirepass` (the bundled `docker-compose.yml` and the in-cluster example
-do) and put it in `VERTO_REDIS_ADMIN_URL=redis://:password@host:6379`. Verto
-logs a warning when it provisions against a server that lets unauthenticated
-clients in.
+**The admin connection must be password-protected, and Verto refuses
+otherwise.** ACLs only isolate anything if the server's `default` user is
+locked: with the stock passwordless default, an app can connect without
+credentials (or `AUTH default x`) and is the admin. So before writing any user
+(new environment, reconcile, or the in-cluster agent) Verto checks that an
+unauthenticated client is turned away, and if not it fails with an error that
+says how to fix it, *without touching anything*: no user is created, users that
+already exist are left exactly as they are (not re-applied, not removed), and
+removing environments keeps working. Fix it by setting a password on the server
+(`redis-server --requirepass <password>`, or `ACL SETUSER default on
+>password`) and putting it in the admin URL
+(`VERTO_REDIS_ADMIN_URL=redis://:<password>@host:6379`, or the provider's admin
+URL). The bundled `docker-compose.yml` and the in-cluster example already set
+one. Until fixed, environment creation logs the error and records no Redis
+resource, and the hourly reconcile logs it for every affected environment.
 
 Prove it locally with `./scripts/demo-provision.sh` (docker compose Postgres +
 Redis + Garage v2), or see `TestProvisionedDeployInjectsSecret`, which

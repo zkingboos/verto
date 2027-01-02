@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -108,20 +106,19 @@ func RedisDefaultUserOpen(ctx context.Context, adminAddr string) (bool, error) {
 	}
 }
 
-var warnedOpenRedis sync.Map
+// ErrRedisDefaultUserOpen is returned, before anything is written, when the
+// server lets unauthenticated clients in. The message is stable: an in-cluster
+// agent relays it as text. It says how to fix the server.
+var ErrRedisDefaultUserOpen = errors.New("redis server accepts unauthenticated connections: its default user has no password, " +
+	"so per-environment ACL users would isolate nothing (any app could connect without credentials and be the admin). " +
+	"Nothing was changed. Set a password on the server (for example `redis-server --requirepass <password>`, or " +
+	"`ACL SETUSER default on >password`) and put it in the admin URL (redis://:<password>@host:port, " +
+	"VERTO_REDIS_ADMIN_URL or the provider's admin URL)")
 
-// warnIfDefaultUserOpen logs, once per server, that ACL isolation is void.
-func warnIfDefaultUserOpen(ctx context.Context, adminAddr string) {
-	if _, seen := warnedOpenRedis.Load(adminAddr); seen {
-		return
-	}
-	if open, err := RedisDefaultUserOpen(ctx, adminAddr); err == nil && open {
-		warnedOpenRedis.Store(adminAddr, true)
-		log.Printf("WARNING: the Redis/Valkey server used for managed provisioning accepts unauthenticated connections " +
-			"(the default user has no password), so per-environment ACL users do not isolate anything: any app can connect " +
-			"without credentials and is the admin. Set a password (requirepass, or ACL SETUSER default on >password) and " +
-			"put it in the admin URL (redis://:password@host:port).")
-	}
+// IsRedisDefaultUserOpen reports whether err (possibly relayed as text by an
+// agent) is the open-default-user refusal.
+func IsRedisDefaultUserOpen(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "redis server accepts unauthenticated connections")
 }
 
 // ensureRedis idempotently creates (or resets) the ACL user for an
@@ -153,6 +150,15 @@ func EnsureRedisDirect(ctx context.Context, adminAddr, name, password, prefix st
 	if err := client.Ping(ctx).Err(); err != nil {
 		return fmt.Errorf("connect redis admin: %w", err)
 	}
+	// Refuse before touching anything: existing users stay exactly as they
+	// are, and no new one is created, on a server where ACLs cannot isolate.
+	open, err := RedisDefaultUserOpen(ctx, adminAddr)
+	if err != nil {
+		return fmt.Errorf("check redis default user: %w", err)
+	}
+	if open {
+		return ErrRedisDefaultUserOpen
+	}
 	// ACL SETUSER applies every rule atomically, so re-running it on a live
 	// user swaps the definition in place with no window where the user is
 	// unrestricted or locked out. The rule list begins with "reset", so a user
@@ -160,6 +166,5 @@ func EnsureRedisDirect(ctx context.Context, adminAddr, name, password, prefix st
 	if err := client.ACLSetUser(ctx, name, RedisAppACLRules(password, prefix)...).Err(); err != nil {
 		return fmt.Errorf("acl setuser %q (Redis/Valkey 7.0+ is required for the hardened ACL rules): %w", name, err)
 	}
-	warnIfDefaultUserOpen(ctx, adminAddr)
 	return nil
 }

@@ -2,6 +2,7 @@ package provision
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -26,13 +27,28 @@ const redisTestAdminPassword = "admin-secret"
 // password-protected and returns its host:port.
 func startRedisContainer(t *testing.T, image string) string {
 	t.Helper()
+	return startServerContainer(t, image, redisTestAdminPassword)
+}
+
+// startServerContainer boots a Redis or Valkey server; password "" leaves the
+// default user open (the stock, insecure configuration).
+func startServerContainer(t *testing.T, image, password string) string {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("integration test needs Docker")
 	}
 	ctx := context.Background()
+	bin := "redis-server"
+	if strings.Contains(image, "valkey") {
+		bin = "valkey-server"
+	}
+	cmd := []string{bin}
+	if password != "" {
+		cmd = append(cmd, "--requirepass", password)
+	}
 	c, err := testcontainers.Run(ctx, image,
 		testcontainers.WithExposedPorts("6379/tcp"),
-		testcontainers.WithCmd("redis-server", "--requirepass", redisTestAdminPassword),
+		testcontainers.WithCmd(cmd...),
 		testcontainers.WithWaitStrategy(wait.ForLog("Ready to accept connections").WithStartupTimeout(60*time.Second)),
 	)
 	if err != nil {
@@ -336,5 +352,74 @@ func TestRedisACLReapplyHardensExistingUser(t *testing.T) {
 	}
 	if err := redisAs(addr, "legacy_app", "new-pw").Ping(ctx).Err(); err != nil {
 		t.Errorf("new password: %v", err)
+	}
+}
+
+// TestRedisRefusesOpenDefaultUser: on a server whose default user has no
+// password, per-environment ACLs isolate nothing, so provisioning is refused
+// with a message saying how to fix it, before anything is written: no new
+// user, and an existing user is neither changed nor wiped. Removing users
+// (teardown) still works.
+func TestRedisRefusesOpenDefaultUser(t *testing.T) {
+	ctx := context.Background()
+	addr := startServerContainer(t, redisTestImage, "") // stock: no requirepass
+	admin := redis.NewClient(&redis.Options{Addr: addr})
+	defer admin.Close()
+
+	// A user an older Verto provisioned (+@all) that predates this refusal.
+	if err := admin.Do(ctx, "ACL", "SETUSER", "old_env", "on", ">old-pw", "~old_env:*", "+@all").Err(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := admin.Do(ctx, "ACL", "GETUSER", "old_env").Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, run := range map[string]func() error{
+		"new user": func() error {
+			return EnsureRedisDirect(ctx, addr, "new_env", "pw", "new_env:")
+		},
+		"existing user (reconcile)": func() error {
+			return EnsureRedisDirect(ctx, addr, "old_env", "old-pw", "old_env:")
+		},
+		"with credentials in the admin URL": func() error {
+			// the server does not require them, which is the problem
+			return EnsureRedisDirect(ctx, "redis://:whatever@"+addr, "new_env", "pw", "new_env:")
+		},
+	} {
+		err := run()
+		if !errors.Is(err, ErrRedisDefaultUserOpen) || !IsRedisDefaultUserOpen(err) {
+			t.Errorf("%s: got %v, want the open-default-user refusal", name, err)
+			continue
+		}
+		for _, want := range []string{"default user has no password", "requirepass", "redis://:<password>@host:port", "Nothing was changed"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: message lacks %q: %v", name, want, err)
+			}
+		}
+	}
+
+	if admin.Do(ctx, "ACL", "GETUSER", "new_env").Err() == nil {
+		t.Error("a user was created on an open server")
+	}
+	after, err := admin.Do(ctx, "ACL", "GETUSER", "old_env").Result()
+	if err != nil {
+		t.Fatalf("existing user vanished: %v", err)
+	}
+	if fmt.Sprint(before) != fmt.Sprint(after) {
+		t.Errorf("existing user was changed:\nbefore %v\nafter  %v", before, after)
+	}
+	old := redisAs(addr, "old_env", "old-pw")
+	defer old.Close()
+	if err := old.Set(ctx, "old_env:k", "v", 0).Err(); err != nil {
+		t.Errorf("existing user no longer works: %v", err)
+	}
+
+	// Teardown is not blocked by the refusal.
+	if err := DropRedisDirect(ctx, addr, "old_env"); err != nil {
+		t.Fatalf("drop on an open server: %v", err)
+	}
+	if admin.Do(ctx, "ACL", "GETUSER", "old_env").Err() == nil {
+		t.Error("drop left the user behind")
 	}
 }

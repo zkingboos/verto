@@ -150,6 +150,48 @@ func TestRedisACLReconcileHardensExistingUsers(t *testing.T) {
 		t.Fatalf("second reconcile = %d, %v", n, err)
 	}
 
+	// A server whose default user has no password is refused, and the users on
+	// it are left exactly as they are (not re-applied, not wiped).
+	openAddr := startTestOpenRedis(t)
+	openProv, err := q.CreateServiceProvider(ctx, store.CreateServiceProviderParams{
+		Name: "open-redis", Kind: services.KindRedis, Scope: services.ScopeExternal,
+		TargetMode: services.TargetOnly, TargetClusters: []string{"elsewhere"},
+		Endpoint: openAddr, Column9: []byte(`{"admin_url":"` + openAddr + `"}`), Column10: []byte(`{}`), Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openEnv, err := q.CreateEnvironment(ctx, store.CreateEnvironmentParams{AppID: app.ID, Name: "open", Namespace: "acme-open", Mode: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openAdmin := redis.NewClient(&redis.Options{Addr: openAddr})
+	defer openAdmin.Close()
+	if err := openAdmin.Do(ctx, "ACL", "SETUSER", "acme_api_open", "on", ">pw-open", "~acme_api_open:*", "+@all").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateManagedResource(ctx, store.CreateManagedResourceParams{
+		EnvironmentID: openEnv.ID, Kind: "redis", Name: "acme_api_open", Secret: "pw-open", Ref: openAddr,
+		ProviderID: openProv.ID, ProviderScope: services.ScopeExternal, ProviderName: openProv.Name,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n, err = prov.ReconcileRedisACLs(ctx)
+	if n != 2 || err == nil || !provision.IsRedisDefaultUserOpen(err) || !strings.Contains(err.Error(), "acme/api/open") {
+		t.Fatalf("reconcile with an open server: n=%d err=%v, want 2 re-applied and the refusal naming the environment", n, err)
+	}
+	openUser := redis.NewClient(&redis.Options{Addr: openAddr, Username: "acme_api_open", Password: "pw-open"})
+	defer openUser.Close()
+	if err := openUser.Set(ctx, "acme_api_open:k", "v", 0).Err(); err != nil {
+		t.Errorf("the user on the open server stopped working: %v", err)
+	}
+	if err := openUser.Do(ctx, "CONFIG", "GET", "maxmemory").Err(); err != nil {
+		t.Errorf("the open server's user was modified (CONFIG should still work for the untouched +@all user): %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE service_providers SET enabled = false WHERE id = $1`, openProv.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	// A resource whose provider was disabled is reported, not silently skipped
 	// and not re-applied against some other server.
 	if _, err := pool.Exec(ctx, `UPDATE service_providers SET enabled = false WHERE id = $1`, provider.ID); err != nil {
