@@ -81,10 +81,11 @@ type Config struct {
 }
 
 // EffectiveOIDCAudience returns the expected JWT audience for GitHub Actions
-// OIDC verification, preferring VERTO_OIDC_AUDIENCE, then VERTO_PUBLIC_URL,
-// then VERTO_CENTRAL_URL.
+// OIDC verification, preferring VERTO_OIDC_AUDIENCE, then VERTO_PUBLIC_URL.
+// Returns "" (fail-closed) when neither is explicitly configured so an
+// unconfigured central never accepts tokens minted for a shared default URL.
 func (c Config) EffectiveOIDCAudience() string {
-	for _, v := range []string{c.OIDCAudience, c.PublicURL, c.CentralURL} {
+	for _, v := range []string{c.OIDCAudience, c.PublicURL} {
 		if trimmed := strings.TrimRight(strings.TrimSpace(v), "/"); trimmed != "" {
 			return trimmed
 		}

@@ -32,12 +32,12 @@ type jwksCache struct {
 	refreshCooldown time.Duration
 	now             func() time.Time
 
-	fetchMu sync.Mutex
-
-	mu                 sync.RWMutex
+	mu                 sync.Mutex
 	keys               map[string]jwkKey
 	fetchedAt          time.Time
 	lastRefreshAttempt time.Time
+	lastErr            error
+	inFlight           chan struct{}
 }
 
 func newJWKSCache(url string, client *http.Client, ttl, cooldown time.Duration, now func() time.Time) *jwksCache {
@@ -51,61 +51,78 @@ func newJWKSCache(url string, client *http.Client, ttl, cooldown time.Duration, 
 }
 
 func (c *jwksCache) GetKey(ctx context.Context, kid string) (jwkKey, error) {
-	now := c.now()
-
-	// Fast path: valid cache hit.
-	c.mu.RLock()
-	cacheValid := c.keys != nil && now.Sub(c.fetchedAt) < c.ttl
-	if cacheValid {
-		if k, ok := c.keys[kid]; ok {
-			c.mu.RUnlock()
-			return k, nil
+	for {
+		c.mu.Lock()
+		now := c.now()
+		cacheValid := c.keys != nil && now.Sub(c.fetchedAt) < c.ttl
+		if cacheValid {
+			if k, ok := c.keys[kid]; ok {
+				c.mu.Unlock()
+				return k, nil
+			}
 		}
+
+		// If another goroutine is already refreshing JWKS, wait context-aware
+		// for it to finish and then re-evaluate the cache/cooldown state.
+		if ch := c.inFlight; ch != nil {
+			c.mu.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return jwkKey{}, ctx.Err()
+			}
+		}
+
+		// Enforce refreshCooldown unconditionally across healthy-cache unknown
+		// kid, cold-cache errors, and expired-cache errors to prevent DoS
+		// amplification against the JWKS endpoint.
 		if !c.lastRefreshAttempt.IsZero() && now.Sub(c.lastRefreshAttempt) < c.refreshCooldown {
-			c.mu.RUnlock()
+			lastErr := c.lastErr
+			c.mu.Unlock()
+			if cacheValid {
+				return jwkKey{}, ErrUnknownKey
+			}
+			if lastErr != nil {
+				return jwkKey{}, fmt.Errorf("fetch jwks (cooldown): %w", lastErr)
+			}
 			return jwkKey{}, ErrUnknownKey
 		}
-	}
-	c.mu.RUnlock()
 
-	// Serialized refresh path.
-	c.fetchMu.Lock()
-	defer c.fetchMu.Unlock()
+		ch := make(chan struct{})
+		c.inFlight = ch
+		c.lastRefreshAttempt = now
+		c.mu.Unlock()
 
-	now = c.now()
-	c.mu.RLock()
-	cacheValid = c.keys != nil && now.Sub(c.fetchedAt) < c.ttl
-	if cacheValid {
-		if k, ok := c.keys[kid]; ok {
-			c.mu.RUnlock()
-			return k, nil
+		keys, err := c.fetch(ctx)
+
+		c.mu.Lock()
+		if err == nil {
+			c.keys = keys
+			c.fetchedAt = c.now()
+			c.lastErr = nil
+		} else {
+			c.lastErr = err
 		}
-		if !c.lastRefreshAttempt.IsZero() && now.Sub(c.lastRefreshAttempt) < c.refreshCooldown {
-			c.mu.RUnlock()
+		c.inFlight = nil
+		close(ch)
+		var (
+			k  jwkKey
+			ok bool
+		)
+		if err == nil {
+			k, ok = c.keys[kid]
+		}
+		c.mu.Unlock()
+
+		if err != nil {
+			return jwkKey{}, fmt.Errorf("fetch jwks: %w", err)
+		}
+		if !ok {
 			return jwkKey{}, ErrUnknownKey
 		}
+		return k, nil
 	}
-	c.mu.RUnlock()
-
-	c.mu.Lock()
-	c.lastRefreshAttempt = now
-	c.mu.Unlock()
-
-	keys, err := c.fetch(ctx)
-	if err != nil {
-		return jwkKey{}, fmt.Errorf("fetch jwks: %w", err)
-	}
-
-	c.mu.Lock()
-	c.keys = keys
-	c.fetchedAt = c.now()
-	k, ok := c.keys[kid]
-	c.mu.Unlock()
-
-	if !ok {
-		return jwkKey{}, ErrUnknownKey
-	}
-	return k, nil
 }
 
 type jwksDocument struct {

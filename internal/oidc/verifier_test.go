@@ -321,6 +321,7 @@ func TestHelpers(t *testing.T) {
 	}{
 		{"", "refs/heads/anything", true},
 		{"refs/heads/main", "refs/heads/main", true},
+		{"refs/heads/main", "refs/heads/main-evil", false},
 		{"refs/heads/main", "refs/heads/dev", false},
 		{"refs/heads/release/*", "refs/heads/release/v1.0", true},
 		{"refs/heads/release/*", "refs/heads/release/2026/01", true},
@@ -332,6 +333,123 @@ func TestHelpers(t *testing.T) {
 	for _, tc := range cases {
 		if got := MatchPattern(tc.pattern, tc.val); got != tc.want {
 			t.Errorf("MatchPattern(%q, %q) = %v, want %v", tc.pattern, tc.val, got, tc.want)
+		}
+	}
+}
+
+func TestVerifierJWKSColdErrorCooldownAndContextCancel(t *testing.T) {
+	k1 := generateTestKey(t, "key-1", "RS256")
+	var fetches atomic.Int32
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer jwksSrv.Close()
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	v := NewVerifier(Config{
+		Issuer:          DefaultIssuer,
+		JWKSURL:         jwksSrv.URL,
+		Audience:        "https://verto.acme.example.com",
+		RefreshCooldown: 30 * time.Second,
+		Now:             func() time.Time { return now },
+	})
+	tok := signRS256(t, k1, "RS256", map[string]any{
+		"iss":        DefaultIssuer,
+		"aud":        "https://verto.acme.example.com",
+		"exp":        now.Add(5 * time.Minute).Unix(),
+		"repository": "acme/api",
+	})
+
+	// Repeated requests against a failing cold JWKS must only trigger 1 fetch within cooldown.
+	for i := 0; i < 5; i++ {
+		if _, err := v.Verify(context.Background(), tok); err == nil {
+			t.Fatalf("attempt %d unexpectedly succeeded", i)
+		}
+	}
+	if got := fetches.Load(); got != 1 {
+		t.Fatalf("cold error caused %d JWKS fetches within cooldown, want 1", got)
+	}
+
+	// Advancing past cooldown allows a retry.
+	now = now.Add(31 * time.Second)
+	if _, err := v.Verify(context.Background(), tok); err == nil {
+		t.Fatal("retry unexpectedly succeeded against 500 JWKS")
+	}
+	if got := fetches.Load(); got != 2 {
+		t.Fatalf("fetches after cooldown = %d, want 2", got)
+	}
+
+	// Context-aware wait when a JWKS fetch is stalled.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	stalledSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer func() {
+		close(release)
+		stalledSrv.Close()
+	}()
+
+	vStalled := NewVerifier(Config{
+		Issuer:   DefaultIssuer,
+		JWKSURL:  stalledSrv.URL,
+		Audience: "https://verto.acme.example.com",
+		Now:      func() time.Time { return now },
+	})
+
+	doneFirst := make(chan struct{})
+	go func() {
+		defer close(doneFirst)
+		_, _ = vStalled.Verify(context.Background(), tok)
+	}()
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := vStalled.Verify(ctx, tok); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting caller err = %v, want context.DeadlineExceeded", err)
+	}
+}
+
+func TestVerifierRejectsNonRSAKty(t *testing.T) {
+	k1 := generateTestKey(t, "k-rsa", "RS256")
+	jwksSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// Include one valid RSA key (so JWKS is non-empty) and one non-RSA EC key.
+		_, _ = w.Write([]byte(`{"keys":[` +
+			`{"kty":"EC","use":"sig","alg":"RS256","kid":"k-ec","crv":"P-256","x":"abc","y":"def"},` +
+			`{"kty":"oct","use":"sig","alg":"RS256","kid":"k-oct","k":"secret"},` +
+			`{"kty":"RSA","use":"sig","alg":"RS256","kid":"k-rsa","n":"` +
+			base64.RawURLEncoding.EncodeToString(k1.priv.PublicKey.N.Bytes()) +
+			`","e":"` + base64.RawURLEncoding.EncodeToString(big.NewInt(int64(k1.priv.PublicKey.E)).Bytes()) + `"}` +
+			`]}`))
+	}))
+	defer jwksSrv.Close()
+
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	v := NewVerifier(Config{
+		Issuer:   DefaultIssuer,
+		JWKSURL:  jwksSrv.URL,
+		Audience: "https://verto.acme.example.com",
+		Now:      func() time.Time { return now },
+	})
+
+	for _, kid := range []string{"k-ec", "k-oct"} {
+		fakeKey := testKey{kid: kid, alg: "RS256", priv: k1.priv}
+		tok := signRS256(t, fakeKey, "RS256", map[string]any{
+			"iss":        DefaultIssuer,
+			"aud":        "https://verto.acme.example.com",
+			"exp":        now.Add(5 * time.Minute).Unix(),
+			"repository": "acme/api",
+		})
+		if _, err := v.Verify(context.Background(), tok); !errors.Is(err, ErrUnknownKey) {
+			t.Errorf("kid %q (non-RSA kty): err = %v, want ErrUnknownKey", kid, err)
 		}
 	}
 }

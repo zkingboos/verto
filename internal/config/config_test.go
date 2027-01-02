@@ -43,3 +43,26 @@ func TestLoadIntegrationsAndAuth(t *testing.T) {
 		t.Errorf("oauth config not loaded: %+v", cfg)
 	}
 }
+
+func TestEffectiveOIDCAudienceFailClosed(t *testing.T) {
+	// Neither VERTO_OIDC_AUDIENCE nor VERTO_PUBLIC_URL set: must fail closed
+	// even though VERTO_CENTRAL_URL defaults to http://localhost:8080.
+	t.Setenv("VERTO_OIDC_AUDIENCE", "")
+	t.Setenv("VERTO_PUBLIC_URL", "")
+	t.Setenv("VERTO_CENTRAL_URL", "http://localhost:8080")
+	if got := Load().EffectiveOIDCAudience(); got != "" {
+		t.Fatalf("EffectiveOIDCAudience() = %q, want empty (fail-closed)", got)
+	}
+
+	// VERTO_PUBLIC_URL enables OIDC with trailing slash normalized.
+	t.Setenv("VERTO_PUBLIC_URL", "https://verto.acme.example.com/")
+	if got := Load().EffectiveOIDCAudience(); got != "https://verto.acme.example.com" {
+		t.Fatalf("EffectiveOIDCAudience() with VERTO_PUBLIC_URL = %q", got)
+	}
+
+	// VERTO_OIDC_AUDIENCE takes precedence over VERTO_PUBLIC_URL.
+	t.Setenv("VERTO_OIDC_AUDIENCE", "https://oidc.acme.example.com/")
+	if got := Load().EffectiveOIDCAudience(); got != "https://oidc.acme.example.com" {
+		t.Fatalf("EffectiveOIDCAudience() with VERTO_OIDC_AUDIENCE = %q", got)
+	}
+}
