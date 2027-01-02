@@ -26,3 +26,20 @@ func TestDescribeSource(t *testing.T) {
 		}
 	}
 }
+
+func TestSafeRunURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://github.com/a/b/actions/runs/1": "https://github.com/a/b/actions/runs/1",
+		"http://ci.local/run/2":                 "http://ci.local/run/2",
+		"javascript:alert(1)":                   "",
+		"JaVaScRiPt://x/%0aalert(1)":            "",
+		"data:text/html,<script>":               "",
+		"//evil.example/x":                      "",
+		"/relative":                             "",
+		"":                                      "",
+	} {
+		if got := SafeRunURL(in); got != want {
+			t.Errorf("SafeRunURL(%q)=%q want %q", in, got, want)
+		}
+	}
+}

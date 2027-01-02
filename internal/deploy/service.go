@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -43,6 +44,18 @@ const (
 	SourceOIDC  = "oidc"
 	SourceToken = "token"
 )
+
+// SafeRunURL returns u when it is an absolute http(s) URL, else "". Run links
+// are rendered as hrefs, so other schemes (javascript:, data:) must never be
+// stored or displayed.
+func SafeRunURL(u string) string {
+	u = strings.TrimSpace(u)
+	p, err := url.Parse(u)
+	if err != nil || p.Host == "" || (p.Scheme != "http" && p.Scheme != "https") {
+		return ""
+	}
+	return u
+}
 
 // DescribeSource renders a human-readable "who deployed" label.
 func DescribeSource(source, repo, actor string, tokenID pgtype.UUID) string {
@@ -146,7 +159,7 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (CreateResult, err
 		EnvironmentID: env.ID,
 		Sha:           sha,
 		Image:         image,
-		RunUrl:        optString(in.RunURL),
+		RunUrl:        optString(SafeRunURL(in.RunURL)),
 		Actor:         optString(in.Actor),
 		Source:        SourceToken,
 		SourceRepo:    "",
@@ -333,8 +346,9 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 	if actor == "" {
 		actor = in.Actor
 	}
-	runURL := in.RunURL
-	if runURL == "" && in.Claims.RunID != "" {
+	// The run link comes only from verified claims, never from the request body.
+	runURL := ""
+	if in.Claims.RunID != "" {
 		runURL = "https://github.com/" + in.Claims.Repository + "/actions/runs/" + in.Claims.RunID
 	}
 
@@ -343,7 +357,7 @@ func (s *Service) CreateFromOIDC(ctx context.Context, in CreateOIDCInput) (Creat
 		EnvironmentID: target.envID,
 		Sha:           sha,
 		Image:         image,
-		RunUrl:        optString(runURL),
+		RunUrl:        optString(SafeRunURL(runURL)),
 		Actor:         optString(actor),
 		Source:        SourceOIDC,
 		SourceRepo:    in.Claims.Repository,

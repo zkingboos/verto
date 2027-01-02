@@ -384,8 +384,10 @@ Outputs: `deploy-id`, `state`, `url` (central UI page) and
 deploy detail page) shows who performed every deploy: the signed-in UI user, the
 verified GitHub Actions identity (repository, actor and a link to the workflow
 run), or the static deploy token used (short token id; its `actor` is
-self-reported by the caller and marked as such). OIDC identities come from the
-verified token claims, so they cannot be spoofed by the workflow inputs. The entrypoint
+self-reported by the caller and marked as such). For OIDC deploys the repository, run link and
+actor are taken from the verified token claims (the `actor` input is only a
+fallback when the claim is empty). Run links are only shown when they are
+`http(s)` URLs. The entrypoint
 (`scripts/action-deploy.sh`, bash + curl only) is covered by CI
 (`internal/action`) against fake centrals: success, failed state, timeout,
 no-wait mode and bad token.

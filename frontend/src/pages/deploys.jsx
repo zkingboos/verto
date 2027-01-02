@@ -67,7 +67,7 @@ export function DeployPage({ d }) {
               SHA {d.SHA} · {d.Image}
             </span>
             {d.Source && d.Source !== "—" ? <span>deployed by {d.Source}</span> : null}
-            {d.RunURL ? (
+            {/^https?:\/\//i.test(d.RunURL || "") ? (
               <span>
                 run{" "}
                 <a

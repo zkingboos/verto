@@ -1237,7 +1237,7 @@ export function EnvironmentPage({
                     </TableCell>
                     <TableCell>
                       {d.Source}
-                      {d.RunURL ? (
+                      {/^https?:\/\//i.test(d.RunURL || "") ? (
                         <>
                           {" "}
                           <a

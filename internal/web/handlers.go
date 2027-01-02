@@ -425,7 +425,7 @@ func (h *Handler) environment(w http.ResponseWriter, r *http.Request) {
 			State:  d.State,
 			Actor:  orDash(d.Actor),
 			Source: deploy.DescribeSource(d.Source, d.SourceRepo, derefStr(d.Actor), d.DeployTokenID),
-			RunURL: derefStr(d.RunUrl),
+			RunURL: deploy.SafeRunURL(derefStr(d.RunUrl)),
 			When:   timeAgo(d.CreatedAt),
 		})
 	}
@@ -725,7 +725,7 @@ func (h *Handler) deploy(w http.ResponseWriter, r *http.Request) {
 			State:         d.State,
 			Actor:         orDash(d.Actor),
 			Source:        deploy.DescribeSource(d.Source, d.SourceRepo, derefStr(d.Actor), d.DeployTokenID),
-			RunURL:        orDash(d.RunUrl),
+			RunURL:        orDash(ptrOrNil(deploy.SafeRunURL(derefStr(d.RunUrl)))),
 			Created:       timeAgo(d.CreatedAt),
 			Refresh:       inFlight,
 			Events:        eventViews,
@@ -791,4 +791,11 @@ func derefStr(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+func ptrOrNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
