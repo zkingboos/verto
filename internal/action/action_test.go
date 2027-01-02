@@ -4,6 +4,7 @@
 package action
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,6 +86,38 @@ func TestActionDeployWaitsUntilDone(t *testing.T) {
 		t.Errorf("POST /api/deploy called %d times, want 1", posted)
 	}
 	for _, want := range []string{"deploy-id=dep-1", "state=done", "url=" + srv.URL + "/deploys/dep-1"} {
+		if !strings.Contains(outputs, want) {
+			t.Errorf("outputs missing %q:\n%s", want, outputs)
+		}
+	}
+}
+
+func TestActionDeployNoImageAndEnvironmentURL(t *testing.T) {
+	var gotImage atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/deploy" {
+			var body struct {
+				Image string `json:"image"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotImage.Store(body.Image)
+			_, _ = w.Write([]byte(`{"deploy_id":"dep-5","env":"staging","state":"pending","environment_url":"http://backend-staging.acme.example.com"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"deploy_id":"dep-5","state":"done"}`))
+	}))
+	defer srv.Close()
+
+	env := baseEnv(srv.URL)
+	env["VERTO_IMAGE"] = "" // manifests' own image wins
+	code, out, outputs := runScript(t, env)
+	if code != 0 {
+		t.Fatalf("exit %d, out: %s", code, out)
+	}
+	if gotImage.Load().(string) != "" {
+		t.Errorf("image should be omitted/empty when the input is empty, got %q", gotImage.Load())
+	}
+	for _, want := range []string{"environment-url=http://backend-staging.acme.example.com", "state=done"} {
 		if !strings.Contains(outputs, want) {
 			t.Errorf("outputs missing %q:\n%s", want, outputs)
 		}

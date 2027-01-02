@@ -18,8 +18,11 @@ inputs:
     description: 'Environment name to deploy'
     required: true
   image:
-    description: 'Container image to deploy (registry/repo:tag)'
-    required: true
+    description: >
+      Optional container image to pin (registry/repo:tag). Empty = the
+      manifests' own image is applied as-is.
+    required: false
+    default: ''
   sha:
     description: 'Commit SHA to record (defaults to github.sha)'
     required: false
@@ -48,6 +51,8 @@ outputs:
     description: 'Final deploy state (done when the action succeeds)'
   url:
     description: 'Central UI page for the deploy'
+  environment-url:
+    description: 'The environment public URL (<project>-<environment>.<base domain>)'
 
 runs:
   using: composite

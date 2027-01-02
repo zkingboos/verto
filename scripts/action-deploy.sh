@@ -10,7 +10,7 @@ set -euo pipefail
 central="${VERTO_CENTRAL:?central is required}"
 token="${VERTO_TOKEN:?token is required}"
 env_name="${VERTO_ENVIRONMENT:?environment is required}"
-image="${VERTO_IMAGE:?image is required}"
+image="${VERTO_IMAGE:-}" # empty = the manifests' own image wins
 sha="${VERTO_SHA:-}"
 actor="${VERTO_ACTOR:-action}"
 wait="${VERTO_WAIT:-true}"
@@ -39,6 +39,8 @@ if [ -z "$deploy_id" ]; then
   exit 1
 fi
 
+environment_url=$(printf '%s' "$resp" | sed -n 's/.*"environment_url":"\([^"]*\)".*/\1/p')
+
 write_outputs() {
   local state="$1"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
@@ -46,12 +48,13 @@ write_outputs() {
       echo "deploy-id=$deploy_id"
       echo "state=$state"
       echo "url=$central/deploys/$deploy_id"
+      echo "environment-url=$environment_url"
     } >> "$GITHUB_OUTPUT"
   fi
 }
 
 if [ "$wait" != "true" ]; then
-  echo "Verto: deploy $deploy_id accepted (not waiting)"
+  echo "Verto: deploy $deploy_id accepted (not waiting) — ${environment_url:-no automatic hostname}"
   write_outputs "pending"
   exit 0
 fi
@@ -63,7 +66,7 @@ while :; do
   state=$(printf '%s' "$state_resp" | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')
   case "$state" in
     done)
-      echo "Verto: deploy $deploy_id done"
+      echo "Verto: deploy $deploy_id done — ${environment_url:-no automatic hostname}"
       write_outputs "$state"
       exit 0
       ;;

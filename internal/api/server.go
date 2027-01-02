@@ -166,10 +166,11 @@ func (s *Server) postDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
-		"deploy_id": res.DeployID,
-		"app":       res.AppName,
-		"env":       res.EnvName,
-		"state":     res.State,
+		"deploy_id":       res.DeployID,
+		"app":             res.AppName,
+		"env":             res.EnvName,
+		"state":           res.State,
+		"environment_url": "http://" + deploy.EnvHostname(res.BaseDomain, res.AppName, res.EnvName),
 	})
 }
 
@@ -180,7 +181,7 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	dep, err := s.q.GetDeploy(r.Context(), id)
+	dep, err := s.q.GetDeployDetail(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeErr(w, http.StatusNotFound, "deploy not found")
@@ -214,11 +215,12 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"deploy_id": deploy.UUIDString(dep.ID),
-		"sha":       dep.Sha,
-		"image":     dep.Image,
-		"state":     dep.State,
-		"events":    eventViews,
+		"deploy_id":       deploy.UUIDString(dep.ID),
+		"sha":             dep.Sha,
+		"image":           dep.Image,
+		"state":           dep.State,
+		"environment_url": "http://" + deploy.EnvHostname(dep.BaseDomain, dep.AppName, dep.EnvName),
+		"events":          eventViews,
 	})
 }
 
@@ -349,6 +351,14 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		}
 	}
 
+	// image: the POST can omit it — fall back to the app's registered image
+	// (the recipe/project registration); when both are empty the manifests'
+	// own image is applied as-is.
+	image := row.Image
+	if image == "" {
+		image = row.AppImage
+	}
+
 	job := deploy.Job{
 		DeployID:  deploy.UUIDString(row.ID),
 		App:       row.AppName,
@@ -356,7 +366,7 @@ func (s *Server) respondJob(w http.ResponseWriter, r *http.Request, row store.Cl
 		Namespace: row.Namespace,
 		Mode:      row.Mode,
 		Sha:       row.Sha,
-		Image:     row.Image,
+		Image:     image,
 		Cluster:   row.Cluster,
 		Manifests: manifests,
 	}

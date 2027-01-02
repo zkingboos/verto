@@ -10,6 +10,15 @@ RETURNING id, environment_id, workspace_id, key, value, created_at, updated_at;
 DELETE FROM environment_variables
 WHERE environment_id = $1 AND key = $2;
 
+-- Environment lookup that also carries the workspace base domain (the
+-- automatic public hostname <project>-<environment>.<base domain>).
+-- name: GetEnvironmentByNameWithDomain :one
+SELECT e.id, e.app_id, e.name, e.namespace, e.mode, w.base_domain
+FROM environments e
+JOIN apps a ON a.id = e.app_id
+JOIN workspaces w ON w.id = a.workspace_id
+WHERE e.app_id = $1 AND e.name = $2;
+
 -- name: ListEnvironmentVariablesForEnvironment :many
 SELECT id, environment_id, workspace_id, key, value, created_at, updated_at
 FROM environment_variables
