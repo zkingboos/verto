@@ -7,6 +7,8 @@ package store
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createWorkspace = `-- name: CreateWorkspace :one
@@ -81,4 +83,18 @@ func (q *Queries) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateWorkspaceBaseDomain = `-- name: UpdateWorkspaceBaseDomain :exec
+UPDATE workspaces SET base_domain = $2 WHERE id = $1
+`
+
+type UpdateWorkspaceBaseDomainParams struct {
+	ID         pgtype.UUID
+	BaseDomain string
+}
+
+func (q *Queries) UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error {
+	_, err := q.db.Exec(ctx, updateWorkspaceBaseDomain, arg.ID, arg.BaseDomain)
+	return err
 }

@@ -323,7 +323,7 @@ func NewAppForm(chrome Chrome, wsName string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</a> / <b>New app</b></div><form method=\"post\" action=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</a> / <b>New project</b></div><form method=\"post\" action=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -336,13 +336,13 @@ func NewAppForm(chrome Chrome, wsName string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\" class=\"card\" style=\"max-width:480px\"><h3 style=\"margin-bottom:10px\">Create app</h3><div class=\"field\" id=\"gh-repo-field\" style=\"display:none\"><label for=\"gh-repo\">From GitHub</label> <select id=\"gh-repo\" autocomplete=\"off\"><option value=\"\">Pick one of your repositories…</option></select> <small>Loaded from your GitHub account; picking one fills the fields below.</small></div><div class=\"field\"><label for=\"name\">Name</label> <input id=\"name\" name=\"name\" required placeholder=\"backend\" autocomplete=\"off\"></div><div class=\"field\"><label for=\"repo\">Repo</label> <input id=\"repo\" name=\"repo\" required placeholder=\"acme/backend\" autocomplete=\"off\"></div><div class=\"field\"><label for=\"recipe_path\">Recipe path</label> <input id=\"recipe_path\" name=\"recipe_path\" value=\"deploy.yaml\" required autocomplete=\"off\"></div><div class=\"field\"><label for=\"image\">Image</label> <input id=\"image\" name=\"image\" required placeholder=\"registry.example.com/acme/backend\" autocomplete=\"off\"></div><div class=\"actions\"><button type=\"submit\" class=\"btn primary\">Review</button></div></form><script>\n\t\t\tfetch('/github/repos').then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (repos) {\n\t\t\t\tif (!repos.length) { return; }\n\t\t\t\tvar wrap = document.getElementById('gh-repo-field');\n\t\t\t\tvar sel = document.getElementById('gh-repo');\n\t\t\t\tfor (var i = 0; i < repos.length; i++) {\n\t\t\t\t\tvar opt = document.createElement('option');\n\t\t\t\t\topt.value = repos[i].full_name;\n\t\t\t\t\topt.textContent = repos[i].full_name + (repos[i].private ? ' (private)' : '');\n\t\t\t\t\tsel.appendChild(opt);\n\t\t\t\t}\n\t\t\t\twrap.style.display = '';\n\t\t\t\tsel.addEventListener('change', function () {\n\t\t\t\t\tfor (var j = 0; j < repos.length; j++) {\n\t\t\t\t\t\tif (repos[j].full_name !== sel.value) { continue; }\n\t\t\t\t\t\tdocument.getElementById('name').value = repos[j].name;\n\t\t\t\t\t\tdocument.getElementById('repo').value = repos[j].full_name;\n\t\t\t\t\t\tvar rp = document.getElementById('recipe_path');\n\t\t\t\t\t\tif (!rp.value) { rp.value = 'deploy.yaml'; }\n\t\t\t\t\t\tbreak;\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t}).catch(function () {});\n\t\t</script>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "\" class=\"card\" style=\"max-width:480px\"><h3 style=\"margin-bottom:10px\">Create project</h3><div class=\"field\" id=\"gh-repo-field\" style=\"display:none\"><label for=\"gh-repo\">From GitHub</label> <select id=\"gh-repo\" autocomplete=\"off\"><option value=\"\">Pick one of your repositories…</option></select> <small>Loaded from your GitHub account; picking one fills the fields below.</small></div><div class=\"field\"><label for=\"name\">Name</label> <input id=\"name\" name=\"name\" required placeholder=\"backend\" autocomplete=\"off\"></div><div class=\"field\"><label for=\"repo\">Repo</label> <input id=\"repo\" name=\"repo\" required placeholder=\"acme/backend\" autocomplete=\"off\"></div><div class=\"field\"><label for=\"recipe_path\">Recipe path</label> <input id=\"recipe_path\" name=\"recipe_path\" value=\"deploy.yaml\" required autocomplete=\"off\"></div><div class=\"field\"><label for=\"image\">Image</label> <input id=\"image\" name=\"image\" required placeholder=\"registry.example.com/acme/backend\" autocomplete=\"off\"></div><div class=\"actions\"><button type=\"submit\" class=\"btn primary\">Review</button></div></form><script>\n\t\t\tfetch('/github/repos').then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (repos) {\n\t\t\t\tif (!repos.length) { return; }\n\t\t\t\tvar wrap = document.getElementById('gh-repo-field');\n\t\t\t\tvar sel = document.getElementById('gh-repo');\n\t\t\t\tfor (var i = 0; i < repos.length; i++) {\n\t\t\t\t\tvar opt = document.createElement('option');\n\t\t\t\t\topt.value = repos[i].full_name;\n\t\t\t\t\topt.textContent = repos[i].full_name + (repos[i].private ? ' (private)' : '');\n\t\t\t\t\tsel.appendChild(opt);\n\t\t\t\t}\n\t\t\t\twrap.style.display = '';\n\t\t\t\tsel.addEventListener('change', function () {\n\t\t\t\t\tfor (var j = 0; j < repos.length; j++) {\n\t\t\t\t\t\tif (repos[j].full_name !== sel.value) { continue; }\n\t\t\t\t\t\tdocument.getElementById('name').value = repos[j].name;\n\t\t\t\t\t\tdocument.getElementById('repo').value = repos[j].full_name;\n\t\t\t\t\t\tvar rp = document.getElementById('recipe_path');\n\t\t\t\t\t\tif (!rp.value) { rp.value = 'deploy.yaml'; }\n\t\t\t\t\t\tbreak;\n\t\t\t\t\t}\n\t\t\t\t});\n\t\t\t}).catch(function () {});\n\t\t</script>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("New app", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("New project", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var17), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -392,7 +392,7 @@ func ConfirmApp(chrome Chrome, wsName, name, repo, recipePath, image string) tem
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "\">‹ New app</a> / <b>Confirm</b></div><div class=\"card\" style=\"max-width:480px\"><h3 style=\"margin-bottom:6px\">Confirm creation</h3><div class=\"sub\" style=\"margin-bottom:12px\">This will create the app <b>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "\">‹ New project</a> / <b>Confirm</b></div><div class=\"card\" style=\"max-width:480px\"><h3 style=\"margin-bottom:6px\">Confirm creation</h3><div class=\"sub\" style=\"margin-bottom:12px\">This will create the app <b>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -541,7 +541,7 @@ func ConfirmApp(chrome Chrome, wsName, name, repo, recipePath, image string) tem
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Confirm app", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var22), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("Confirm project", "workspaces", AgentCensus{}, false, chrome).Render(templ.WithChildren(ctx, templ_7745c5c3_Var22), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

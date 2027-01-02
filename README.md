@@ -75,7 +75,9 @@ With the central running (`verto serve`), everything is created in the browser:
 1. **Workspaces** → ＋ Add workspace (name, cluster and base domain chosen
    from drop-downs of **pre-registered values** — see below) — with a
    confirmation step.
-2. Inside the workspace → ＋ Add app (name, repo, recipe path, image).
+2. Inside the workspace → ＋ Add project (name, repo, recipe path, image) —
+   a project's environment deploys the whole stack from the recipe (multiple
+   pods/services in one namespace).
 3. Inside the app → ＋ Add environment (name, auto/manual mode; namespace
    defaults to `<workspace>-<name>`).
 4. App → **Deploy tokens** → generate a token (scoped to one environment or
@@ -105,6 +107,35 @@ Workspaces can only be created with **pre-existing values**:
 `TestOnboardingFlowEndToEnd` covers the registry round-trip (add/remove via
 the UI, drop-down options on the workspace form) and both rejections
 (unregistered domain, agent-less cluster).
+
+**Workspace default domain.** The root registry holds the **default domains
+pool**. Each workspace picks one as its default (the automatic
+`<project>-<environment>.<domain>` hostnames); inside the workspace the
+**Default domain** card can switch it to any other registry domain bound to
+the same cluster — the new host is picked up on the next deploy. Projects are
+the grouping level inside workspaces (`Workspaces → projects → environments`),
+and one project environment covers the whole stack (multiple pods) from the
+recipe manifests.
+
+### Cloudflare DNS SaaS (planned)
+
+Not implemented yet — the `provider` column (`manual` / `cloudflare`) in the
+domains registry is the hook. Plan, so external projects (e.g. BarberGrid) can
+migrate their DNS flow onto Verto:
+
+- **OAuth2 with Cloudflare**: authorization-code flow against
+  `https://dash.cloudflare.com/oauth2/auth` + `https://dash.cloudflare.com/oauth2/token`
+  (scopes `zone:read zone:edit`), the same session-cookie pattern as the
+  GitHub login. The operator's token lets Verto list their zones and find the
+  zone that matches each registered domain.
+- **Automatic wildcard records**: registering `*.a.example.com` for cluster X
+  would create/patch the wildcard record (A/CNAME) pointing at cluster X's
+  ingress IP through the Cloudflare API, and remove it when the registry entry
+  is deleted — the "add domain" flow stays exactly the same in the UI, only
+  the DNS step becomes automatic.
+- **Fallback semantics**: workspaces without their own default domain fall
+  back to the registry's defaults, so a new workspace is reachable as soon as
+  its record exists.
 
 ### Managed provisioning
 

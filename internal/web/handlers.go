@@ -58,6 +58,7 @@ func (h *Handler) Mount(r chi.Router) {
 	r.Get("/settings/domains", h.domainsPage)
 	r.Post("/settings/domains", h.createManagedDomain)
 	r.Post("/settings/domains/delete", h.deleteManagedDomain)
+	r.Post("/workspaces/{workspace}/domain", h.updateWorkspaceDomain)
 	r.Get("/workspaces/{workspace}", h.workspace)
 	r.Get("/workspaces/{workspace}/apps/{app}", h.app)
 	r.Get("/workspaces/{workspace}/apps/{app}/environments/{env}", h.environment)
@@ -163,11 +164,56 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {
 			EnvCount: len(envs),
 		})
 	}
+	// default-domain switcher: only registry domains bound to this workspace's
+	// cluster are offered (the root registry holds the default domains pool).
+	allDomains, err := h.q.ListManagedDomains(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	domainOptions := make([]DomainOption, 0, len(allDomains))
+	for _, d := range allDomains {
+		if d.Cluster == ws.Cluster {
+			domainOptions = append(domainOptions, DomainOption{Host: d.Host, Cluster: d.Cluster})
+		}
+	}
 	render(r, w, WorkspacePage(h.chrome(r), WorkspaceView{
-		Name:     ws.Name,
-		Cluster:  ws.Cluster,
-		AppCount: len(views),
-	}, views))
+		Name:       ws.Name,
+		Cluster:    ws.Cluster,
+		BaseDomain: ws.BaseDomain,
+		AppCount:   len(views),
+	}, views, domainOptions))
+}
+
+// updateWorkspaceDomain switches the workspace's default (automatic-hostname)
+// domain to another registry entry bound to the same cluster.
+func (h *Handler) updateWorkspaceDomain(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "workspace")
+	ws, err := h.q.GetWorkspaceByName(r.Context(), name)
+	if err != nil {
+		notFound(w, r, err)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		badRequest(w, "invalid form")
+		return
+	}
+	domain := strings.TrimSpace(r.FormValue("base_domain"))
+	if domain == "" {
+		badRequest(w, "base domain is required")
+		return
+	}
+	if msg := h.validateWorkspaceClusterDomain(r.Context(), ws.Cluster, domain); msg != "" {
+		badRequest(w, msg)
+		return
+	}
+	if err := h.q.UpdateWorkspaceBaseDomain(r.Context(), store.UpdateWorkspaceBaseDomainParams{
+		ID: ws.ID, BaseDomain: domain,
+	}); err != nil {
+		serverError(w, err)
+		return
+	}
+	redirect(w, r, "/workspaces/"+name)
 }
 
 func (h *Handler) app(w http.ResponseWriter, r *http.Request) {

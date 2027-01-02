@@ -151,7 +151,36 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 	}, "")
 	checkUIPage(t, ts.URL, "/workspaces/acme-ui", "onboard-cluster")
 
-	// domains registry round-trip: register a second domain, then remove it.
+	// domains registry round-trip: register a second domain, switch the
+	// workspace's default domain to it, then remove a third entry.
+	postForm(t, ts.URL, "/settings/domains", url.Values{
+		"host": {"*.alt.example.com"}, "cluster": {"onboard-cluster"},
+	}, "")
+	checkUIPage(t, ts.URL, "/settings/domains", "*.alt.example.com")
+	// the workspace page lists both registry domains and marks the current one.
+	pageResp, err := http.Get(ts.URL + "/workspaces/acme-ui")
+	if err != nil {
+		t.Fatalf("GET /workspaces/acme-ui: %v", err)
+	}
+	pageBody := readAll(t, pageResp)
+	for _, want := range []string{"Default domain", `<option value="*.ui.example.com" selected>`, `<option value="*.alt.example.com">`} {
+		if !strings.Contains(pageBody, want) {
+			t.Errorf("workspace page missing %q", want)
+		}
+	}
+	// switching the default domain rewrites automatic hostnames on next deploys.
+	postForm(t, ts.URL, "/workspaces/acme-ui/domain", url.Values{"base_domain": {"*.alt.example.com"}}, "")
+	checkUIPage(t, ts.URL, "/workspaces/acme-ui", "*.alt.example.com")
+	// switching to an unregistered host is rejected.
+	negResp, negErr := noRedirect.Post(ts.URL+"/workspaces/acme-ui/domain", "application/x-www-form-urlencoded", strings.NewReader(url.Values{"base_domain": {"*.ghost.example.com"}}.Encode()))
+	if negErr != nil {
+		t.Fatalf("POST /workspaces/acme-ui/domain: %v", negErr)
+	}
+	negBody := readAll(t, negResp)
+	if negResp.StatusCode != http.StatusBadRequest || !strings.Contains(negBody, "not registered") {
+		t.Errorf("domain switch: status %d body %s, want 400 not registered", negResp.StatusCode, negBody)
+	}
+
 	postForm(t, ts.URL, "/settings/domains", url.Values{
 		"host": {"*.old.example.com"}, "cluster": {"onboard-cluster"},
 	}, "")
@@ -161,11 +190,11 @@ func TestOnboardingFlowEndToEnd(t *testing.T) {
 		t.Fatalf("find registered domain: %v", err)
 	}
 	postForm(t, ts.URL, "/settings/domains/delete", url.Values{"id": {deploy.UUIDString(oldID)}}, "")
-	pageResp, err := http.Get(ts.URL + "/settings/domains")
+	pageResp, err = http.Get(ts.URL + "/settings/domains")
 	if err != nil {
 		t.Fatalf("GET /settings/domains: %v", err)
 	}
-	pageBody := readAll(t, pageResp)
+	pageBody = readAll(t, pageResp)
 	if strings.Contains(pageBody, "*.old.example.com") {
 		t.Error("removed domain still listed in the registry")
 	}

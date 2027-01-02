@@ -3,7 +3,7 @@ package web
 templ WorkspacesPage(chrome Chrome, workspaces []WorkspaceView, agents AgentCensus) {
 	@Layout("Workspaces", "workspaces", agents, false, chrome) {
 		if len(workspaces) == 0 {
-			<div class="empty">No workspaces yet. Workspaces group the apps of one company on one cluster.</div>
+			<div class="empty">No workspaces yet. Workspaces group the projects of one company on one cluster.</div>
 		}
 		<div class="grid">
 			for _, ws := range workspaces {
@@ -12,7 +12,7 @@ templ WorkspacesPage(chrome Chrome, workspaces []WorkspaceView, agents AgentCens
 						<a href={ "/workspaces/" + ws.Name }><span class={ "dot " + wsDot(ws) }></span> { ws.Name }</a>
 						<span class="badge">{ ws.Cluster }</span>
 					</h3>
-					<div class="sub">{ ws.AppCount } apps</div>
+					<div class="sub">{ ws.AppCount } projects</div>
 				</div>
 			}
 			<a class="card add-card" href="/workspaces/new">
@@ -124,7 +124,7 @@ templ ClustersPage(chrome Chrome, agents []AgentView, census AgentCensus) {
 	}
 }
 
-templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) {
+templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView, domainOptions []DomainOption) {
 	@Layout(ws.Name, "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
 			<a href="/">‹ Workspaces</a> / <b>{ ws.Name }</b> <span class="badge">{ ws.Cluster }</span>
@@ -133,8 +133,28 @@ templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) {
 			<a class="btn sm" href={ "/workspaces/" + ws.Name + "/health" }>Health</a>
 			<a class="btn sm" href={ "/workspaces/" + ws.Name + "/shared" }>Shared services</a>
 		</div>
+		<div class="card" style="margin-bottom:14px">
+			<h3 style="margin-bottom:4px">Default domain</h3>
+			<div class="sub" style="margin-bottom:10px">
+				Automatic hostnames use <code>{ ws.BaseDomain }</code> (<code>&lt;project&gt;-&lt;environment&gt;.{ ws.BaseDomain }</code>).
+				Change it to another registry domain bound to cluster <b>{ ws.Cluster }</b>; the new host is picked up on the next deploy.
+			</div>
+			<form method="post" action={ "/workspaces/" + ws.Name + "/domain" } class="actions" style="gap:10px;flex-wrap:wrap">
+				<select name="base_domain" required autocomplete="off" style="min-width:260px">
+					<option value="">Select a registered domain…</option>
+					for _, d := range domainOptions {
+						if d.Host == ws.BaseDomain {
+							<option value={ d.Host } selected>{ d.Host + "  (current)" }</option>
+						} else {
+							<option value={ d.Host }>{ d.Host }</option>
+						}
+					}
+				</select>
+				<button type="submit" class="btn">Use domain</button>
+			</form>
+		</div>
 		if len(apps) == 0 {
-			<div class="empty">No apps in this workspace yet.</div>
+			<div class="empty">No projects in this workspace yet.</div>
 		}
 		<div class="grid">
 			for _, app := range apps {
@@ -146,7 +166,7 @@ templ WorkspacePage(chrome Chrome, ws WorkspaceView, apps []AppView) {
 				</div>
 			}
 			<a class="card add-card" href={ "/workspaces/" + ws.Name + "/apps/new" }>
-				<span class="plus">＋</span> Add app
+				<span class="plus">＋</span> Add project
 			</a>
 		</div>
 	}
@@ -837,7 +857,7 @@ templ WorkspaceHealthPage(chrome Chrome, v WorkspaceHealthView) {
 				<div class="sub" style="color:var(--amber)">{ re }</div>
 			}
 			if !v.Graph.HasData {
-				<div class="empty">No apps in this workspace yet.</div>
+				<div class="empty">No projects in this workspace yet.</div>
 			} else {
 				<div class="tscroll" style="margin-top:10px">
 					<svg viewBox={ "0 0 " + v.Graph.Width + " " + v.Graph.Height } width={ v.Graph.Width } height={ v.Graph.Height } role="img" aria-label="dependency graph">

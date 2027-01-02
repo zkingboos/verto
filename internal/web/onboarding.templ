@@ -93,12 +93,12 @@ templ ConfirmWorkspace(chrome Chrome, name, cluster, baseDomain string) {
 }
 
 templ NewAppForm(chrome Chrome, wsName string) {
-	@Layout("New app", "workspaces", AgentCensus{}, false, chrome) {
+	@Layout("New project", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
-			<a href={ "/workspaces/" + wsName }>‹ { wsName }</a> / <b>New app</b>
+			<a href={ "/workspaces/" + wsName }>‹ { wsName }</a> / <b>New project</b>
 		</div>
 		<form method="post" action={ "/workspaces/" + wsName + "/apps/preview" } class="card" style="max-width:480px">
-			<h3 style="margin-bottom:10px">Create app</h3>
+			<h3 style="margin-bottom:10px">Create project</h3>
 			<div class="field" id="gh-repo-field" style="display:none">
 				<label for="gh-repo">From GitHub</label>
 				<select id="gh-repo" autocomplete="off">
@@ -152,9 +152,9 @@ templ NewAppForm(chrome Chrome, wsName string) {
 }
 
 templ ConfirmApp(chrome Chrome, wsName, name, repo, recipePath, image string) {
-	@Layout("Confirm app", "workspaces", AgentCensus{}, false, chrome) {
+	@Layout("Confirm project", "workspaces", AgentCensus{}, false, chrome) {
 		<div class="crumb">
-			<a href={ "/workspaces/" + wsName + "/apps/new" }>‹ New app</a> / <b>Confirm</b>
+			<a href={ "/workspaces/" + wsName + "/apps/new" }>‹ New project</a> / <b>Confirm</b>
 		</div>
 		<div class="card" style="max-width:480px">
 			<h3 style="margin-bottom:6px">Confirm creation</h3>

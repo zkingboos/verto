@@ -119,9 +119,10 @@ func authStartURL(next string) string {
 }
 
 type WorkspaceView struct {
-	Name     string
-	Cluster  string
-	AppCount int
+	Name       string
+	Cluster    string
+	BaseDomain string
+	AppCount   int
 }
 
 type AppView struct {

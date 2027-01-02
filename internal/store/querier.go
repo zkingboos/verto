@@ -80,6 +80,7 @@ type Querier interface {
 	TouchAgent(ctx context.Context, cluster string) error
 	UpdateDeployState(ctx context.Context, arg UpdateDeployStateParams) error
 	UpdateManagedResourceCredentials(ctx context.Context, arg UpdateManagedResourceCredentialsParams) (ManagedResource, error)
+	UpdateWorkspaceBaseDomain(ctx context.Context, arg UpdateWorkspaceBaseDomainParams) error
 	UpsertAccessPolicy(ctx context.Context, arg UpsertAccessPolicyParams) (AccessPolicy, error)
 	UpsertAgent(ctx context.Context, arg UpsertAgentParams) (UpsertAgentRow, error)
 	UpsertEnvironmentIntegration(ctx context.Context, arg UpsertEnvironmentIntegrationParams) (EnvironmentIntegration, error)
