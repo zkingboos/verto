@@ -170,7 +170,7 @@ func (h *Handler) applyAccess(w http.ResponseWriter, r *http.Request) {
 			serverError(w, err)
 			return
 		} else if n > 0 {
-			http.Error(w, "A deploy of this environment is running. Try again when it finishes, so the new Ingress is protected from the start.", http.StatusConflict)
+			http.Error(w, "A deploy of this environment is queued or running. Try again when it finishes, so the new Ingress is protected from the start.", http.StatusConflict)
 			return
 		}
 		res, err := h.enforceProxy(r.Context(), env.ID, true, forceHTTPS, publicURL)

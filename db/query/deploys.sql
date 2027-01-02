@@ -73,8 +73,9 @@ WHERE w.name = $1
 ORDER BY d.created_at DESC
 LIMIT $2;
 
--- A deploy that was handed to the agent and has not finished: its manifests
--- may already be built, so an access change made now could miss them.
+-- A deploy that is queued or has been handed to the agent and has not finished:
+-- while enforcing access the agent could claim a pending deploy and receive
+-- unprotected manifests before the new policy is saved.
 -- name: CountInFlightDeploysForEnvironment :one
 SELECT count(*) FROM deploys
-WHERE environment_id = $1 AND state IN ('claimed', 'running');
+WHERE environment_id = $1 AND state IN ('pending', 'claimed', 'running');

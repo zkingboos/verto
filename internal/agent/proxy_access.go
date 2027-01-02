@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -13,17 +14,25 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+var (
+	reHostMatcher        = regexp.MustCompile(`(?i)\bhost\s*\(`)
+	reNegatedHostMatcher = regexp.MustCompile(`(?i)!\s*host\s*\(`)
+	reHostRegexpMatcher  = regexp.MustCompile(`(?i)\bhostregexp\s*\(`)
+)
+
 // rbacHint is added when the cluster refuses one of the calls below.
 const rbacHint = "the agent's service account needs the rules in deploy/agent-rbac.yaml"
 
 // liveObject is the part of a Kubernetes object the ownership checks read.
 type liveObject struct {
-	Exists      bool
-	Labels      map[string]string
-	Annotations map[string]string
-	Hosts       []string // Ingress rule hosts
-	Namespace   string
-	Name        string
+	Exists         bool
+	Labels         map[string]string
+	Annotations    map[string]string
+	Hosts          []string // Ingress rule hosts (non-empty, lowercased)
+	HasHostless    bool     // Ingress has a rule with an empty host (catch-all)
+	DefaultBackend bool     // Ingress has spec.defaultBackend set
+	Namespace      string
+	Name           string
 }
 
 type rawObject struct {
@@ -34,7 +43,8 @@ type rawObject struct {
 		Annotations map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec struct {
-		Rules []struct {
+		DefaultBackend map[string]any `json:"defaultBackend"`
+		Rules          []struct {
 			Host string `json:"host"`
 		} `json:"rules"`
 		Routes []struct {
@@ -44,14 +54,27 @@ type rawObject struct {
 }
 
 func (r rawObject) live() liveObject {
-	o := liveObject{Exists: true, Labels: r.Metadata.Labels, Annotations: r.Metadata.Annotations,
-		Namespace: r.Metadata.Namespace, Name: r.Metadata.Name}
+	o := liveObject{
+		Exists:         true,
+		Labels:         r.Metadata.Labels,
+		Annotations:    r.Metadata.Annotations,
+		DefaultBackend: r.Spec.DefaultBackend != nil,
+		Namespace:      r.Metadata.Namespace,
+		Name:           r.Metadata.Name,
+	}
 	for _, rule := range r.Spec.Rules {
-		if rule.Host != "" {
-			o.Hosts = append(o.Hosts, strings.ToLower(rule.Host))
+		h := normalizeHost(rule.Host)
+		if h == "" {
+			o.HasHostless = true
+		} else {
+			o.Hosts = append(o.Hosts, h)
 		}
 	}
 	return o
+}
+
+func normalizeHost(h string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
 }
 
 // ownedBy reports whether the object carries this environment's label.
@@ -177,13 +200,25 @@ func (a *Agent) getObject(ctx context.Context, resource, ns, name string) (liveO
 
 // competingRouters fails when another Ingress (not protected by a Verto
 // Access Middleware) or a Traefik IngressRoute also serves one of the hosts.
-// Such a router would answer without asking Verto.
+// Such a router would answer without asking Verto. It also flags catch-all
+// routers (hostless Ingress rules, defaultBackend, matching wildcard hosts,
+// HostRegexp, and hostless IngressRoute branches) because Traefik can route
+// requests for the target host to them by rule priority.
 func (a *Agent) competingRouters(ctx context.Context, p agentrpc.ProxyAccessPayload) error {
 	hosts := map[string]bool{}
 	for _, h := range p.Hosts {
-		hosts[strings.ToLower(h)] = true
+		if n := normalizeHost(h); n != "" {
+			hosts[n] = true
+		}
 	}
+	seen := map[string]bool{}
 	var found []string
+	add := func(s string) {
+		if !seen[s] {
+			seen[s] = true
+			found = append(found, s)
+		}
+	}
 	out, err := a.kubectl(ctx, "get", "ingress", "-A", "-o", "json").CombinedOutput()
 	if err != nil {
 		return withHint("scan ingresses", kubectlErr("list ingresses", out, err))
@@ -203,9 +238,17 @@ func (a *Agent) competingRouters(ctx context.Context, p agentrpc.ProxyAccessPayl
 			protectedByVerto(o) {
 			continue // another environment's own, protected, Ingress
 		}
+		if o.DefaultBackend {
+			add(fmt.Sprintf("ingress %s/%s (defaultBackend)", o.Namespace, o.Name))
+		}
+		if o.HasHostless {
+			add(fmt.Sprintf("ingress %s/%s (catch-all)", o.Namespace, o.Name))
+		}
 		for _, h := range o.Hosts {
-			if hosts[h] {
-				found = append(found, fmt.Sprintf("ingress %s/%s (%s)", o.Namespace, o.Name, h))
+			for target := range hosts {
+				if ingressHostMatches(h, target) {
+					add(fmt.Sprintf("ingress %s/%s (%s)", o.Namespace, o.Name, h))
+				}
 			}
 		}
 	}
@@ -220,9 +263,16 @@ func (a *Agent) competingRouters(ctx context.Context, p agentrpc.ProxyAccessPayl
 		}
 		for _, it := range routes.Items {
 			for _, r := range it.Spec.Routes {
+				lower := strings.ToLower(r.Match)
+				if reHostRegexpMatcher.MatchString(r.Match) {
+					add(fmt.Sprintf("ingressroute %s/%s (HostRegexp)", it.Metadata.Namespace, it.Metadata.Name))
+				}
+				if routeHasHostlessBranch(r.Match) {
+					add(fmt.Sprintf("ingressroute %s/%s (catch-all)", it.Metadata.Namespace, it.Metadata.Name))
+				}
 				for h := range hosts {
-					if strings.Contains(strings.ToLower(r.Match), "`"+h+"`") {
-						found = append(found, fmt.Sprintf("ingressroute %s/%s (%s)", it.Metadata.Namespace, it.Metadata.Name, h))
+					if routeMentionsHost(lower, h) {
+						add(fmt.Sprintf("ingressroute %s/%s (%s)", it.Metadata.Namespace, it.Metadata.Name, h))
 					}
 				}
 			}
@@ -236,6 +286,82 @@ func (a *Agent) competingRouters(ctx context.Context, p agentrpc.ProxyAccessPayl
 		return fmt.Errorf("another router also serves this environment's hostname and would bypass Verto Access: %s; remove it or wire the proxy manually", strings.Join(found, ", "))
 	}
 	return nil
+}
+
+// ingressHostMatches reports whether an Ingress rule host pattern covers
+// target. Exact matches and leading wildcard patterns (*.suffix) are matched
+// conservatively.
+func ingressHostMatches(pattern, target string) bool {
+	if pattern == "" || pattern == target {
+		return true
+	}
+	if suffix, ok := strings.CutPrefix(pattern, "*."); ok && suffix != "" {
+		return strings.HasSuffix(target, "."+suffix)
+	}
+	return false
+}
+
+// routeMentionsHost checks whether a lowercased Traefik IngressRoute match
+// string references host in backticks or single quotes (with or without a
+// trailing dot).
+func routeMentionsHost(lowerMatch, host string) bool {
+	for _, q := range []string{"`", "'"} {
+		if strings.Contains(lowerMatch, q+host+q) || strings.Contains(lowerMatch, q+host+"."+q) {
+			return true
+		}
+	}
+	return false
+}
+
+// routeHasHostlessBranch reports whether a Traefik IngressRoute match rule is
+// empty or contains a top-level OR branch that lacks a positive Host(...)
+// matcher (for example PathPrefix(`/admin`), Host(`a`) || PathPrefix(`/b`),
+// or !Host(`other`)).
+func routeHasHostlessBranch(match string) bool {
+	for _, branch := range splitTopLevelOR(match) {
+		if !reHostMatcher.MatchString(branch) || reNegatedHostMatcher.MatchString(branch) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitTopLevelOR(s string) []string {
+	var parts []string
+	depth := 0
+	var quote byte
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' && i+1 < len(s) {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '`', '\'', '"':
+			quote = c
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case '|':
+			if depth == 0 && i+1 < len(s) && s[i+1] == '|' {
+				parts = append(parts, s[start:i])
+				i++
+				start = i + 1
+			}
+		}
+	}
+	parts = append(parts, s[start:])
+	return parts
 }
 
 func protectedByVerto(o liveObject) bool {
@@ -305,9 +431,22 @@ func (a *Agent) prepareManifest(ctx context.Context, jobNS, content string) (str
 	annotations, _ := meta["annotations"].(map[string]any)
 	ours, _ := annotations[access.MiddlewaresAnnotation].(string)
 	if ours == "" {
-		return content, nil
+		// After switching from auto to public or manual mode, the manifest
+		// omits router.middlewares. kubectl apply's 3-way merge against
+		// last-applied-configuration would delete it and wipe any user or
+		// manual middlewares on the live Ingress, so preserve non-Verto refs.
+		kept := access.SetMiddleware(live.Annotations[access.MiddlewaresAnnotation], access.MiddlewareRef(ns, envID), false)
+		if kept == "" {
+			return content, nil
+		}
+		if annotations == nil {
+			annotations = map[string]any{}
+			meta["annotations"] = annotations
+		}
+		annotations[access.MiddlewaresAnnotation] = kept
+	} else {
+		annotations[access.MiddlewaresAnnotation] = access.SetMiddleware(live.Annotations[access.MiddlewaresAnnotation], ours, true)
 	}
-	annotations[access.MiddlewaresAnnotation] = access.SetMiddleware(live.Annotations[access.MiddlewaresAnnotation], ours, true)
 	out, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", fmt.Errorf("marshal ingress: %w", err)

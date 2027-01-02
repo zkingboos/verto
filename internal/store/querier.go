@@ -18,8 +18,9 @@ type Querier interface {
 	ClaimNextDeployForCluster(ctx context.Context, cluster string) (ClaimNextDeployForClusterRow, error)
 	CompleteAgentCommand(ctx context.Context, arg CompleteAgentCommandParams) (AgentCommand, error)
 	CountAuditLogs(ctx context.Context, arg CountAuditLogsParams) (int64, error)
-	// A deploy that was handed to the agent and has not finished: its manifests
-	// may already be built, so an access change made now could miss them.
+	// A deploy that is queued or has been handed to the agent and has not finished:
+	// while enforcing access the agent could claim a pending deploy and receive
+	// unprotected manifests before the new policy is saved.
 	CountInFlightDeploysForEnvironment(ctx context.Context, environmentID pgtype.UUID) (int64, error)
 	CountOtherActiveSuperAdmins(ctx context.Context, id pgtype.UUID) (int64, error)
 	CreateAgentCommand(ctx context.Context, arg CreateAgentCommandParams) (AgentCommand, error)

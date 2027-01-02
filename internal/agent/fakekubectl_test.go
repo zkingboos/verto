@@ -156,22 +156,49 @@ func runFakeKubectl(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 		if st.Objects[kind] == nil {
 			st.Objects[kind] = map[string]any{}
 		}
+		const lastAppliedKey = "kubectl.kubernetes.io/last-applied-configuration"
+		// Record the applied manifest before merging, like kubectl apply does.
+		appliedJSON, _ := json.Marshal(normalize(doc))
+		na, _ := meta["annotations"].(map[string]any)
 		if live, ok := st.Objects[kind][key].(map[string]any); ok {
-			// Like a 3-way merge: annotations Verto did not send survive.
+			// Model kubectl's 3-way merge for annotations: keys present in
+			// last-applied-configuration and omitted from the new manifest are
+			// deleted; all other live keys survive.
 			la, _ := live["metadata"].(map[string]any)["annotations"].(map[string]any)
-			na, _ := meta["annotations"].(map[string]any)
-			if la != nil {
-				if na == nil {
-					na = map[string]any{}
-				}
-				for k, v := range la {
-					if _, set := na[k]; !set {
-						na[k] = v
+			var lastAnns map[string]any
+			if raw, ok := la[lastAppliedKey].(string); ok {
+				var prev map[string]any
+				if json.Unmarshal([]byte(raw), &prev) == nil {
+					if pm, ok := prev["metadata"].(map[string]any); ok {
+						lastAnns, _ = pm["annotations"].(map[string]any)
 					}
 				}
-				meta["annotations"] = na
 			}
+			merged := map[string]any{}
+			for k, v := range la {
+				if k == lastAppliedKey {
+					continue
+				}
+				if _, wasApplied := lastAnns[k]; wasApplied {
+					if _, stillSet := na[k]; !stillSet {
+						continue
+					}
+				}
+				merged[k] = v
+			}
+			for k, v := range na {
+				merged[k] = v
+			}
+			na = merged
+		} else {
+			copied := map[string]any{}
+			for k, v := range na {
+				copied[k] = v
+			}
+			na = copied
 		}
+		na[lastAppliedKey] = string(appliedJSON)
+		meta["annotations"] = na
 		st.Objects[kind][key] = normalize(doc)
 		st.save()
 		return 0

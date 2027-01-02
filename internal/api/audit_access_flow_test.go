@@ -359,7 +359,12 @@ func TestVertoAccessForm(t *testing.T) {
 		t.Errorf("non-project permission = %d, want 400", r.status)
 	}
 	// Verto wires Traefik itself: with no agent to confirm it, nothing is saved
-	// and the environment is not reported as protected.
+	// and the environment is not reported as protected. Mark the seeded pending
+	// deploy finished so the offline-agent check runs instead of the in-flight guard.
+	d, _ := deploy.ParseUUID(f.deployX)
+	if err := q.UpdateDeployState(context.Background(), store.UpdateDeployStateParams{ID: d, State: "done"}); err != nil {
+		t.Fatal(err)
+	}
 	if r := root.post(path, url.Values{"provider": {"verto_access"}, "required_permission": {"project:pod_logs_read"}}); r.status != http.StatusBadGateway || !strings.Contains(r.body, "nothing was changed") {
 		t.Fatalf("auto without an agent = %d %s", r.status, r.body)
 	}

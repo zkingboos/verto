@@ -118,22 +118,40 @@ func TestDeployFinishReconcilesAccess(t *testing.T) {
 }
 
 func TestEnableRefusedWhileADeployIsInFlight(t *testing.T) {
-	q, _ := governanceDB(t)
-	f := seedGovernance(t, q)
-	withAgent(t, q)
-	_, ts := governanceServer(t, q, envAuthConfig(multiGitHub(t, nil)))
-	d, _ := deploy.ParseUUID(f.deployX)
-	if err := q.UpdateDeployState(context.Background(), store.UpdateDeployStateParams{ID: d, State: "running"}); err != nil {
-		t.Fatal(err)
+	for _, state := range []string{"pending", "claimed", "running"} {
+		t.Run(state, func(t *testing.T) {
+			q, _ := governanceDB(t)
+			f := seedGovernance(t, q)
+			withAgent(t, q)
+			_, ts := governanceServer(t, q, envAuthConfig(multiGitHub(t, nil)))
+			d, _ := deploy.ParseUUID(f.deployX)
+			if err := q.UpdateDeployState(context.Background(), store.UpdateDeployStateParams{ID: d, State: state}); err != nil {
+				t.Fatal(err)
+			}
+			r := as(t, ts.URL, 1, "root").post("/workspaces/acme/apps/web/environments/prod/access",
+				url.Values{"provider": {"verto_access"}, "required_permission": {"project:read"}})
+			if r.status != http.StatusConflict {
+				t.Fatalf("enable during %s deploy = %d %s", state, r.status, r.body)
+			}
+			if _, err := q.GetAccessPolicyForEnvironment(context.Background(), f.envX.ID); err == nil {
+				t.Fatalf("policy saved although a %s deploy exists", state)
+			}
+		})
 	}
-	r := as(t, ts.URL, 1, "root").post("/workspaces/acme/apps/web/environments/prod/access",
-		url.Values{"provider": {"verto_access"}, "required_permission": {"project:read"}})
-	if r.status != http.StatusConflict {
-		t.Fatalf("enable during a deploy = %d %s", r.status, r.body)
-	}
-	if _, err := q.GetAccessPolicyForEnvironment(context.Background(), f.envX.ID); err == nil {
-		t.Fatal("policy saved although the enable was refused")
-	}
+	t.Run("finished states do not count as in-flight", func(t *testing.T) {
+		q, _ := governanceDB(t)
+		f := seedGovernance(t, q)
+		d, _ := deploy.ParseUUID(f.deployX)
+		for _, state := range []string{"done", "failed", "superseded"} {
+			if err := q.UpdateDeployState(context.Background(), store.UpdateDeployStateParams{ID: d, State: state}); err != nil {
+				t.Fatal(err)
+			}
+			n, err := q.CountInFlightDeploysForEnvironment(context.Background(), f.envX.ID)
+			if err != nil || n != 0 {
+				t.Fatalf("state %s: count = %d, err = %v; want 0", state, n, err)
+			}
+		}
+	})
 }
 
 // Behind a load balancer that ends TLS, Traefik reports http. The

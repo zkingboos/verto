@@ -218,6 +218,102 @@ func TestProxyAccessRefusesCompetingRouters(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("hostless ingress rule is flagged", func(t *testing.T) {
+		c := newCluster(t)
+		c.put("ingress", "ns", ing, ownLabels(testEnv), nil, "web.apps.example.com")
+		c.put("ingress", "other", "catchall", nil, nil, "")
+		if _, err := c.a.proxyAccess(ctx, enable("ns", testEnv)); err == nil || !strings.Contains(err.Error(), "other/catchall") {
+			t.Fatalf("err = %v, want catch-all refusal", err)
+		}
+	})
+	t.Run("ingress with defaultBackend is flagged", func(t *testing.T) {
+		c := newCluster(t)
+		c.put("ingress", "ns", ing, ownLabels(testEnv), nil, "web.apps.example.com")
+		c.edit(func(st *fakeState) {
+			st.Objects["ingress"]["other/fallback"] = map[string]any{
+				"metadata": map[string]any{"name": "fallback", "namespace": "other"},
+				"spec": map[string]any{
+					"defaultBackend": map[string]any{"service": map[string]any{"name": "svc"}},
+				},
+			}
+		})
+		if _, err := c.a.proxyAccess(ctx, enable("ns", testEnv)); err == nil || !strings.Contains(err.Error(), "other/fallback") {
+			t.Fatalf("err = %v, want defaultBackend refusal", err)
+		}
+	})
+	t.Run("wildcard ingress matching target host is flagged", func(t *testing.T) {
+		for _, pattern := range []string{"*.apps.example.com", "*.example.com", "*.APPS.EXAMPLE.COM."} {
+			c := newCluster(t)
+			c.put("ingress", "ns", ing, ownLabels(testEnv), nil, "web.apps.example.com")
+			c.put("ingress", "other", "wild", nil, nil, pattern)
+			if _, err := c.a.proxyAccess(ctx, enable("ns", testEnv)); err == nil || !strings.Contains(err.Error(), "other/wild") {
+				t.Errorf("pattern %q: err = %v, want wildcard refusal", pattern, err)
+			}
+		}
+	})
+	t.Run("non-matching wildcard ingress is allowed", func(t *testing.T) {
+		for _, pattern := range []string{"*.other.example.com", "*.notapps.example.com", "*.web.apps.example.com"} {
+			c := newCluster(t)
+			c.put("ingress", "ns", ing, ownLabels(testEnv), nil, "web.apps.example.com")
+			c.put("ingress", "other", "wild", nil, nil, pattern)
+			if _, err := c.a.proxyAccess(ctx, enable("ns", testEnv)); err != nil {
+				t.Errorf("pattern %q: unexpected err = %v", pattern, err)
+			}
+		}
+	})
+	t.Run("ingressroute bypass matchers are flagged", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			match string
+		}{
+			{"HostRegexp single quotes", "HostRegexp('^.+\\.apps\\.example\\.com$') && PathPrefix('/admin')"},
+			{"HostRegexp backticks", "HostRegexp(`.+`) && PathPrefix(`/`)"},
+			{"hostregexp lowercase", "hostregexp(`web\\..+`)"},
+			{"hostless path", "PathPrefix(`/admin`)"},
+			{"empty match", ""},
+			{"OR branch without Host", "Host(`other.example.com`) || PathPrefix(`/admin`)"},
+			{"negated Host", "!Host(`other.example.com`) && PathPrefix(`/`)"},
+			{"exact host single quotes", "Host('web.apps.example.com') && PathPrefix('/')"},
+			{"exact host trailing dot", "Host(`web.apps.example.com.`)"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				c := newCluster(t)
+				c.put("ingress", "ns", ing, ownLabels(testEnv), nil, "web.apps.example.com")
+				c.edit(func(st *fakeState) {
+					st.Objects["ingressroute"] = map[string]any{"x/ir": map[string]any{
+						"metadata": map[string]any{"name": "ir", "namespace": "x"},
+						"spec":     map[string]any{"routes": []any{map[string]any{"match": tc.match}}},
+					}}
+				})
+				if _, err := c.a.proxyAccess(ctx, enable("ns", testEnv)); err == nil || !strings.Contains(err.Error(), "ingressroute x/ir") {
+					t.Fatalf("match %q: err = %v, want refusal", tc.match, err)
+				}
+			})
+		}
+	})
+	t.Run("unrelated host-scoped ingressroutes are allowed", func(t *testing.T) {
+		cases := []string{
+			"Host(`other.example.com`) && PathPrefix(`/admin`)",
+			"Host('other.example.com') && PathPrefix('/')",
+			"(Host(`a.example.com`) || Host(`b.example.com`)) && PathPrefix(`/api`)",
+			"Host(`other.example.com`) && (PathPrefix(`/x`) || PathPrefix(`/y`))",
+			"Host(`other.example.com`) && Path(`/a||b`)",
+		}
+		for _, match := range cases {
+			c := newCluster(t)
+			c.put("ingress", "ns", ing, ownLabels(testEnv), nil, "web.apps.example.com")
+			c.edit(func(st *fakeState) {
+				st.Objects["ingressroute"] = map[string]any{"x/ir": map[string]any{
+					"metadata": map[string]any{"name": "ir", "namespace": "x"},
+					"spec":     map[string]any{"routes": []any{map[string]any{"match": match}}},
+				}}
+			})
+			if _, err := c.a.proxyAccess(ctx, enable("ns", testEnv)); err != nil {
+				t.Errorf("match %q: unexpected err = %v", match, err)
+			}
+		}
+	})
 }
 
 func TestProxyAccessFailsClosed(t *testing.T) {
@@ -349,6 +445,76 @@ func TestPrepareManifest(t *testing.T) {
 		c.put("ingress", "ns", ing, map[string]any{access.ManagedByLabel: access.ManagedByValue}, nil, "web.apps.example.com")
 		if _, err := c.a.prepareManifest(ctx, "ns", gen(testEnv, true)); err != nil {
 			t.Fatal(err)
+		}
+	})
+	t.Run("preserves non-Verto middlewares across auto to public or manual redeploy", func(t *testing.T) {
+		c := newCluster(t)
+		apply := func(annotated bool) {
+			t.Helper()
+			out, err := c.a.prepareManifest(ctx, "ns", gen(testEnv, annotated))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.a.applyManifest(ctx, "ns", out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// 1. Deploy in auto mode with Verto's middleware; user also attaches their own.
+		apply(true)
+		if _, err := c.a.kubectl(ctx, "annotate", "ingress", ing, "-n", "ns", "--overwrite",
+			access.MiddlewaresAnnotation+"=user-mw@kubernetescrd,"+ref("ns", testEnv)).CombinedOutput(); err != nil {
+			t.Fatal(err)
+		}
+		// 2. Disable (auto -> public): Verto removes only its own ref.
+		if _, err := c.a.proxyAccess(ctx, disable("ns", testEnv)); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.annotation("ns", ing); got != "user-mw@kubernetescrd" {
+			t.Fatalf("after disable annotation = %q", got)
+		}
+		// 3. Redeploy in public/manual mode: kubectl 3-way merge must NOT wipe user-mw.
+		apply(false)
+		if got := c.annotation("ns", ing); got != "user-mw@kubernetescrd" {
+			t.Fatalf("after redeploy annotation = %q, want user-mw@kubernetescrd", got)
+		}
+		// 4. Switching to manual with a manual ForwardAuth middleware also survives redeploy.
+		if _, err := c.a.kubectl(ctx, "annotate", "ingress", ing, "-n", "ns", "--overwrite",
+			access.MiddlewaresAnnotation+"=manual-auth@kubernetescrd").CombinedOutput(); err != nil {
+			t.Fatal(err)
+		}
+		apply(false)
+		if got := c.annotation("ns", ing); got != "manual-auth@kubernetescrd" {
+			t.Fatalf("after manual redeploy annotation = %q, want manual-auth@kubernetescrd", got)
+		}
+		// 5. If Verto's ref was still on live when redeploying unprotected, strip only Verto's ref.
+		if _, err := c.a.kubectl(ctx, "annotate", "ingress", ing, "-n", "ns", "--overwrite",
+			access.MiddlewaresAnnotation+"=manual-auth@kubernetescrd,"+ref("ns", testEnv)).CombinedOutput(); err != nil {
+			t.Fatal(err)
+		}
+		apply(false)
+		if got := c.annotation("ns", ing); got != "manual-auth@kubernetescrd" {
+			t.Fatalf("verto ref not stripped on unprotected redeploy: %q", got)
+		}
+	})
+	t.Run("unprotected redeploy clears annotation when only Verto middleware was set", func(t *testing.T) {
+		c := newCluster(t)
+		apply := func(annotated bool) {
+			t.Helper()
+			out, err := c.a.prepareManifest(ctx, "ns", gen(testEnv, annotated))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.a.applyManifest(ctx, "ns", out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		apply(true)
+		if got := c.annotation("ns", ing); got != ref("ns", testEnv) {
+			t.Fatalf("after auto deploy annotation = %q", got)
+		}
+		apply(false)
+		if got := c.annotation("ns", ing); got != "" {
+			t.Fatalf("after unprotected redeploy annotation = %q, want empty", got)
 		}
 	})
 	t.Run("other manifests are left alone", func(t *testing.T) {
